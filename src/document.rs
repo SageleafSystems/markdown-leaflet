@@ -1,4 +1,4 @@
-use crate::outline::{extract_outline, OutlineEntry};
+use crate::outline::{OutlineEntry, extract_outline};
 use iced::widget::markdown;
 use std::path::PathBuf;
 
@@ -23,7 +23,14 @@ impl Document {
         let metadata = std::fs::metadata(&path).ok();
         let mtime = metadata.as_ref().and_then(|m| m.modified().ok());
         let size = metadata.map(|m| m.len()).unwrap_or(0);
-        Ok(Self { path, items, outline, raw: text, size, mtime })
+        Ok(Self {
+            path,
+            items,
+            outline,
+            raw: text,
+            size,
+            mtime,
+        })
     }
 
     /// Time since this document's last on-disk modification, for the
@@ -58,7 +65,9 @@ impl Document {
         };
         self.items = markdown::parse(&text).collect();
         self.outline = extract_outline(&self.items);
-        self.size = std::fs::metadata(&self.path).map(|m| m.len()).unwrap_or(self.size);
+        self.size = std::fs::metadata(&self.path)
+            .map(|m| m.len())
+            .unwrap_or(self.size);
         self.raw = text;
         self.mtime = Some(modified);
         true

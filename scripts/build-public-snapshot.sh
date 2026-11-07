@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  printf 'Usage: %s DESTINATION\n' "$0" >&2
+  printf 'Create a local public Git repository from committed source.\n' >&2
+}
+
+if [[ $# -ne 1 ]]; then
+  usage
+  exit 2
+fi
+
+source_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+destination=$1
+parent=$(dirname "$destination")
+name=$(basename "$destination")
+
+if [[ ! -d "$parent" || "$name" == . || "$name" == .. ]]; then
+  printf 'Destination parent must exist, and destination must name a new directory.\n' >&2
+  exit 2
+fi
+
+parent=$(cd "$parent" && pwd -P)
+destination="$parent/$name"
+
+if [[ -e "$destination" || -L "$destination" ]]; then
+  printf 'Destination already exists: %s\n' "$destination" >&2
+  exit 2
+fi
+
+case "$destination/" in
+  "$source_dir/"*)
+    printf 'Destination must be outside the source repository.\n' >&2
+    exit 2
+    ;;
+esac
+
+if [[ -n $(git -C "$source_dir" status --porcelain=v1 --untracked-files=all) ]]; then
+  printf 'Commit or remove source changes before building a snapshot.\n' >&2
+  exit 1
+fi
+
+# This allowlist is the publication boundary. Review additions before including them.
+public_files=(
+  .github/workflows/ci.yml
+  .gitignore
+  AGENTS.md
+  CONTRIBUTING.md
+  Cargo.lock
+  Cargo.toml
+  DESIGN.md
+  README.md
+  ROADMAP.md
+  SECURITY.md
+  docs/ARCHITECTURE.md
+  docs/MANUAL_TEST.md
+  src/app.rs
+  src/config.rs
+  src/document.rs
+  src/folder.rs
+  src/icons.rs
+  src/main.rs
+  src/outline.rs
+  src/recent.rs
+  src/theme.rs
+  src/walk.rs
+)
+
+for file in "${public_files[@]}"; do
+  if ! git -C "$source_dir" cat-file -e "HEAD:$file"; then
+    printf 'Allowlisted file is missing from HEAD: %s\n' "$file" >&2
+    exit 1
+  fi
+done
+
+staging=$(mktemp -d "$parent/.markdown-preview-snapshot.XXXXXXXX")
+trap 'if [[ -d "$staging" ]]; then rm -rf -- "$staging"; fi' EXIT
+
+git -C "$source_dir" archive --format=tar HEAD "${public_files[@]}" | tar -xf - -C "$staging"
+git -C "$staging" init -q -b main
+git -C "$staging" add -- "${public_files[@]}"
+git -C "$staging" diff --cached --check
+git -C "$staging" commit -q -m 'feat: initial markdown preview source snapshot'
+mv -- "$staging" "$destination"
+
+printf 'Public snapshot: %s\n' "$destination"
+printf 'Source commit: %s\n' "$(git -C "$source_dir" rev-parse --short HEAD)"
+printf 'Snapshot commit: %s\n' "$(git -C "$destination" rev-parse --short HEAD)"
+printf 'Included files: %s\n' "${#public_files[@]}"

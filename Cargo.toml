@@ -2,6 +2,8 @@
 name = "markdown-preview-rust"
 version = "0.1.0"
 edition = "2024"
+description = "A native desktop viewer for Markdown files and folders"
+publish = false
 
 [dependencies]
 dark-light = { version = "3.0.0", default-features = false }

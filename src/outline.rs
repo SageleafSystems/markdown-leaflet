@@ -9,20 +9,29 @@ pub struct OutlineEntry {
 
 pub fn extract_outline(items: &[markdown::Item]) -> Vec<OutlineEntry> {
     let style = markdown::Style::from_palette(iced::Theme::Light.palette());
-    items.iter().filter_map(|item| {
-        let markdown::Item::Heading(level, text) = item else { return None; };
-        let title = text.spans(style).iter()
-            .map(|span| span.text.as_ref())
-            .collect::<String>();
-        Some(OutlineEntry {
-            level: heading_depth(*level),
-            title,
-            index: 0,
+    items
+        .iter()
+        .filter_map(|item| {
+            let markdown::Item::Heading(level, text) = item else {
+                return None;
+            };
+            let title = text
+                .spans(style)
+                .iter()
+                .map(|span| span.text.as_ref())
+                .collect::<String>();
+            Some(OutlineEntry {
+                level: heading_depth(*level),
+                title,
+                index: 0,
+            })
         })
-    }).enumerate().map(|(index, mut entry)| {
-        entry.index = index;
-        entry
-    }).collect()
+        .enumerate()
+        .map(|(index, mut entry)| {
+            entry.index = index;
+            entry
+        })
+        .collect()
 }
 
 fn heading_depth(level: markdown::HeadingLevel) -> u8 {
@@ -42,10 +51,16 @@ mod tests {
 
     #[test]
     fn heading_indices_follow_rendered_blocks_not_source_length() {
-        let items: Vec<_> = markdown::parse("# First\n\n```\n# not a heading\n```\n\n## Second\n\n# First")
-            .collect();
+        let items: Vec<_> =
+            markdown::parse("# First\n\n```\n# not a heading\n```\n\n## Second\n\n# First")
+                .collect();
         let outline = extract_outline(&items);
-        assert_eq!(outline.iter().map(|entry| (entry.index, entry.title.as_str())).collect::<Vec<_>>(),
-            vec![(0, "First"), (1, "Second"), (2, "First")]);
+        assert_eq!(
+            outline
+                .iter()
+                .map(|entry| (entry.index, entry.title.as_str()))
+                .collect::<Vec<_>>(),
+            vec![(0, "First"), (1, "Second"), (2, "First")]
+        );
     }
 }
