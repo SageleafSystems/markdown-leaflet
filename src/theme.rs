@@ -92,9 +92,16 @@ pub fn outline_menu_panel(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
     container::Style {
         background: Some(Background::Color(c.surface)),
-        border: Border { color: c.border, width: 1.0, radius: 8.0.into() },
+        border: Border {
+            color: c.border,
+            width: 1.0,
+            radius: 8.0.into(),
+        },
         shadow: iced::Shadow {
-            color: Color { a: 0.22, ..Color::BLACK },
+            color: Color {
+                a: 0.22,
+                ..Color::BLACK
+            },
             offset: iced::Vector::new(0.0, 6.0),
             blur_radius: 16.0,
         },
@@ -121,7 +128,11 @@ pub fn sidebar_card(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
     container::Style {
         background: Some(Background::Color(c.surface)),
-        border: Border { color: c.border, width: 1.0, radius: 10.0.into() },
+        border: Border {
+            color: c.border,
+            width: 1.0,
+            radius: 10.0.into(),
+        },
         ..container::Style::default()
     }
 }
@@ -131,7 +142,11 @@ pub fn toolbar_panel(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
     container::Style {
         background: Some(Background::Color(c.surface)),
-        border: Border { color: c.border, width: 1.0, radius: 0.0.into() },
+        border: Border {
+            color: c.border,
+            width: 1.0,
+            radius: 0.0.into(),
+        },
         ..container::Style::default()
     }
 }
@@ -141,8 +156,15 @@ pub fn error_banner(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
     container::Style {
         text_color: Some(c.danger),
-        background: Some(Background::Color(Color { a: 0.12, ..c.danger })),
-        border: Border { color: c.danger, width: 1.0, radius: 6.0.into() },
+        background: Some(Background::Color(Color {
+            a: 0.12,
+            ..c.danger
+        })),
+        border: Border {
+            color: c.danger,
+            width: 1.0,
+            radius: 6.0.into(),
+        },
         ..container::Style::default()
     }
 }
@@ -154,7 +176,11 @@ pub fn search_pill(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
     container::Style {
         background: Some(Background::Color(c.surface_alt)),
-        border: Border { color: c.border, width: 1.0, radius: 999.0.into() },
+        border: Border {
+            color: c.border,
+            width: 1.0,
+            radius: 999.0.into(),
+        },
         ..container::Style::default()
     }
 }
@@ -195,7 +221,10 @@ pub fn sidebar_row(
         button::Style {
             background: Some(Background::Color(background)),
             text_color: if selected { c.on_accent } else { c.text },
-            border: Border { radius: 6.0.into(), ..Border::default() },
+            border: Border {
+                radius: 6.0.into(),
+                ..Border::default()
+            },
             ..button::Style::default()
         }
     }
@@ -204,11 +233,17 @@ pub fn sidebar_row(
 /// A borderless, square icon button for the toolbar (sidebar toggle,
 /// inspector toggle, share). Picks up a faint fill on hover/press so it
 /// reads as interactive without looking like a bordered form control.
-pub fn icon_button(appearance: Appearance, active: bool) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+pub fn icon_button(
+    appearance: Appearance,
+    active: bool,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     let c = colors(appearance);
     move |_theme, status| {
         let background = if active {
-            Some(Background::Color(Color { a: 0.16, ..c.accent }))
+            Some(Background::Color(Color {
+                a: 0.16,
+                ..c.accent
+            }))
         } else {
             match status {
                 button::Status::Hovered => Some(Background::Color(c.surface_alt)),
@@ -220,7 +255,10 @@ pub fn icon_button(appearance: Appearance, active: bool) -> impl Fn(&iced::Theme
         button::Style {
             background,
             text_color: if active { c.accent } else { c.text },
-            border: Border { radius: 6.0.into(), ..Border::default() },
+            border: Border {
+                radius: 6.0.into(),
+                ..Border::default()
+            },
             ..button::Style::default()
         }
     }
@@ -232,7 +270,8 @@ pub fn pick_list(
     let c = colors(appearance);
     move |_theme, status| {
         let border_color = match status {
-            iced::widget::pick_list::Status::Hovered | iced::widget::pick_list::Status::Opened { .. } => c.accent,
+            iced::widget::pick_list::Status::Hovered
+            | iced::widget::pick_list::Status::Opened { .. } => c.accent,
             _ => c.border,
         };
         iced::widget::pick_list::Style {
@@ -240,7 +279,11 @@ pub fn pick_list(
             placeholder_color: c.text_muted,
             handle_color: c.text_muted,
             background: Background::Color(c.surface),
-            border: Border { color: border_color, width: 1.0, radius: 7.0.into() },
+            border: Border {
+                color: border_color,
+                width: 1.0,
+                radius: 7.0.into(),
+            },
         }
     }
 }
@@ -249,12 +292,19 @@ pub fn menu(appearance: Appearance) -> iced::overlay::menu::Style {
     let c = colors(appearance);
     iced::overlay::menu::Style {
         background: Background::Color(c.surface),
-        border: Border { color: c.border, width: 1.0, radius: 8.0.into() },
+        border: Border {
+            color: c.border,
+            width: 1.0,
+            radius: 8.0.into(),
+        },
         text_color: c.text,
         selected_text_color: c.on_accent,
         selected_background: Background::Color(c.accent),
         shadow: iced::Shadow {
-            color: Color { a: 0.22, ..Color::BLACK },
+            color: Color {
+                a: 0.22,
+                ..Color::BLACK
+            },
             offset: iced::Vector::new(0.0, 6.0),
             blur_radius: 16.0,
         },

@@ -1,6 +1,7 @@
 mod app;
 mod config;
 mod document;
+mod folder;
 mod icons;
 mod outline;
 mod recent;

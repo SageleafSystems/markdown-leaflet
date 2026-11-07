@@ -70,7 +70,9 @@ mod tests {
     #[test]
     fn config_include_overrides_default_ignore() {
         let root = fixture("include-override");
-        let config = Config { include: vec!["node_modules".to_string()] };
+        let config = Config {
+            include: vec!["node_modules".to_string()],
+        };
         let files = collect_markdown_files(&root, &config);
         let names: Vec<String> = files
             .iter()
