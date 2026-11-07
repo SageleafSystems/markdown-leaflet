@@ -3,6 +3,7 @@ mod config;
 mod document;
 mod icons;
 mod outline;
+mod recent;
 mod theme;
 mod walk;
 

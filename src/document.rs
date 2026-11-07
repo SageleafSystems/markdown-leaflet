@@ -18,8 +18,8 @@ impl Document {
     pub fn open(path: PathBuf) -> Result<Self, String> {
         let text = std::fs::read_to_string(&path)
             .map_err(|err| format!("couldn't read {}: {err}", path.display()))?;
-        let items = markdown::parse(&text).collect();
-        let outline = extract_outline(&text);
+        let items: Vec<_> = markdown::parse(&text).collect();
+        let outline = extract_outline(&items);
         let metadata = std::fs::metadata(&path).ok();
         let mtime = metadata.as_ref().and_then(|m| m.modified().ok());
         let size = metadata.map(|m| m.len()).unwrap_or(0);
@@ -57,7 +57,7 @@ impl Document {
             return false;
         };
         self.items = markdown::parse(&text).collect();
-        self.outline = extract_outline(&text);
+        self.outline = extract_outline(&self.items);
         self.size = std::fs::metadata(&self.path).map(|m| m.len()).unwrap_or(self.size);
         self.raw = text;
         self.mtime = Some(modified);

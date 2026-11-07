@@ -2,20 +2,27 @@ use crate::config::Config;
 use crate::document::Document;
 use crate::icons::{self, svg_icon};
 use crate::outline::OutlineEntry;
+use crate::recent::{self, RecentItem, RecentKind};
 use crate::theme::{self, Appearance};
 use crate::walk::{collect_markdown_files, MARKDOWN_EXTENSIONS};
 use fuzzy_matcher::skim::SkimMatcherV2;
 use fuzzy_matcher::FuzzyMatcher;
 use iced::widget::{
     button, center, column, container, markdown, mouse_area, pick_list, row, scrollable, text,
-    text_input, Column, Space,
+    text_input, tooltip, Column, Responsive, Space, Stack,
 };
 use iced::{Alignment, Element, Fill, Padding, Task};
-use std::path::PathBuf;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 const DOC_SCROLL: &str = "document-scroll";
+const SEARCH_INPUT: &str = "folder-search";
 const RELOAD_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(600);
+const FOLDER_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3);
 const ICON_SIZE: f32 = 16.0;
+/// Multiplier for toolbar, navigation, menus, and panel text. Markdown content keeps its own scale.
+const CHROME_FONT_SCALE: f32 = 1.12;
+const fn chrome_size(base: f32) -> f32 { base * CHROME_FONT_SCALE }
 
 /// Default/min/max width of the primary (toggleable) sidebar, and the gap
 /// that sets it apart from the window edges and toolbar — the "well" it
@@ -51,6 +58,23 @@ const EDITORS: &[EditorOption] = &[
     EditorOption { name: "TextEdit / gedit", command: "gedit" },
 ];
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum OpenTarget {
+    File,
+    Folder,
+    Recent(RecentItem),
+}
+
+impl std::fmt::Display for OpenTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::File => "File…  (Ctrl/⌘O)",
+            Self::Folder => "Folder…  (Ctrl/⌘Shift+O)",
+            Self::Recent(item) => return f.write_str(&item.label()),
+        })
+    }
+}
+
 pub fn run() -> iced::Result {
     iced::application(State::new, State::update, State::view)
         .title(State::title)
@@ -70,36 +94,103 @@ enum Mode {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OutlineSide {
+    Left,
+    Right,
+}
+
+#[derive(Default)]
+struct FolderNode {
+    folders: BTreeMap<String, FolderNode>,
+    files: Vec<PathBuf>,
+}
+
+impl FolderNode {
+    fn from_files(root: &Path, files: &[PathBuf]) -> Self {
+        let mut tree = Self::default();
+        for file in files {
+            let Ok(relative) = file.strip_prefix(root) else { continue; };
+            let mut node = &mut tree;
+            if let Some(parent) = relative.parent() {
+                for part in parent.components() {
+                    node = node.folders.entry(part.as_os_str().to_string_lossy().into_owned()).or_default();
+                }
+            }
+            node.files.push(file.clone());
+        }
+        tree
+    }
+
+    fn visible_files(&self, root: &Path, expanded: &BTreeSet<PathBuf>, output: &mut Vec<PathBuf>) {
+        for (name, child) in &self.folders {
+            let path = root.join(name);
+            if expanded.contains(&path) {
+                child.visible_files(&path, expanded, output);
+            }
+        }
+        output.extend(self.files.iter().cloned());
+    }
+}
+
 struct State {
     mode: Mode,
-    error: Option<String>,
+    error: Option<ErrorNotice>,
     config: Config,
     appearance: Appearance,
     sidebar_visible: bool,
+    outline_visible: bool,
+    outline_side: OutlineSide,
+    outline_menu_open: bool,
     inspector_visible: bool,
     sidebar_width: f32,
     dragging_sidebar: bool,
+    recents: Vec<RecentItem>,
+    folder_scan_in_flight: bool,
+    expanded_folders: BTreeSet<PathBuf>,
+}
+
+struct ErrorNotice {
+    message: String,
+    retry: Option<Message>,
+}
+
+impl ErrorNotice {
+    fn new(message: impl Into<String>, retry: Option<Message>) -> Self {
+        Self { message: message.into(), retry }
+    }
 }
 
 #[derive(Debug, Clone)]
 enum Message {
+    OpenRequested(OpenTarget),
     OpenFileClicked,
     OpenFolderClicked,
-    FileOpened(Result<PathBuf, String>),
-    FolderOpened(Result<(PathBuf, Vec<PathBuf>), String>),
+    OpenRecent(RecentItem),
+    FileOpened(Option<PathBuf>),
+    FolderOpened(Option<(PathBuf, Vec<PathBuf>)>),
+    FolderPoll,
+    FolderScanned(PathBuf, Vec<PathBuf>),
     FileSelected(PathBuf),
+    ToggleFolder(PathBuf),
     SearchChanged(String),
-    JumpToHeading(f32),
+    JumpToHeading(usize),
+    HeadingLocated(Option<f32>),
     LinkClicked(markdown::Uri),
     ReloadPoll,
-    KeyPressed(iced::keyboard::Key, iced::keyboard::Modifiers),
+    KeyPressed(iced::keyboard::Key, iced::keyboard::Modifiers, bool),
     ToggleSidebar,
+    ToggleOutline,
+    ToggleOutlineMenu,
+    CloseOutlineMenu,
+    MoveOutline(OutlineSide),
     ToggleInspector,
     OpenWith(EditorOption),
     CopySource,
     SidebarDragStart,
     SidebarDragged(f32),
     SidebarDragEnd,
+    DismissError,
 }
 
 /// Detects the OS light/dark preference once at launch. Falls back to the
@@ -116,58 +207,174 @@ impl State {
     fn new() -> Self {
         let config = Config::load();
         let appearance = detect_appearance();
-
-        // Skip the picker when launched with a path argument, e.g. `markdown-preview-rust ./notes`.
-        if let Some(arg) = std::env::args().nth(1) {
-            let path = PathBuf::from(arg);
-            if path.is_dir() {
-                let files = collect_markdown_files(&path, &config);
-                return Self {
-                    mode: Mode::Folder { root: path, files, query: String::new(), selected: None },
-                    error: None,
-                    config,
-                    appearance,
-                    sidebar_visible: true,
-                    inspector_visible: false,
-                    sidebar_width: SIDEBAR_DEFAULT_WIDTH,
-                    dragging_sidebar: false,
-                };
-            } else if path.is_file() {
-                return match Document::open(path) {
-                    Ok(doc) => Self {
-                        mode: Mode::File(doc),
-                        error: None,
-                        config,
-                        appearance,
-                        sidebar_visible: true,
-                        inspector_visible: false,
-                        sidebar_width: SIDEBAR_DEFAULT_WIDTH,
-                        dragging_sidebar: false,
-                    },
-                    Err(err) => Self {
-                        mode: Mode::Welcome,
-                        error: Some(err),
-                        config,
-                        appearance,
-                        sidebar_visible: true,
-                        inspector_visible: false,
-                        sidebar_width: SIDEBAR_DEFAULT_WIDTH,
-                        dragging_sidebar: false,
-                    },
-                };
-            }
-        }
-
-        Self {
+        let mut state = Self {
             mode: Mode::Welcome,
             error: None,
             config,
             appearance,
             sidebar_visible: true,
+            outline_visible: true,
+            outline_side: OutlineSide::Left,
+            outline_menu_open: false,
             inspector_visible: false,
             sidebar_width: SIDEBAR_DEFAULT_WIDTH,
             dragging_sidebar: false,
+            recents: recent::load(),
+            folder_scan_in_flight: false,
+            expanded_folders: BTreeSet::new(),
+        };
+
+        // Skip the picker when launched with a path argument.
+        if let Some(arg) = std::env::args().nth(1) {
+            let path = PathBuf::from(arg);
+            if path.is_dir() { state.open_folder(path, None); }
+            else if path.is_file() { state.open_file(path); }
         }
+        state
+    }
+
+    fn remember(&mut self, kind: RecentKind, path: PathBuf, selected: Option<PathBuf>) {
+        recent::remember(&mut self.recents, RecentItem {
+            kind, path: recent::absolute(&path),
+            selected: selected.map(|path| recent::absolute(&path)),
+        });
+        recent::save(&self.recents);
+    }
+
+    fn open_file(&mut self, path: PathBuf) {
+        match Document::open(path.clone()) {
+            Ok(doc) => {
+                self.remember(RecentKind::File, doc.path.clone(), None);
+                self.mode = Mode::File(doc);
+                self.error = None;
+            }
+            Err(err) => self.error = Some(ErrorNotice::new(err, Some(Message::FileOpened(Some(path))))),
+        }
+    }
+
+    fn open_folder(&mut self, root: PathBuf, selected_path: Option<PathBuf>) {
+        if !root.is_dir() {
+            self.error = Some(ErrorNotice::new(
+                format!("Folder is unavailable: {}", root.display()),
+                Some(Message::OpenRecent(RecentItem {
+                    kind: RecentKind::Folder, path: root.clone(), selected: selected_path.clone(),
+                })),
+            ));
+            return;
+        }
+        let root = recent::absolute(&root);
+        let files = collect_markdown_files(&root, &self.config);
+        self.show_folder(root, files, selected_path);
+    }
+
+    fn show_folder(&mut self, root: PathBuf, files: Vec<PathBuf>, selected_path: Option<PathBuf>) {
+        let (selected, restore_error) = match selected_path {
+            Some(path) if files.contains(&path) => match Document::open(path.clone()) {
+                Ok(doc) => (Some(doc), None),
+                Err(err) => (None, Some(ErrorNotice::new(
+                    err, Some(Message::FileSelected(path)),
+                ))),
+            },
+            Some(path) => (None, Some(ErrorNotice::new(
+                format!("Previously selected file is unavailable: {}. Choose another file from the sidebar.", path.display()),
+                None,
+            ))),
+            None => (None, None),
+        };
+        let selected_path = selected.as_ref().map(|doc| doc.path.clone());
+        self.expanded_folders.clear();
+        if let Some(doc) = &selected_path {
+            expand_file_ancestors(&root, doc, &mut self.expanded_folders);
+        }
+        self.remember(RecentKind::Folder, root.clone(), selected_path);
+        self.mode = Mode::Folder { root, files, query: String::new(), selected };
+        self.folder_scan_in_flight = false;
+        self.error = restore_error;
+    }
+
+    fn folder_file_row(
+        &self,
+        root: &Path,
+        path: &Path,
+        selected: bool,
+        show_location: bool,
+        depth: usize,
+    ) -> Element<'static, Message> {
+        let colors = theme::colors(self.appearance);
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let mut label = column![text(name).size(chrome_size(13.0))].spacing(2);
+        if show_location {
+            let parent = folder_key(root, path);
+            if !parent.as_os_str().is_empty() {
+                label = label.push(text(parent.display().to_string()).size(chrome_size(11.0)).color(colors.text_muted));
+            }
+        }
+        button(row![Space::new().width(depth as f32 * 14.0), svg_icon(icons::FILE, colors.text_muted, 14.0), label]
+            .spacing(8).align_y(Alignment::Center))
+            .style(theme::sidebar_row(self.appearance, selected))
+            .padding([7, 8])
+            .width(Fill)
+            .on_press(Message::FileSelected(path.to_path_buf()))
+            .into()
+    }
+
+    fn folder_tree_rows(
+        &self,
+        root: &Path,
+        node: &FolderNode,
+        path: &Path,
+        depth: usize,
+        selected: Option<&Document>,
+    ) -> Column<'static, Message> {
+        let colors = theme::colors(self.appearance);
+        let mut rows = column![].spacing(2);
+        for (name, child) in &node.folders {
+            let child_path = path.join(name);
+            let expanded = self.expanded_folders.contains(&child_path);
+            let chevron = if expanded { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT };
+            rows = rows.push(
+                button(row![
+                    Space::new().width(depth as f32 * 14.0),
+                    svg_icon(chevron, colors.text_muted, 12.0),
+                    svg_icon(icons::FOLDER, colors.text_muted, 16.0),
+                    text(name.clone()).size(chrome_size(13.0)),
+                ].spacing(8).align_y(Alignment::Center))
+                .style(theme::sidebar_row(self.appearance, false))
+                .padding([7, 8])
+                .width(Fill)
+                .on_press(Message::ToggleFolder(child_path.clone()))
+            );
+            if expanded {
+                rows = rows.push(self.folder_tree_rows(root, child, &child_path, depth + 1, selected));
+            }
+        }
+        for file in &node.files {
+            let is_selected = selected.is_some_and(|doc| doc.path == *file);
+            rows = rows.push(self.folder_file_row(root, file, is_selected, false, depth));
+        }
+        rows
+    }
+
+    fn move_file_selection(&mut self, direction: isize) -> Task<Message> {
+        let Mode::Folder { root, files, query, selected } = &self.mode else {
+            return Task::none();
+        };
+        let matches: Vec<PathBuf> = if query.trim().is_empty() {
+            let mut visible = Vec::new();
+            FolderNode::from_files(root, files).visible_files(root, &self.expanded_folders, &mut visible);
+            visible
+        } else {
+            matching_files(root, files, query).into_iter().cloned().collect()
+        };
+        if matches.is_empty() { return Task::none(); }
+        let current = selected.as_ref().and_then(|doc| matches.iter().position(|path| *path == doc.path));
+        let next = match (current, direction) {
+            (Some(index), n) if n > 0 => (index + 1).min(matches.len() - 1),
+            (Some(index), _) => index.saturating_sub(1),
+            (None, n) if n < 0 => matches.len() - 1,
+            (None, _) => 0,
+        };
+        self.update(Message::FileSelected(matches[next].clone()))
     }
 
     fn title(&self) -> String {
@@ -225,11 +432,17 @@ impl State {
             iced::Subscription::none()
         };
 
-        let keyboard = iced::keyboard::listen().map(|event| match event {
-            iced::keyboard::Event::KeyPressed { key, modifiers, .. } => {
-                Message::KeyPressed(key, modifiers)
+        let folder_poll = if matches!(self.mode, Mode::Folder { .. }) {
+            iced::time::every(FOLDER_POLL_INTERVAL).map(|_| Message::FolderPoll)
+        } else {
+            iced::Subscription::none()
+        };
+
+        let keyboard = iced::event::listen_with(|event, status, _window| match event {
+            iced::Event::Keyboard(iced::keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+                Some(Message::KeyPressed(key, modifiers, status == iced::event::Status::Captured))
             }
-            _ => Message::KeyPressed(iced::keyboard::Key::Unidentified, iced::keyboard::Modifiers::empty()),
+            _ => None,
         });
 
         // Only live while a drag is in progress — the sidebar handle sets
@@ -251,47 +464,104 @@ impl State {
             iced::Subscription::none()
         };
 
-        iced::Subscription::batch([reload_poll, keyboard, sidebar_drag])
+        iced::Subscription::batch([reload_poll, folder_poll, keyboard, sidebar_drag])
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::OpenRequested(OpenTarget::File) => {
+                Task::perform(pick_file(), Message::FileOpened)
+            }
+            Message::OpenRequested(OpenTarget::Folder) => {
+                Task::perform(pick_folder(self.config.clone()), Message::FolderOpened)
+            }
+            Message::OpenRequested(OpenTarget::Recent(item)) | Message::OpenRecent(item) => {
+                match item.kind {
+                    RecentKind::File => self.open_file(item.path),
+                    RecentKind::Folder => self.open_folder(item.path, item.selected),
+                }
+                Task::none()
+            }
             Message::OpenFileClicked => Task::perform(pick_file(), Message::FileOpened),
             Message::OpenFolderClicked => {
                 Task::perform(pick_folder(self.config.clone()), Message::FolderOpened)
             }
-            Message::FileOpened(Ok(path)) => {
-                match Document::open(path) {
-                    Ok(doc) => {
-                        self.error = None;
-                        self.mode = Mode::File(doc);
-                    }
-                    Err(err) => self.error = Some(err),
+            Message::FileOpened(Some(path)) => {
+                self.open_file(path);
+                Task::none()
+            }
+            Message::FileOpened(None) => Task::none(),
+            Message::FolderOpened(Some((root, files))) => {
+                self.show_folder(root, files, None);
+                Task::none()
+            }
+            Message::FolderOpened(None) => Task::none(),
+            Message::FolderPoll => {
+                if self.folder_scan_in_flight { return Task::none(); }
+                let Mode::Folder { root, .. } = &self.mode else { return Task::none(); };
+                let root = root.clone();
+                let config = self.config.clone();
+                self.folder_scan_in_flight = true;
+                Task::perform(async move {
+                    let files = collect_markdown_files(&root, &config);
+                    (root, files)
+                }, |(root, files)| Message::FolderScanned(root, files))
+            }
+            Message::FolderScanned(scanned_root, scanned_files) => {
+                self.folder_scan_in_flight = false;
+                let Mode::Folder { root, files, selected, .. } = &mut self.mode else {
+                    return Task::none();
+                };
+                if *root != scanned_root { return Task::none(); }
+                if !scanned_root.is_dir() {
+                    self.error = Some(ErrorNotice::new(
+                        format!("Folder is unavailable: {}", scanned_root.display()),
+                        Some(Message::OpenRecent(RecentItem {
+                            kind: RecentKind::Folder, path: scanned_root.clone(), selected: None,
+                        })),
+                    ));
+                    return Task::none();
+                }
+                let removed_selection = selected.as_ref()
+                    .is_some_and(|doc| !scanned_files.contains(&doc.path));
+                if removed_selection {
+                    *selected = None;
+                    self.error = Some(ErrorNotice::new(
+                        "The selected file was removed from this folder. Choose another file from the sidebar.",
+                        None,
+                    ));
+                }
+                if *files != scanned_files { *files = scanned_files; }
+                if removed_selection {
+                    self.remember(RecentKind::Folder, scanned_root, None);
                 }
                 Task::none()
             }
-            Message::FileOpened(Err(err)) => {
-                self.error = Some(err);
-                Task::none()
-            }
-            Message::FolderOpened(Ok((root, files))) => {
-                self.error = None;
-                self.mode = Mode::Folder { root, files, query: String::new(), selected: None };
-                Task::none()
-            }
-            Message::FolderOpened(Err(err)) => {
-                self.error = Some(err);
-                Task::none()
-            }
             Message::FileSelected(path) => {
+                let mut recent_folder = None;
                 if let Mode::Folder { selected, .. } = &mut self.mode {
-                    match Document::open(path) {
+                    match Document::open(path.clone()) {
                         Ok(doc) => {
                             *selected = Some(doc);
                             self.error = None;
+                            if let Mode::Folder { root, .. } = &self.mode {
+                                recent_folder = Some(root.clone());
+                            }
                         }
-                        Err(err) => self.error = Some(err),
+                        Err(err) => self.error = Some(ErrorNotice::new(
+                            err, Some(Message::FileSelected(path.clone())),
+                        )),
                     }
+                }
+                if let Some(root) = recent_folder {
+                    expand_file_ancestors(&root, &path, &mut self.expanded_folders);
+                    self.remember(RecentKind::Folder, root, Some(path));
+                }
+                Task::none()
+            }
+            Message::ToggleFolder(path) => {
+                if !self.expanded_folders.insert(path.clone()) {
+                    self.expanded_folders.remove(&path);
                 }
                 Task::none()
             }
@@ -301,12 +571,21 @@ impl State {
                 }
                 Task::none()
             }
-            Message::JumpToHeading(position) => iced::widget::operation::snap_to(
+            Message::JumpToHeading(index) => iced::advanced::widget::operate(
+                LocateHeading::new(index),
+            ).map(Message::HeadingLocated),
+            Message::HeadingLocated(Some(position)) => iced::widget::operation::scroll_to(
                 DOC_SCROLL,
-                iced::widget::operation::RelativeOffset { x: None, y: Some(position) },
+                iced::widget::operation::AbsoluteOffset { x: None, y: Some(position) },
             ),
+            Message::HeadingLocated(None) => Task::none(),
             Message::LinkClicked(uri) => {
-                let _ = open::that(uri);
+                if let Err(err) = open::that(&uri) {
+                    self.error = Some(ErrorNotice::new(
+                        format!("Couldn't open link {uri}: {err}"),
+                        Some(Message::LinkClicked(uri)),
+                    ));
+                }
                 Task::none()
             }
             Message::ReloadPoll => {
@@ -321,17 +600,54 @@ impl State {
                 }
                 Task::none()
             }
-            Message::KeyPressed(key, modifiers) => {
-                let is_quit = modifiers.control()
-                    && matches!(key.as_ref(), iced::keyboard::Key::Character("q"));
-                if is_quit {
-                    iced::exit()
-                } else {
-                    Task::none()
+            Message::KeyPressed(key, modifiers, captured) => {
+                let primary = modifiers.control() || modifiers.command();
+                match key.as_ref() {
+                    iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
+                        if self.outline_menu_open => {
+                            self.outline_menu_open = false;
+                            Task::none()
+                        }
+                    iced::keyboard::Key::Character("q" | "Q") if primary => iced::exit(),
+                    iced::keyboard::Key::Character("o" | "O") if primary && modifiers.shift() => {
+                        Task::perform(pick_folder(self.config.clone()), Message::FolderOpened)
+                    }
+                    iced::keyboard::Key::Character("o" | "O") if primary => {
+                        Task::perform(pick_file(), Message::FileOpened)
+                    }
+                    iced::keyboard::Key::Character("f" | "F") if primary && matches!(self.mode, Mode::Folder { .. }) => {
+                        iced::widget::operation::focus(SEARCH_INPUT)
+                    }
+                    iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowDown)
+                        if !captured && !primary => self.move_file_selection(1),
+                    iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowUp)
+                        if !captured && !primary => self.move_file_selection(-1),
+                    _ => Task::none(),
                 }
             }
             Message::ToggleSidebar => {
                 self.sidebar_visible = !self.sidebar_visible;
+                Task::none()
+            }
+            Message::ToggleOutline => {
+                self.outline_visible = !self.outline_visible;
+                self.outline_menu_open = false;
+                Task::none()
+            }
+            Message::ToggleOutlineMenu => {
+                if self.current_document().is_some() {
+                    self.outline_menu_open = !self.outline_menu_open;
+                }
+                Task::none()
+            }
+            Message::CloseOutlineMenu => {
+                self.outline_menu_open = false;
+                Task::none()
+            }
+            Message::MoveOutline(side) => {
+                self.outline_side = side;
+                self.outline_visible = true;
+                self.outline_menu_open = false;
                 Task::none()
             }
             Message::ToggleInspector => {
@@ -341,11 +657,18 @@ impl State {
             Message::OpenWith(editor) => {
                 if let Some(doc) = self.current_document() {
                     if let Err(err) = open::with(&doc.path, editor.command) {
-                        self.error = Some(format!("couldn't open with {}: {err}", editor.name));
+                        self.error = Some(ErrorNotice::new(
+                            format!("Couldn't open {} with {}: {err}", doc.path.display(), editor.name),
+                            Some(Message::OpenWith(editor)),
+                        ));
                     } else {
                         self.error = None;
                     }
                 }
+                Task::none()
+            }
+            Message::DismissError => {
+                self.error = None;
                 Task::none()
             }
             Message::CopySource => {
@@ -402,110 +725,124 @@ impl State {
         .into()
     }
 
+    fn document_panes<'a>(&'a self, doc: &'a Document) -> Element<'a, Message> {
+        let outline = || gutter_card(outline_sidebar(&doc.outline, self.appearance), self.appearance);
+        let mut panes = row![];
+        if self.outline_visible && self.outline_side == OutlineSide::Left {
+            panes = panes.push(outline());
+        }
+        panes = panes.push(
+            container(render_markdown(&doc.items, self.appearance))
+                .width(Fill)
+                .padding(12),
+        );
+        if self.outline_visible && self.outline_side == OutlineSide::Right {
+            panes = panes.push(outline());
+        }
+        if self.inspector_visible {
+            panes = panes.push(gutter_card(inspector_panel(doc, self.appearance), self.appearance));
+        }
+        panes.into()
+    }
+
     fn view(&self) -> Element<'_, Message> {
         let toolbar = self.toolbar();
 
         let body: Element<'_, Message> = match &self.mode {
-            Mode::Welcome => center(
-                column![
+            Mode::Welcome => {
+                let mut welcome = column![
                     svg_icon(icons::FILE, theme::colors(self.appearance).text_muted, 40.0),
-                    text("Open a Markdown file or folder to get started.").size(18),
+                    text("Open a Markdown file or folder to get started.").size(chrome_size(18.0)),
                     row![
-                        button("Open File…").on_press(Message::OpenFileClicked),
-                        button("Open Folder…").on_press(Message::OpenFolderClicked),
+                        button(text("Open File…").size(chrome_size(13.0))).on_press(Message::OpenFileClicked),
+                        button(text("Open Folder…").size(chrome_size(13.0))).on_press(Message::OpenFolderClicked),
                     ]
                     .spacing(12),
+                    text("Ctrl/⌘O file · Ctrl/⌘Shift+O folder · Ctrl/⌘F search")
+                        .size(chrome_size(11.0)).color(theme::colors(self.appearance).text_muted),
                 ]
                 .spacing(16)
-                .align_x(Alignment::Center),
-            )
-            .into(),
-            Mode::File(doc) => {
-                let mut panels = row![];
-                if self.sidebar_visible {
-                    panels = panels.push(self.sidebar_well(outline_sidebar(&doc.outline, self.appearance)));
-                    panels = panels.push(self.sidebar_drag_handle());
+                .align_x(Alignment::Center);
+                if !self.recents.is_empty() {
+                    welcome = welcome.push(text("RECENT").size(chrome_size(11.0))
+                        .color(theme::colors(self.appearance).text_muted));
+                    for item in &self.recents {
+                        welcome = welcome.push(
+                            button(column![
+                                text(item.label()).size(chrome_size(14.0)),
+                                text(item.path.display().to_string()).size(chrome_size(11.0))
+                                    .color(theme::colors(self.appearance).text_muted),
+                            ].spacing(2))
+                            .width(420)
+                            .on_press(Message::OpenRecent(item.clone()))
+                        );
+                    }
                 }
-                panels = panels.push(
-                    container(render_markdown(&doc.items, self.appearance))
-                        .width(Fill)
-                        .padding(12),
-                );
-                if self.inspector_visible {
-                    panels = panels.push(inspector_panel(doc, self.appearance));
-                }
-                panels.into()
+                center(welcome).into()
             }
-            Mode::Folder { files, query, selected, .. } => {
-                let matcher = SkimMatcherV2::default();
-                let matches: Vec<&PathBuf> = if query.trim().is_empty() {
-                    files.iter().collect()
+            Mode::File(doc) => {
+                self.document_panes(doc)
+            }
+            Mode::Folder { root, files, query, selected } => {
+                let matches = matching_files(root, files, query);
+
+                let mut file_list: Column<'_, Message> = column![
+                    text("FILES · ↑ ↓ TO BROWSE").size(chrome_size(11.0))
+                        .color(theme::colors(self.appearance).text_muted)
+                ].spacing(2);
+                if query.trim().is_empty() {
+                    let tree = FolderNode::from_files(root, files);
+                    file_list = file_list.push(self.folder_tree_rows(root, &tree, root, 0, selected.as_ref()));
                 } else {
-                    let mut scored: Vec<(i64, &PathBuf)> = files
-                        .iter()
-                        .filter_map(|path| {
-                            let name = path.file_name()?.to_string_lossy();
-                            matcher.fuzzy_match(&name, query).map(|score| (score, path))
-                        })
-                        .collect();
-                    scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
-                    scored.into_iter().map(|(_, path)| path).collect()
+                    for path in &matches {
+                        let is_selected = selected.as_ref().is_some_and(|doc| doc.path == **path);
+                        file_list = file_list.push(self.folder_file_row(root, path, is_selected, true, 0));
+                    }
+                }
+
+                let file_list: Element<'_, Message> = if files.is_empty() {
+                    container(
+                        column![
+                            text("No Markdown files").size(chrome_size(14.0)),
+                            text("This folder has no Markdown files to preview.")
+                                .size(chrome_size(12.0))
+                                .color(theme::colors(self.appearance).text_muted),
+                        ]
+                        .spacing(6),
+                    )
+                    .padding(8)
+                    .into()
+                } else if matches.is_empty() {
+                    container(
+                        column![
+                            text("No matches").size(chrome_size(14.0)),
+                            text("Try another file or folder name.")
+                                .size(chrome_size(12.0))
+                                .color(theme::colors(self.appearance).text_muted),
+                        ]
+                        .spacing(6),
+                    )
+                    .padding(8)
+                    .into()
+                } else {
+                    scrollable(file_list).into()
                 };
 
-                let file_list: Column<'_, Message> = matches.iter().fold(
-                    column![].spacing(2),
-                    |col, path| {
-                        let is_selected = selected
-                            .as_ref()
-                            .map(|doc| &doc.path == *path)
-                            .unwrap_or(false);
-                        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                        let label = row![
-                            svg_icon(
-                                icons::FILE,
-                                if is_selected {
-                                    theme::colors(self.appearance).on_accent
-                                } else {
-                                    theme::colors(self.appearance).text_muted
-                                },
-                                14.0,
-                            ),
-                            text(name),
-                        ]
-                        .spacing(8)
-                        .align_y(Alignment::Center);
-                        let btn = button(label)
-                            .style(theme::sidebar_row(self.appearance, is_selected))
-                            .padding([5, 8])
-                            .width(Fill)
-                            .on_press(Message::FileSelected((*path).clone()));
-                        col.push(btn)
-                    },
-                );
-
                 let mut panels = row![];
                 if self.sidebar_visible {
-                    panels = panels.push(self.sidebar_well(scrollable(file_list)));
+                    panels = panels.push(self.sidebar_well(file_list));
                     panels = panels.push(self.sidebar_drag_handle());
                 }
 
                 let detail: Element<'_, Message> = match selected {
-                    Some(doc) => {
-                        let mut inner = row![
-                            container(outline_sidebar(&doc.outline, self.appearance))
-                                .width(200)
-                                .padding(12)
-                                .style(move |_| theme::sidebar_panel(self.appearance)),
-                            container(render_markdown(&doc.items, self.appearance)).width(Fill).padding(12),
-                        ];
-                        if self.inspector_visible {
-                            inner = inner.push(inspector_panel(doc, self.appearance));
-                        }
-                        inner.into()
-                    }
+                    Some(doc) => self.document_panes(doc),
                     None => center(
-                        text("Select a file from the sidebar.")
-                            .color(theme::colors(self.appearance).text_muted),
+                        text(if files.is_empty() {
+                            "Choose another folder with Markdown files."
+                        } else {
+                            "Select a file from the sidebar."
+                        })
+                        .color(theme::colors(self.appearance).text_muted),
                     )
                     .into(),
                 };
@@ -516,8 +853,14 @@ impl State {
         };
 
         let content: Element<'_, Message> = if let Some(error) = &self.error {
+            let mut banner = row![text(error.message.clone()).width(Fill)]
+                .spacing(8).align_y(Alignment::Center);
+            if let Some(retry) = &error.retry {
+                banner = banner.push(button(text("Retry").size(chrome_size(13.0))).on_press(retry.clone()));
+            }
+            banner = banner.push(button(text("Dismiss").size(chrome_size(13.0))).on_press(Message::DismissError));
             column![
-                container(text(error.clone())).padding(8).style(move |_| theme::error_banner(self.appearance)),
+                container(banner).padding(8).style(move |_| theme::error_banner(self.appearance)),
                 body,
             ]
             .into()
@@ -525,11 +868,61 @@ impl State {
             body
         };
 
-        container(column![toolbar, content])
+        let base = container(column![toolbar, content])
             .style(move |_| container::Style {
                 background: Some(iced::Background::Color(theme::colors(self.appearance).background)),
                 ..container::Style::default()
-            })
+            });
+
+        if self.outline_menu_open {
+            Stack::new()
+                .push(base)
+                .push(mouse_area(Space::new().width(Fill).height(Fill))
+                    .on_press(Message::CloseOutlineMenu))
+                .push(Responsive::new(|size| self.outline_menu_overlay(size.width))
+                    .width(Fill).height(Fill))
+                .width(Fill).height(Fill)
+                .into()
+        } else {
+            base.into()
+        }
+    }
+
+    fn outline_menu_overlay(&self, width: f32) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        let choice = |side: OutlineSide, label: &'static str| {
+            button(text(label).size(chrome_size(13.0)))
+                .padding([8, 10])
+                .width(Fill)
+                .style(theme::sidebar_row(appearance, self.outline_side == side))
+                .on_press(Message::MoveOutline(side))
+        };
+        let menu = container(column![
+            choice(OutlineSide::Left, "Move outline to left gutter"),
+            choice(OutlineSide::Right, "Move outline to right gutter"),
+        ].spacing(2))
+            .width(230)
+            .padding(5)
+            .style(move |_| theme::outline_menu_panel(appearance));
+        let top = if self.outline_side == OutlineSide::Left || width >= 900.0 {
+            54.0
+        } else if width < 560.0 {
+            146.0
+        } else {
+            100.0
+        };
+        let gutter_offset = if matches!(self.mode, Mode::Folder { .. }) && self.sidebar_visible {
+            self.sidebar_width + SIDEBAR_WELL_MARGIN + SIDEBAR_HANDLE_WIDTH
+        } else { 0.0 };
+        let padding = if self.outline_side == OutlineSide::Left {
+            Padding::default().top(top).left((16.0 + gutter_offset).min((width - 246.0).max(0.0)))
+        } else {
+            Padding::default().top(top).right(16.0)
+        };
+        container(menu)
+            .width(Fill).height(Fill)
+            .align_x(if self.outline_side == OutlineSide::Left { Alignment::Start } else { Alignment::End })
+            .padding(padding)
             .into()
     }
 
@@ -537,18 +930,39 @@ impl State {
     /// of icon actions (search, Open With, inspector, share) mirroring a
     /// native macOS window's title-bar toolbar.
     fn toolbar(&self) -> Element<'_, Message> {
+        Responsive::new(|size| self.toolbar_at_width(size.width))
+            .height(iced::Length::Shrink)
+            .into()
+    }
+
+    fn toolbar_at_width(&self, width: f32) -> Element<'_, Message> {
         let appearance = self.appearance;
         let has_document = self.current_document().is_some();
 
-        let sidebar_toggle = button(svg_icon(icons::SIDEBAR, theme::colors(appearance).text, ICON_SIZE))
+        let sidebar_toggle: Element<'_, Message> = if matches!(self.mode, Mode::Folder { .. }) {
+            tooltip(button(svg_icon(icons::SIDEBAR, theme::colors(appearance).text, ICON_SIZE))
             .padding(6)
             .style(move |t, s| theme::icon_button(appearance, self.sidebar_visible)(t, s))
-            .on_press(Message::ToggleSidebar);
+            .on_press(Message::ToggleSidebar),
+            if self.sidebar_visible { "Hide file list" } else { "Show file list" },
+            tooltip::Position::Bottom).into()
+        } else {
+            Space::new().into()
+        };
 
-        let title = text(self.breadcrumb()).size(14).font(iced::Font {
+        let title = text(self.breadcrumb()).size(chrome_size(14.0)).font(iced::Font {
             weight: iced::font::Weight::Semibold,
             ..iced::Font::DEFAULT
         });
+
+        let mut open_targets = vec![OpenTarget::File, OpenTarget::Folder];
+        open_targets.extend(self.recents.iter().cloned().map(OpenTarget::Recent));
+        let open_menu = pick_list(open_targets, Option::<OpenTarget>::None, Message::OpenRequested)
+            .placeholder("Open…")
+            .text_size(chrome_size(13.0))
+            .padding([6, 10])
+            .style(move |t, s| theme::pick_list(appearance)(t, s))
+            .menu_style(move |_t| theme::menu(appearance));
 
         let search_widget: Element<'_, Message> = match &self.mode {
             Mode::Folder { query, .. } => search_bar(query, appearance),
@@ -560,7 +974,7 @@ impl State {
                 svg_icon(icons::EDIT, theme::colors(appearance).text_muted, 14.0),
                 pick_list(EDITORS, Option::<EditorOption>::None, Message::OpenWith)
                     .placeholder("Open With")
-                    .text_size(13)
+                    .text_size(chrome_size(13.0))
                     .padding([6, 10])
                     .style(move |t, s| theme::pick_list(appearance)(t, s))
                     .menu_style(move |_t| theme::menu(appearance)),
@@ -572,29 +986,77 @@ impl State {
             Space::new().into()
         };
 
-        let info_button = button(svg_icon(icons::INFO, theme::colors(appearance).text, ICON_SIZE))
+        let info_button = tooltip(button(svg_icon(icons::INFO, theme::colors(appearance).text, ICON_SIZE))
             .padding(6)
             .style(move |t, s| theme::icon_button(appearance, self.inspector_visible)(t, s))
-            .on_press_maybe(has_document.then_some(Message::ToggleInspector));
+            .on_press_maybe(has_document.then_some(Message::ToggleInspector)),
+            if self.inspector_visible { "Hide document details" } else { "Show document details" },
+            tooltip::Position::Bottom);
+
+        let outline_button = || -> Element<'_, Message> { mouse_area(tooltip(
+            button(svg_icon(icons::OUTLINE, theme::colors(appearance).text, ICON_SIZE))
+                .padding(6)
+                .style(move |t, s| theme::icon_button(appearance, self.outline_visible)(t, s))
+                .on_press_maybe(has_document.then_some(Message::ToggleOutline)),
+            if self.outline_visible { "Hide outline · Right click to move" } else { "Show outline · Right click to move" },
+            tooltip::Position::Bottom,
+        )).on_right_press(Message::ToggleOutlineMenu).into() };
 
         let share_button = button(svg_icon(icons::SHARE, theme::colors(appearance).text, ICON_SIZE))
             .padding(6)
             .style(move |t, s| theme::icon_button(appearance, false)(t, s))
             .on_press_maybe(has_document.then_some(Message::CopySource));
 
-        container(
+        let outline_at_left = self.outline_side == OutlineSide::Left;
+        let left_controls: Element<'_, Message> = if matches!(self.mode, Mode::Folder { .. }) {
+            let file_control = container(sidebar_toggle).width(if self.sidebar_visible && width >= 900.0 {
+                self.sidebar_width + SIDEBAR_WELL_MARGIN + SIDEBAR_HANDLE_WIDTH
+            } else { 32.0 });
+            let mut controls = row![file_control].align_y(Alignment::Center);
+            if outline_at_left { controls = controls.push(outline_button()); }
+            controls.into()
+        } else if outline_at_left {
+            outline_button()
+        } else {
+            Space::new().into()
+        };
+
+        let mut actions = row![open_with, share_button]
+        .spacing(10)
+        .align_y(Alignment::Center);
+        if !outline_at_left { actions = actions.push(outline_button()); }
+        actions = actions.push(info_button);
+
+        let content: Element<'_, Message> = if width < 900.0 {
+            let first_row = row![
+                left_controls,
+                open_menu,
+                container(title).width(Fill).clip(true),
+            ]
+            .align_y(Alignment::Center)
+            .spacing(10);
+            if width < 560.0 {
+                column![first_row, search_widget, actions].spacing(8).into()
+            } else {
+                column![first_row, row![search_widget, Space::new().width(Fill), actions]
+                    .align_y(Alignment::Center).spacing(10)]
+                    .spacing(8).into()
+            }
+        } else {
             row![
-                sidebar_toggle,
+                left_controls,
+                open_menu,
                 title,
                 Space::new().width(Fill),
                 search_widget,
-                open_with,
-                info_button,
-                share_button,
+                actions,
             ]
             .align_y(Alignment::Center)
-            .spacing(10),
-        )
+            .spacing(10)
+            .into()
+        };
+
+        container(content)
         .padding([10, 16])
         .width(Fill)
         .style(move |_| theme::toolbar_panel(appearance))
@@ -602,12 +1064,57 @@ impl State {
     }
 }
 
+fn folder_key(root: &Path, path: &Path) -> PathBuf {
+    path.parent()
+        .and_then(|parent| parent.strip_prefix(root).ok())
+        .unwrap_or(Path::new(""))
+        .to_path_buf()
+}
+
+fn expand_file_ancestors(root: &Path, file: &Path, expanded: &mut BTreeSet<PathBuf>) {
+    let mut folder = file.parent();
+    while let Some(path) = folder.filter(|path| *path != root) {
+        expanded.insert(path.to_path_buf());
+        folder = path.parent();
+    }
+}
+
+fn gutter_card<'a>(content: impl Into<Element<'a, Message>>, appearance: Appearance) -> Element<'a, Message> {
+    container(
+        container(content)
+            .width(200)
+            .height(Fill)
+            .padding(12)
+            .style(move |_| theme::sidebar_card(appearance)),
+    )
+    .padding(10)
+    .height(Fill)
+    .style(move |_| theme::sidebar_well(appearance))
+    .into()
+}
+
+fn matching_files<'a>(root: &PathBuf, files: &'a [PathBuf], query: &str) -> Vec<&'a PathBuf> {
+    if query.trim().is_empty() { return files.iter().collect(); }
+    let matcher = SkimMatcherV2::default();
+    let mut scored: Vec<(i64, &PathBuf)> = files.iter().filter_map(|path| {
+        let name = path.file_name()?.to_string_lossy();
+        let relative = path.strip_prefix(root).ok()?.to_string_lossy();
+        matcher.fuzzy_match(&name, query)
+            .or_else(|| matcher.fuzzy_match(&relative, query))
+            .map(|score| (score, path))
+    }).collect();
+    scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+    scored.into_iter().map(|(_, path)| path).collect()
+}
+
 fn search_bar(query: &str, appearance: Appearance) -> Element<'_, Message> {
     container(
         row![
             svg_icon(icons::SEARCH, theme::colors(appearance).text_muted, 14.0),
             text_input("Search files…", query)
+                .id(SEARCH_INPUT)
                 .on_input(Message::SearchChanged)
+                .size(chrome_size(13.0))
                 .style(move |t, s| theme::search_pill_input(appearance)(t, s))
                 .width(200),
         ]
@@ -622,21 +1129,24 @@ fn search_bar(query: &str, appearance: Appearance) -> Element<'_, Message> {
 fn outline_sidebar(outline: &[OutlineEntry], appearance: Appearance) -> Element<'_, Message> {
     let colors = theme::colors(appearance);
     if outline.is_empty() {
-        return text("No headings.").size(13).color(colors.text_muted).into();
+        return column![
+            text("OUTLINE").size(chrome_size(11.0)).color(colors.text_muted),
+            text("No headings.").size(chrome_size(13.0)).color(colors.text_muted),
+        ].spacing(12).into();
     }
 
     let list = outline.iter().fold(
-        column![text("OUTLINE").size(11).color(colors.text_muted)].spacing(2),
+        column![text("OUTLINE").size(chrome_size(11.0)).color(colors.text_muted)].spacing(2),
         |col, entry| {
             let indent = (entry.level.saturating_sub(1)) as f32 * 12.0;
             col.push(
                 row![
                     Space::new().width(indent),
-                    button(text(entry.title.clone()).size(13))
+                    button(text(entry.title.clone()).size(chrome_size(13.0)))
                         .style(theme::sidebar_row(appearance, false))
-                        .padding([3, 6])
+                        .padding([7, 8])
                         .width(Fill)
-                        .on_press(Message::JumpToHeading(entry.position)),
+                        .on_press(Message::JumpToHeading(entry.index)),
                 ],
             )
         },
@@ -660,16 +1170,15 @@ fn inspector_panel(doc: &Document, appearance: Appearance) -> Element<'_, Messag
 
     fn row_label<'a>(label: &'a str, value: String, colors: &theme::Colors) -> Element<'a, Message> {
         column![
-            text(label).size(11).color(colors.text_muted),
-            text(value).size(13),
+            text(label).size(chrome_size(11.0)).color(colors.text_muted),
+            text(value).size(chrome_size(13.0)),
         ]
         .spacing(2)
         .into()
     }
 
-    container(
-        column![
-            text("INSPECTOR").size(11).color(colors.text_muted),
+    column![
+            text("DOCUMENT DETAILS").size(chrome_size(11.0)).color(colors.text_muted),
             row_label("Name", name, colors),
             row_label("Location", location, colors),
             row_label("Size", human_size(doc.size), colors),
@@ -677,11 +1186,7 @@ fn inspector_panel(doc: &Document, appearance: Appearance) -> Element<'_, Messag
             row_label("Headings", headings.to_string(), colors),
             row_label("Words", words.to_string(), colors),
         ]
-        .spacing(14),
-    )
-    .width(200)
-    .padding(14)
-    .style(move |_| theme::sidebar_panel(appearance))
+        .spacing(14)
     .into()
 }
 
@@ -700,41 +1205,123 @@ fn human_size(bytes: u64) -> String {
     }
 }
 
+struct LocateHeading {
+    target: iced::advanced::widget::Id,
+    content_y: Option<f32>,
+    position: Option<f32>,
+}
+
+impl LocateHeading {
+    fn new(index: usize) -> Self {
+        Self {
+            target: format!("document-heading-{index}").into(),
+            content_y: None,
+            position: None,
+        }
+    }
+}
+
+impl iced::advanced::widget::Operation<Option<f32>> for LocateHeading {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<Option<f32>>)) {
+        operate(self);
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&iced::advanced::widget::Id>,
+        _bounds: iced::Rectangle,
+        content_bounds: iced::Rectangle,
+        _translation: iced::Vector,
+        _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        if id == Some(&iced::advanced::widget::Id::new(DOC_SCROLL)) {
+            self.content_y = Some(content_bounds.y);
+        }
+    }
+
+    fn container(&mut self, id: Option<&iced::advanced::widget::Id>, bounds: iced::Rectangle) {
+        if id == Some(&self.target) {
+            self.position = self.content_y.map(|origin| bounds.y - origin);
+        }
+    }
+
+    fn finish(&self) -> iced::advanced::widget::operation::Outcome<Option<f32>> {
+        iced::advanced::widget::operation::Outcome::Some(self.position)
+    }
+}
+
 fn render_markdown(items: &[markdown::Item], appearance: Appearance) -> Element<'_, Message> {
+    let settings = markdown::Settings::with_style(markdown::Style::from_palette(theme::palette(
+        appearance,
+    )));
+    let mut content: Column<'_, Message> = column![].spacing(settings.spacing);
+    let mut heading_index = 0;
+    for (item_index, item) in items.iter().enumerate() {
+        let rendered = markdown::view([item], settings).map(Message::LinkClicked);
+        if matches!(item, markdown::Item::Heading(..)) {
+            let top_padding = if item_index > 0 { settings.text_size.0 / 2.0 } else { 0.0 };
+            content = content.push(container(rendered)
+                .id(format!("document-heading-{heading_index}"))
+                .padding(Padding { top: top_padding, ..Padding::ZERO }));
+            heading_index += 1;
+        } else {
+            content = content.push(rendered);
+        }
+    }
     scrollable(
-        container(
-            markdown::view(
-                items,
-                markdown::Settings::with_style(markdown::Style::from_palette(theme::palette(
-                    appearance,
-                ))),
-            )
-            .map(Message::LinkClicked),
-        )
-        .padding(16),
+        container(content).padding(16),
     )
     .id(DOC_SCROLL)
     .width(Fill)
     .into()
 }
 
-async fn pick_file() -> Result<PathBuf, String> {
+async fn pick_file() -> Option<PathBuf> {
     let handle = rfd::AsyncFileDialog::new()
         .add_filter("Markdown", MARKDOWN_EXTENSIONS)
         .pick_file()
-        .await
-        .ok_or_else(|| "no file selected".to_string())?;
+        .await?;
 
-    Ok(handle.path().to_path_buf())
+    Some(handle.path().to_path_buf())
 }
 
-async fn pick_folder(config: Config) -> Result<(PathBuf, Vec<PathBuf>), String> {
+async fn pick_folder(config: Config) -> Option<(PathBuf, Vec<PathBuf>)> {
     let handle = rfd::AsyncFileDialog::new()
         .pick_folder()
-        .await
-        .ok_or_else(|| "no folder selected".to_string())?;
+        .await?;
 
     let path = handle.path().to_path_buf();
     let files = collect_markdown_files(&path, &config);
-    Ok((path, files))
+    Some((path, files))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{expand_file_ancestors, FolderNode};
+    use std::collections::BTreeSet;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn folder_tree_starts_closed_and_reveals_nested_files_in_display_order() {
+        let root = Path::new("/notes");
+        let files = ["/notes/readme.md", "/notes/a/one.md", "/notes/a/b/two.md", "/notes/z/three.md"]
+            .map(PathBuf::from);
+        let tree = FolderNode::from_files(root, &files);
+        assert_eq!(tree.folders.keys().map(String::as_str).collect::<Vec<_>>(), ["a", "z"]);
+        assert_eq!(tree.folders["a"].folders.keys().map(String::as_str).collect::<Vec<_>>(), ["b"]);
+
+        let mut expanded = BTreeSet::new();
+        let mut visible = Vec::new();
+        tree.visible_files(root, &expanded, &mut visible);
+        assert_eq!(visible, [PathBuf::from("/notes/readme.md")]);
+
+        expand_file_ancestors(root, Path::new("/notes/a/b/two.md"), &mut expanded);
+        visible.clear();
+        tree.visible_files(root, &expanded, &mut visible);
+        assert_eq!(visible, [
+            PathBuf::from("/notes/a/b/two.md"),
+            PathBuf::from("/notes/a/one.md"),
+            PathBuf::from("/notes/readme.md"),
+        ]);
+    }
 }
