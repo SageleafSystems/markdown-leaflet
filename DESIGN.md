@@ -22,6 +22,7 @@ colors:
   warning-dark: "#EFBA3E"
   warning-light: "#B88307"
 typography:
+  chromeScale: 1.12
   title:
     fontFamily: "platform default UI sans-serif"
     fontSize: "14px"
@@ -51,7 +52,7 @@ components:
     backgroundColor: "{colors.accent-dark}"
     textColor: "{colors.on-accent}"
     rounded: "{rounded.sm}"
-    padding: "5px 8px"
+    padding: "7px 8px"
   icon-button-active:
     backgroundColor: "{colors.accent-dark}"
     rounded: "{rounded.sm}"
@@ -68,12 +69,12 @@ components:
 
 **Creative North Star: "A Finder Window That Only Shows You Markdown"**
 
-This is a native desktop app (Rust + [iced](https://iced.rs), not a web view), and it dresses like one: a unified toolbar strip, flat panels separated by 1px dividers instead of shadows, and a single accent color used sparingly for selection and active state. It deliberately does not try to redraw macOS's own window chrome (traffic lights, the title bar itself) — those belong to the OS, and only the content below them is this app's to style. Everything in the system exists in a light and a dark variant with the same structure and the same accent, so switching modes never reshuffles the UI, only its brightness.
+This is a native desktop app (Rust + [iced](https://iced.rs), not a web view), and it dresses like one: a unified toolbar strip, rounded sidebar cards with 1px borders instead of shadows, and a single accent color used sparingly for selection and active state. It deliberately does not try to redraw macOS's own window chrome (traffic lights, the title bar itself) — those belong to the OS, and only the content below them is this app's to style. Everything in the system exists in a light and a dark variant with the same structure and the same accent, so switching modes never reshuffles the UI, only its brightness.
 
 The palette is intentionally restrained: two neutral ramps (one per appearance) plus one accent green, no secondary or tertiary color. Hierarchy comes from size and weight, not from color variety.
 
 **Key Characteristics:**
-- Flat, bordered panels — no shadows anywhere in the system.
+- Rounded, bordered sidebar cards — no shadows on persistent panels.
 - One accent color (`#30D158` dark / `#1AB04E` light) used only for selection and active toggle state.
 - Icons are hand-drawn inline SVG line icons, one consistent stroke weight, never emoji.
 - Appearance (light/dark) is detected from the OS once at launch; both palettes share identical structure and values, differing only in lightness.
@@ -103,36 +104,38 @@ A two-neutral-ramp-plus-one-accent palette: each appearance (light/dark) gets it
 
 **UI Font:** platform default UI sans-serif (resolved by iced/cosmic-text's system font lookup — no bundled font file, no custom family declared)
 
+App chrome and navigation use `CHROME_FONT_SCALE` (currently `1.12`) in `src/app.rs`; document text keeps its own renderer scale.
+
 **Character:** Plain system UI type throughout; the only typographic move the app makes is a single weight step (Semibold) on the toolbar title. No display type — this is a task surface, not a marketing one.
 
 ### Hierarchy
-- **Title** (Semibold 600, 14px): the toolbar's document/folder breadcrumb — the only Semibold text in the app.
-- **Body** (Regular 400, 13px): markdown content, list rows, outline entries, inspector values.
-- **Label** (Regular 400, 11px, 0.04em tracking, uppercase): sidebar section headers (`OUTLINE`, `INSPECTOR`) and the inspector's field labels.
+- **Title** (Semibold 600, 14px × chrome scale): the toolbar's document/folder breadcrumb — the only Semibold text in the app.
+- **Chrome body** (Regular 400, 13px × chrome scale): list rows, outline entries, inspector values, and controls.
+- **Label** (Regular 400, 11px × chrome scale, uppercase): sidebar section headers (`OUTLINE`, `DOCUMENT DETAILS`) and the inspector's field labels.
 
 ### Named Rules
 **The One Weight-Step Rule.** The entire app uses regular weight except the toolbar title. Don't add a second emphasis weight — if something needs to stand out, change size or color, not weight.
 
 ## Layout
 
-Two- or three-column panel composition, always full-bleed, no outer page margin, except for the primary sidebar's own inset (see **Sidebar Well** below). From left to right: an optional, user-resizable primary sidebar — file list in Folder mode, outline in File mode — defaulting to 260px (180–480px range), an outline sidebar nested inside Folder mode's detail pane at a fixed 200px, the content pane (`Fill`, 12–16px internal padding), and an optional inspector panel (200px, right edge). The sidebar toggle in the toolbar hides whichever panel is the current mode's primary navigation column; the inspector toggle is independent and only available once a document is open. The toolbar itself is a single full-width row, 10px vertical / 16px horizontal padding, pinned above all content and never scrolls.
+The document has a left and a right gutter. The outline occupies the left gutter by default; its toggle sits above that gutter. Right-clicking the toggle opens a menu to move the outline to either gutter. Document details occupy the right gutter, with their toggle at the toolbar's right edge. Both panels are independently optional, 200px rounded cards with 12px internal padding and 10px surrounding wells. If both panels are on the right, the outline sits beside the document and details remain at the outer edge. Folder mode can also show a separate, resizable file list before the left gutter; its toolbar toggle sits above that list. The document pane fills the remaining width with 12px internal padding. The toolbar is pinned above all content and never scrolls. It uses one row in wide windows, moves search and document actions to a second row below 900px, and gives each its own row below 560px. The current document title clips within its available space. Its Open menu remains available in every mode, so switching files or folders never requires returning to the welcome screen.
 
 ### Sidebar Well
-The primary sidebar sits in a 10px `background`-colored gap along the window's left edge, top, and bottom — a "well" — rather than flush against them. A 6px invisible drag handle fills the gap on the sidebar's right edge; dragging it resizes the sidebar (180–480px) and shows a horizontal-resize cursor. This is the one place in the system where a panel is inset with margin instead of running edge-to-edge.
+The folder file list sits in a 10px `background`-colored gap along the window's left edge, top, and bottom — a "well" — rather than flush against them. A 6px invisible drag handle fills the gap on its right edge; dragging it resizes the list (180–480px) and shows a horizontal-resize cursor. The outline and document details use the same rounded card, border, and padding in 10px wells.
 
 ## Elevation & Depth
 
-Flat by design — no `box-shadow`/blur anywhere in the system except the "Open With" menu's overlay (a soft 16px shadow, since it's the one element that floats above the window rather than living in its own panel). Every other surface boundary is a 1px `border` color, not a shadow. Depth between panels comes from the Background → Surface → Surface Alt lightness steps, not from elevation.
+Flat by design — no `box-shadow`/blur anywhere in the system except floating menus (a soft 16px shadow). Every panel boundary is a 1px `border` color, not a shadow. Depth between panels comes from the Background → Surface → Surface Alt lightness steps, not from elevation.
 
 ### Shadow Vocabulary
-- **Overlay** (dark: `rgba(0,0,0,0.22)`, offset `0 6px`, blur `16px`): the "Open With" dropdown menu only.
+- **Overlay** (dark: `rgba(0,0,0,0.22)`, offset `0 6px`, blur `16px`): dropdown menus only.
 
 ### Named Rules
 **The Flat-Panel Rule.** Toolbar, sidebars, inspector, and search pill are bordered, not shadowed. A shadow appearing on a panel (as opposed to a transient overlay) is a bug, not a style choice.
 
 ## Shapes
 
-Small, consistent corner radii: 6px on buttons and selectable rows, 7px on the "Open With" control, 8px on the floating menu, 10px on the primary sidebar's own card (see **Sidebar Well**, above), and a full pill (999px) on the search field only — the search pill is the one deliberately round shape in an otherwise rectilinear system. The toolbar, nested outline panel, and inspector stay square-cornered; the primary sidebar is the one exception, since its rounding is what sells the "set into a well" read rather than a clicked/typed affordance.
+Small, consistent corner radii: 6px on buttons and selectable rows, 7px on the "Open With" control, 8px on floating menus, 10px on all three sidebar cards (see **Sidebar Well**, above), and a full pill (999px) on the search field only. The toolbar stays square-cornered.
 
 ## Components
 
@@ -148,6 +151,7 @@ Small, consistent corner radii: 6px on buttons and selectable rows, 7px on the "
 - **Default:** transparent, `text` color.
 - **Hover:** `surface-alt` fill.
 - **Selected:** solid accent-green fill, `on-accent` text (see The Dark-on-Green Rule).
+- **Folder list:** nested folders form an indented tree and start collapsed. Each folder uses SVG disclosure and folder icons. Search results show a muted relative parent path under each filename; selecting a result opens its ancestor folders. Empty folders and searches with no matches explain the state in place of a blank list.
 
 ### Search Pill
 - **Style:** `surface-alt` background, 1px `border`, 999px (full pill) radius, 6px/14px padding. A magnifying-glass icon (`text-muted`) sits inline at 14px, and the nested text input is rendered transparent so the pill reads as one shape, not an input-inside-a-box.
@@ -157,8 +161,8 @@ Small, consistent corner radii: 6px on buttons and selectable rows, 7px on the "
 - **Menu:** `surface` background, 8px radius, 1px `border`, the one shadow in the system (see Elevation & Depth). Selected-row highlight is solid accent green with `on-accent` text, matching sidebar rows.
 
 ### Inspector Panel
-- **Shape:** 200px fixed width, flat `surface` panel with a `border` edge, 14px internal padding, 14px row spacing.
-- **Content:** an 11px `text-muted` "INSPECTOR" section label, then label/value pairs (Name, Location, Size, Modified, Headings, Words) — each an 11px muted label over a 13px value line.
+- **Shape:** 200px fixed card width, 10px radius, 1px border, 12px internal padding, 10px outer well, 14px row spacing.
+- **Content:** an 11px `text-muted` "DOCUMENT DETAILS" section label, then label/value pairs (Name, Location, Size, Modified, Headings, Words) — each an 11px muted label over a 13px value line.
 
 ### Error Banner
 - **Style:** `danger` text and border at full opacity, `danger` background at 12% opacity, 6px radius, 8px padding. The only place in the system where a semantic color (not the accent) gets a background fill.
@@ -173,6 +177,6 @@ Small, consistent corner radii: 6px on buttons and selectable rows, 7px on the "
 
 ### Don't:
 - **Don't** add a second accent color. Selection and "on" state are green; nothing else gets a persistent color fill.
-- **Don't** add shadows to panels (toolbar, sidebars, inspector). Boundaries are borders; the floating "Open With" menu is the one sanctioned exception.
+- **Don't** add shadows to panels (toolbar, sidebars, inspector). Boundaries are borders; floating menus are the sanctioned exception.
 - **Don't** use emoji or Unicode glyphs as icons — every glyph in the toolbar, sidebar, and lists is a drawn SVG from `src/icons.rs`.
 - **Don't** draw custom traffic lights or a unified title bar. The app styles everything *below* the OS-drawn window chrome, not the chrome itself.

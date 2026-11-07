@@ -7,9 +7,8 @@ edition = "2024"
 dark-light = { version = "3.0.0", default-features = false }
 dirs = "7.0.0"
 fuzzy-matcher = "0.3.7"
-iced = { version = "0.14.0", features = ["markdown", "highlighter", "tokio", "svg"] }
+iced = { version = "0.14.0", features = ["advanced", "markdown", "highlighter", "tokio", "svg"] }
 open = "5.4.4"
-pulldown-cmark = "0.13.4"
 rfd = "0.17.2"
 serde = { version = "1.0.229", features = ["derive"] }
 toml = "1.1.8"

@@ -1,5 +1,5 @@
-//! A native-feeling macOS look — a unified toolbar, flat panels, subtle
-//! dividers instead of hard borders, and a green accent for selection and
+//! A native-feeling macOS look — a unified toolbar, rounded sidebar cards,
+//! subtle borders, and a green accent for selection and
 //! primary actions — available in both a light and a dark [`Appearance`].
 //! Setting `primary`/`success` to the accent green in [`palette`] is what
 //! makes iced's *built-in* widget styles (`button::primary`, a focused
@@ -87,13 +87,17 @@ pub fn theme(appearance: Appearance) -> iced::Theme {
     iced::Theme::custom(name.to_string(), palette(appearance))
 }
 
-/// A full-height side panel (file list, outline, inspector) with a
-/// divider on its edge, separating it from the content next to it.
-pub fn sidebar_panel(appearance: Appearance) -> container::Style {
+/// Floating placement menu for the outline control.
+pub fn outline_menu_panel(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
     container::Style {
         background: Some(Background::Color(c.surface)),
-        border: Border { color: c.border, width: 1.0, radius: 0.0.into() },
+        border: Border { color: c.border, width: 1.0, radius: 8.0.into() },
+        shadow: iced::Shadow {
+            color: Color { a: 0.22, ..Color::BLACK },
+            offset: iced::Vector::new(0.0, 6.0),
+            blur_radius: 16.0,
+        },
         ..container::Style::default()
     }
 }
@@ -111,9 +115,8 @@ pub fn sidebar_well(appearance: Appearance) -> container::Style {
     }
 }
 
-/// The primary, resizable sidebar's own panel — a rounded card inside its
-/// [`sidebar_well`], distinct from the square-cornered `sidebar_panel`
-/// used by fixed-width secondary panels (nested outline, inspector).
+/// A rounded sidebar card inside a [`sidebar_well`], shared by the file
+/// list, outline, and document details.
 pub fn sidebar_card(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
     container::Style {
