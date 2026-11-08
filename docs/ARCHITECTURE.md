@@ -30,12 +30,20 @@ click / key / timer ──→ Message ──→ State::update ──→ state or
 | `config.rs` | Loads the folder scan override from the OS configuration directory. |
 | `recent.rs` | Loads and saves recent file/folder paths in the OS configuration directory. |
 | `theme.rs`, `icons.rs` | Styles, palettes, and inline SVG icons. |
+| `resize.rs` | Gutter width anchors, drag deltas, snap selection, and preview width budget. |
+| `press_area.rs` | Captures the exact pointer x on a divider press and forwards drawing to its child. |
 
 ## Event flow
 
-`State::update` is the decision point for user actions and timer messages. Opening a file creates a `Document`, remembers its path, and switches mode. Opening a folder scans Markdown paths, then uses `folder.rs` to render and navigate them. Selecting a file opens a `Document` inside folder mode. `State::view` translates the current mode into widgets; it should not own navigation rules.
+`State::update` is the decision point for user actions and timer messages. Opening a file creates a `Document`, scans its parent folder, and enters folder mode with that file selected. Opening a folder scans Markdown paths, then uses `folder.rs` to render and navigate them. Selecting a file opens a `Document` inside folder mode. The left gutter shows Files; the right gutter has Outline and Details tabs. `State::view` translates the current mode into widgets; it should not own navigation rules.
 
 Subscriptions poll the selected document for changes every 600 ms and an open folder every 3 seconds. File dialogs run through `Task`s. The app also uses the OS to open links or another editor. Configuration and recent items are the only app-owned persistent files.
+
+## Folder and gutter state
+
+`Mode::Folder` also represents a file opened directly. Its root is the file's parent folder. `nav_cursor` drives the highlighted row independently of the selected `Document`, so arrow keys can highlight folders and move quickly through files without opening every intermediate file. A 160 ms delayed task opens the final file; its generation token discards superseded tasks. `open_file` includes the selected path even when the normal folder scan excludes it; `Message::FolderScanned` preserves that path while it exists. Keep these paths in sync when changing file discovery or recent-item restore.
+
+`right_tab` chooses Outline or Details. The right toolbar button only reveals or hides that gutter; the tab buttons and Ctrl+Page Up/Down change `right_tab`. `sidebar_visible` and `inspector_visible` remember whether each gutter is open, and each gutter has an independently adjustable width. At widths below 1120 px, or when both adjusted gutters would leave less than 420 px for the preview, `active_gutter` decides which open gutter is shown; below 720 px, that gutter overlays the preview. The width budget includes each 10 px well and 20 px resize target; the adjacent edge cue is painted over the card's existing border and consumes no extra width. A toolbar toggle reflects the gutter that is actually shown at the current width. `hovered_resize` and `resize_drag` set the target for each transient resize cue; `resize_cues` holds animated opacity, and a 16ms subscription runs only during a 130ms transition. The line, boxed grip, and adjacent edge share this opacity, leaving the card's normal border intact. The drag records the exact pointer x and initial width on press; global movement applies a directional delta and clamps to the feasible preview width. Release snaps to a nearby eligible anchor, then clears the drag. Opening a folder or searching brings Files forward in the left gutter.
 
 ## Where to change behavior
 

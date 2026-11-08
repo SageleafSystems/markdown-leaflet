@@ -17,6 +17,8 @@ colors:
   accent-dark: "#30D158"
   accent-light: "#1AB04E"
   on-accent: "#121610"
+  resize-dark: "#FF9500"
+  resize-light: "#D66B00"
   danger-dark: "#FF6B6B"
   danger-light: "#CE2B2B"
   warning-dark: "#EFBA3E"
@@ -71,7 +73,7 @@ components:
 
 This is a native desktop app (Rust + [iced](https://iced.rs), not a web view), and it dresses like one: a unified toolbar strip, rounded sidebar cards with 1px borders instead of shadows, and a single accent color used sparingly for selection and active state. It deliberately does not try to redraw macOS's own window chrome (traffic lights, the title bar itself) — those belong to the OS, and only the content below them is this app's to style. Everything in the system exists in a light and a dark variant with the same structure and the same accent, so switching modes never reshuffles the UI, only its brightness.
 
-The palette is intentionally restrained: two neutral ramps (one per appearance) plus one accent green, no secondary or tertiary color. Hierarchy comes from size and weight, not from color variety.
+The palette is intentionally restrained: two neutral ramps (one per appearance) plus one accent green for selection. A transient orange resize cue appears only while a gutter handle is hovered or dragged. Hierarchy comes from size and weight, not from color variety.
 
 **Key Characteristics:**
 - Rounded, bordered sidebar cards — no shadows on persistent panels.
@@ -92,8 +94,9 @@ A two-neutral-ramp-plus-one-accent palette: each appearance (light/dark) gets it
 - **Surface Alt** (`#2D2D30` dark / `#EDEDF1` light): hover state for list rows and the search pill's resting fill.
 - **Border** (`#3B3B3F` dark / `#DBDBDE` light): the only separator the system uses — 1px, flat, between toolbar/content and around pills/menus. No shadows stand in for this role.
 - **Text** (`#E6E6E8` dark / `#1A1A1E` light): primary reading color, body and row labels.
-- **Text Muted** (`#8E8E93` dark / `#72727A` light): breadcrumbs, placeholder text, section labels (OUTLINE, INSPECTOR), icon default color.
+- **Text Muted** (`#8E8E93` dark / `#72727A` light): placeholder text, section labels, icon default color.
 - **On Accent** (`#121610`, shared by both appearances): text/icon color placed on top of the accent fill.
+- **Resize Cue** (`#FF9500` dark / `#D66B00` light, 48% opacity): a transient handle and adjacent gutter edge highlight while hovering or dragging a resize zone.
 
 ### Named Rules
 **The Dark-on-Green Rule.** Text or an icon placed on the accent green fill is always `on-accent` (`#121610`), never white, in both appearances — the accent's luminance (~0.65) gives far better contrast against a near-black foreground than against white.
@@ -106,22 +109,22 @@ A two-neutral-ramp-plus-one-accent palette: each appearance (light/dark) gets it
 
 App chrome and navigation use `CHROME_FONT_SCALE` (currently `1.12`) in `src/app.rs`; document text keeps its own renderer scale.
 
-**Character:** Plain system UI type throughout; the only typographic move the app makes is a single weight step (Semibold) on the toolbar title. No display type — this is a task surface, not a marketing one.
+**Character:** Plain system UI type throughout. No display type — this is a task surface, not a marketing one.
 
 ### Hierarchy
-- **Title** (Semibold 600, 14px × chrome scale): the toolbar's document/folder breadcrumb — the only Semibold text in the app.
+- **Window title:** the OS title names the current document or folder; there is no in-app toolbar breadcrumb.
 - **Chrome body** (Regular 400, 13px × chrome scale): list rows, outline entries, inspector values, and controls.
 - **Label** (Regular 400, 11px × chrome scale, uppercase): sidebar section headers (`OUTLINE`, `DOCUMENT DETAILS`) and the inspector's field labels.
 
 ### Named Rules
-**The One Weight-Step Rule.** The entire app uses regular weight except the toolbar title. Don't add a second emphasis weight — if something needs to stand out, change size or color, not weight.
+**The One Weight-Step Rule.** Chrome uses regular weight; if something needs to stand out, change size or color, not weight.
 
 ## Layout
 
-The document has a left and a right gutter. The outline occupies the left gutter by default; its toggle sits above that gutter. Right-clicking the toggle opens a menu to move the outline to either gutter. Document details occupy the right gutter, with their toggle at the toolbar's right edge. Both panels are independently optional, 200px rounded cards with 12px internal padding and 10px surrounding wells. If both panels are on the right, the outline sits beside the document and details remain at the outer edge. Folder mode can also show a separate, resizable file list before the left gutter; its toolbar toggle sits above that list. The document pane fills the remaining width with 12px internal padding. The toolbar is pinned above all content and never scrolls. It uses one row in wide windows, moves search and document actions to a second row below 900px, and gives each its own row below 560px. The current document title clips within its available space. Its Open menu remains available in every mode, so switching files or folders never requires returning to the welcome screen.
+The document has a left and a right gutter. The left gutter shows Files; the right gutter has permanent icon-and-label Outline and Details tabs and shows one at a time. A single toolbar button reveals or hides the right gutter without changing its tab. Ctrl+Page Up and Ctrl+Page Down cycle the right tabs and reveal the gutter. Opening a single file shows its parent folder in Files, with that file highlighted. Both gutters are resizable from 180–480px, with 12px internal padding and 10px surrounding wells. The document fills the remaining width with 12px internal padding. Below 1120px, or when the adjusted gutter widths would leave less than 420px for the preview, only the most recently activated gutter appears when both are open. Below 720px, the active gutter overlays the document so it remains reachable without squeezing the preview. Dragging stays continuous and preserves at least 420px for the side-by-side preview. On release, widths within 14px of an eligible 180, 220, 260, 320, 400, or 480px anchor settle there; other widths remain exact. The toolbar is pinned above all content and never scrolls. It uses one row in wide windows, moves search and document actions to a second row below 900px, and gives each its own row below 560px. Its Open menu remains available in every mode. A subtle footer surface with a thin top divider shows file and heading counts on the left, and the app name and version on the right.
 
 ### Sidebar Well
-The folder file list sits in a 10px `background`-colored gap along the window's left edge, top, and bottom — a "well" — rather than flush against them. A 6px invisible drag handle fills the gap on its right edge; dragging it resizes the list (180–480px) and shows a horizontal-resize cursor. The outline and document details use the same rounded card, border, and padding in 10px wells.
+The left gutter sits in a 10px `background`-colored gap along the window's left edge, top, and bottom — a "well" — rather than flush against them. A 20px full-height resize target sits directly against its right card edge. The target is invisible at rest but always uses the horizontal resize cursor and accepts a press. Hover or drag reveals a centered 18 × 44px flat box with a 1px translucent orange border, 6px radius, and a two-stroke SVG grip. It also shows a full-height 2px orange line and highlights only the adjacent 1px card edge. The box, line, and adjacent edge use a 130ms ease-in opacity fade in both directions. The grip remains visible through an active drag even after the pointer leaves the target. The rest of the card keeps its normal border. The right gutter uses the same grip and rounded card in a 10px well, with its resize target on the left edge. Both appearances use identical geometry.
 
 ## Elevation & Depth
 
@@ -135,7 +138,7 @@ Flat by design — no `box-shadow`/blur anywhere in the system except floating m
 
 ## Shapes
 
-Small, consistent corner radii: 6px on buttons and selectable rows, 7px on the "Open With" control, 8px on floating menus, 10px on all three sidebar cards (see **Sidebar Well**, above), and a full pill (999px) on the search field only. The toolbar stays square-cornered.
+Small, consistent corner radii: 6px on buttons and selectable rows, 7px on the "Open With" control, 8px on floating menus, 10px on gutter cards (see **Sidebar Well**, above), and a full pill (999px) on the search field only. The toolbar stays square-cornered.
 
 ## Components
 
@@ -144,14 +147,14 @@ Small, consistent corner radii: 6px on buttons and selectable rows, 7px on the "
 - **Default:** transparent background, `text` color icon.
 - **Hover:** `surface-alt` fill.
 - **Pressed:** `border` fill.
-- **Active/toggled** (sidebar shown, inspector open): 16%-opacity accent-green fill, icon tinted accent green. This is the only state where an icon changes color instead of just gaining a background.
+- **Active/toggled** (gutter shown): 16%-opacity accent-green fill, icon tinted accent green. This is the only state where an icon changes color instead of just gaining a background.
 
 ### Sidebar Rows (file list / outline entries)
 - **Shape:** 6px radius, full width.
 - **Default:** transparent, `text` color.
 - **Hover:** `surface-alt` fill.
 - **Selected:** solid accent-green fill, `on-accent` text (see The Dark-on-Green Rule).
-- **Folder list:** nested folders form an indented tree and start collapsed. Each folder uses SVG disclosure and folder icons. Search results show a muted relative parent path under each filename; selecting a result opens its ancestor folders. Empty folders and searches with no matches explain the state in place of a blank list.
+- **Folder list:** nested folders form an indented tree and start collapsed. Each folder uses SVG disclosure and folder icons. Arrow Up/Down highlights visible folder and file rows; Arrow Right expands a folder, Arrow Left collapses it or moves to its parent, and Tab toggles a highlighted folder. Keyboard file movement waits 160ms before opening a preview. Search results show a muted relative parent path under each filename; selecting a result opens its ancestor folders. Empty folders and searches with no matches explain the state in place of a blank list.
 
 ### Search Pill
 - **Style:** `surface-alt` background, 1px `border`, 999px (full pill) radius, 6px/14px padding. A magnifying-glass icon (`text-muted`) sits inline at 14px, and the nested text input is rendered transparent so the pill reads as one shape, not an input-inside-a-box.
@@ -161,7 +164,7 @@ Small, consistent corner radii: 6px on buttons and selectable rows, 7px on the "
 - **Menu:** `surface` background, 8px radius, 1px `border`, the one shadow in the system (see Elevation & Depth). Selected-row highlight is solid accent green with `on-accent` text, matching sidebar rows.
 
 ### Inspector Panel
-- **Shape:** 200px fixed card width, 10px radius, 1px border, 12px internal padding, 10px outer well, 14px row spacing.
+- **Shape:** 220px default card width, resizable from 180–480px, 10px radius, 1px border, 12px internal padding, 10px outer well, 14px row spacing.
 - **Content:** an 11px `text-muted` "DOCUMENT DETAILS" section label, then label/value pairs (Name, Location, Size, Modified, Headings, Words) — each an 11px muted label over a 13px value line.
 
 ### Error Banner
@@ -176,7 +179,7 @@ Small, consistent corner radii: 6px on buttons and selectable rows, 7px on the "
 - **Do** reserve the pill (999px) radius for the search field; every other interactive shape uses the 6–8px step.
 
 ### Don't:
-- **Don't** add a second accent color. Selection and "on" state are green; nothing else gets a persistent color fill.
+- **Don't** add a second persistent accent color. Selection and "on" state are green; orange is reserved for the transient resize cue.
 - **Don't** add shadows to panels (toolbar, sidebars, inspector). Boundaries are borders; floating menus are the sanctioned exception.
 - **Don't** use emoji or Unicode glyphs as icons — every glyph in the toolbar, sidebar, and lists is a drawn SVG from `src/icons.rs`.
 - **Don't** draw custom traffic lights or a unified title bar. The app styles everything *below* the OS-drawn window chrome, not the chrome itself.
