@@ -12,7 +12,14 @@ const STROKE_HEAD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0
 /// leading edge, echoing macOS's `sidebar.leading` symbol.
 pub const SIDEBAR: &str = r#"<rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="9.5" y1="4" x2="9.5" y2="20"/>"#;
 
-/// A heading and indented lines for the document outline toggle.
+/// Trailing panel glyph for the right gutter reveal button.
+pub const SIDEBAR_RIGHT: &str = r#"<rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="14.5" y1="4" x2="14.5" y2="20"/>"#;
+
+/// Two short strokes for the gutter resize grip.
+pub const RESIZE_GRIP: &str =
+    r#"<line x1="9" y1="8" x2="9" y2="16"/><line x1="15" y1="8" x2="15" y2="16"/>"#;
+
+/// A heading and indented lines for the Outline tab.
 pub const OUTLINE: &str = r#"<line x1="4" y1="5" x2="20" y2="5"/><line x1="4" y1="10" x2="14" y2="10"/><line x1="7" y1="15" x2="20" y2="15"/><line x1="7" y1="20" x2="16" y2="20"/>"#;
 
 /// Magnifying glass for the search field.

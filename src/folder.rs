@@ -11,6 +11,20 @@ pub(crate) struct FolderNode {
     pub(crate) files: Vec<PathBuf>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum NavEntry {
+    Folder(PathBuf),
+    File(PathBuf),
+}
+
+impl NavEntry {
+    pub(crate) fn path(&self) -> &Path {
+        match self {
+            Self::Folder(path) | Self::File(path) => path,
+        }
+    }
+}
+
 impl FolderNode {
     pub(crate) fn from_files(root: &Path, files: &[PathBuf]) -> Self {
         let mut tree = Self::default();
@@ -32,19 +46,20 @@ impl FolderNode {
         tree
     }
 
-    pub(crate) fn visible_files(
+    pub(crate) fn visible_entries(
         &self,
         root: &Path,
         expanded: &BTreeSet<PathBuf>,
-        output: &mut Vec<PathBuf>,
+        output: &mut Vec<NavEntry>,
     ) {
         for (name, child) in &self.folders {
             let path = root.join(name);
+            output.push(NavEntry::Folder(path.clone()));
             if expanded.contains(&path) {
-                child.visible_files(&path, expanded, output);
+                child.visible_entries(&path, expanded, output);
             }
         }
-        output.extend(self.files.iter().cloned());
+        output.extend(self.files.iter().cloned().map(NavEntry::File));
     }
 }
 
@@ -87,32 +102,32 @@ pub(crate) fn matching_files<'a>(
     scored.into_iter().map(|(_, path)| path).collect()
 }
 
-/// Returns the next visible file; arrow keys stop at either end.
+/// Returns the next visible row; arrow keys stop at either end.
 pub(crate) fn selection_target<'a>(
-    files: &'a [&'a PathBuf],
+    entries: &'a [NavEntry],
     selected: Option<&Path>,
     direction: isize,
-) -> Option<&'a PathBuf> {
-    if files.is_empty() {
+) -> Option<&'a NavEntry> {
+    if entries.is_empty() {
         return None;
     }
     let current = selected.and_then(|path| {
-        files
+        entries
             .iter()
-            .position(|candidate| candidate.as_path() == path)
+            .position(|candidate| candidate.path() == path)
     });
     let next = match (current, direction) {
-        (Some(index), n) if n > 0 => (index + 1).min(files.len() - 1),
+        (Some(index), n) if n > 0 => (index + 1).min(entries.len() - 1),
         (Some(index), _) => index.saturating_sub(1),
-        (None, n) if n < 0 => files.len() - 1,
+        (None, n) if n < 0 => entries.len() - 1,
         (None, _) => 0,
     };
-    Some(files[next])
+    Some(&entries[next])
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{FolderNode, expand_file_ancestors, matching_files, selection_target};
+    use super::{FolderNode, NavEntry, expand_file_ancestors, matching_files, selection_target};
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
 
@@ -134,18 +149,28 @@ mod tests {
 
         let mut expanded = BTreeSet::new();
         let mut visible = Vec::new();
-        tree.visible_files(root, &expanded, &mut visible);
-        assert_eq!(visible, [PathBuf::from("/notes/readme.md")]);
-
-        expand_file_ancestors(root, Path::new("/notes/a/b/two.md"), &mut expanded);
-        visible.clear();
-        tree.visible_files(root, &expanded, &mut visible);
+        tree.visible_entries(root, &expanded, &mut visible);
         assert_eq!(
             visible,
             [
-                PathBuf::from("/notes/a/b/two.md"),
-                PathBuf::from("/notes/a/one.md"),
-                PathBuf::from("/notes/readme.md"),
+                NavEntry::Folder("/notes/a".into()),
+                NavEntry::Folder("/notes/z".into()),
+                NavEntry::File("/notes/readme.md".into())
+            ]
+        );
+
+        expand_file_ancestors(root, Path::new("/notes/a/b/two.md"), &mut expanded);
+        visible.clear();
+        tree.visible_entries(root, &expanded, &mut visible);
+        assert_eq!(
+            visible,
+            [
+                NavEntry::Folder("/notes/a".into()),
+                NavEntry::Folder("/notes/a/b".into()),
+                NavEntry::File("/notes/a/b/two.md".into()),
+                NavEntry::File("/notes/a/one.md".into()),
+                NavEntry::Folder("/notes/z".into()),
+                NavEntry::File("/notes/readme.md".into()),
             ]
         );
     }
@@ -155,17 +180,21 @@ mod tests {
         let root = Path::new("/notes");
         let files =
             ["/notes/other.md", "/notes/a/guide.md", "/notes/b/guide.md"].map(PathBuf::from);
-        let matches = matching_files(root, &files, "guide");
+        let matches: Vec<NavEntry> = matching_files(root, &files, "guide")
+            .into_iter()
+            .cloned()
+            .map(NavEntry::File)
+            .collect();
         assert_eq!(matches.len(), 2);
-        assert_eq!(selection_target(&matches, None, 1), Some(matches[0]));
-        assert_eq!(selection_target(&matches, None, -1), Some(matches[1]));
+        assert_eq!(selection_target(&matches, None, 1), Some(&matches[0]));
+        assert_eq!(selection_target(&matches, None, -1), Some(&matches[1]));
         assert_eq!(
-            selection_target(&matches, Some(matches[1]), 1),
-            Some(matches[1])
+            selection_target(&matches, Some(matches[1].path()), 1),
+            Some(&matches[1])
         );
         assert_eq!(
-            selection_target(&matches, Some(matches[0]), -1),
-            Some(matches[0])
+            selection_target(&matches, Some(matches[0].path()), -1),
+            Some(&matches[0])
         );
     }
 }

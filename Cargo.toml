@@ -14,3 +14,4 @@ open = "5.4.4"
 rfd = "0.17.2"
 serde = { version = "1.0.229", features = ["derive"] }
 toml = "1.1.8"
+tokio = { version = "1", features = ["time"] }

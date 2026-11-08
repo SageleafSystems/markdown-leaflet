@@ -4,7 +4,9 @@ mod document;
 mod folder;
 mod icons;
 mod outline;
+mod press_area;
 mod recent;
+mod resize;
 mod theme;
 mod walk;
 

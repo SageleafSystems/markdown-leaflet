@@ -3,12 +3,26 @@
 Run this on a real Linux desktop and a real macOS desktop before describing either as verified. Record the OS version, Rust version, result, and any screenshot or issue link. Use a disposable folder so reload and delete tests cannot affect personal notes.
 
 1. Build and launch with `cargo run --locked -- path/to/test-folder`. Confirm the window opens, the folder appears, and a nested Markdown file can be selected.
-2. Open a Markdown file with the file dialog and with a path argument. Check headings, code blocks, links, the outline, and heading jumps.
-3. Open a folder through the dialog. Expand and collapse nested folders, search by filename and relative path, and use the arrow keys to move through visible files.
+2. Open a Markdown file with the file dialog and with a path argument. Confirm Files remains visible, rooted at that file's parent, the opened file is highlighted, and sibling Markdown files can be selected. Check headings, code blocks, links, the outline, and heading jumps.
+3. Open a folder through the dialog. Expand and collapse nested folders, search by filename and relative path, and use Arrow Up/Down to highlight visible files and folders. Use Arrow Right/Left to expand/collapse a highlighted folder and move to its parent; Tab should toggle a highlighted folder. Move rapidly through several files: only the final file should open after a short pause; mouse clicks should open immediately.
 4. Edit the selected Markdown file externally. Confirm its content updates. Add and remove a Markdown file in the open folder and confirm the list updates.
 5. Open a missing recent path and an unreadable or removed file. Confirm the error explains the problem and the app remains usable.
-6. Resize the window narrowly. Check the toolbar, sidebar, search field, inspector, and document remain reachable.
+6. Confirm Files stays in the left gutter and Outline and Details appear as icon-and-label tabs in the right gutter. Use the single right-gutter toolbar button to hide and reveal the active tab. Switch tabs by click and Ctrl+Page Up/Down, including when the gutter is hidden. Hover each resize zone and confirm its full-height, subtle orange handle and adjacent edge cue appear and clear on exit; the other three card edges should keep their normal border. Drag both handles and confirm each width changes independently. Resize through wide, medium, and narrow widths. Check the toolbar, tabs, search field, details, and document remain reachable; the narrow gutter should overlay the document. Confirm the document name is absent from the app toolbar. Check the footer's subtle background and top divider, file and heading counts (including filtered counts), and Markdown Preview version.
 7. Restart once in light appearance and once in dark appearance. Check text contrast, focus visibility, and icon legibility.
 8. Try Open With using an editor installed on that machine. Check Share copies the raw Markdown source. Verify the documented shortcuts, including quit.
 
+### Gutter resize check
+
+Use a disposable document with both gutters open. At approximately 1400, 1120, 900, 720, and 600 px window widths, check the visible gutters and preview. Also set widths so both gutters nearly consume the 420 px preview minimum.
+
+1. In both light and dark appearances, confirm the 20 px target has no visible grip or orange cue at rest. Hover the target's empty space, box, and SVG. Confirm the resize cursor across the whole target; the centered 18 × 44 px orange grip, 2 px line, and only the adjacent 1 px card edge fade in with a fast ease-in. Moving across the box and icon should not clear hover. The three cues should fade out on exit unless a drag is active; they should fade out after releasing outside the zone.
+2. Press near either edge of each target without moving. Confirm no width jump. Drag both ways, leave the target while holding the button, and release outside it. Confirm continuous resizing, no loss of orange feedback during the drag, and a cleared active cue on release.
+3. Release the left width near 252 px and the right near 228 px. Confirm they settle to 260 and 220 px. Release at 350 px and confirm it stays there. Check minimum and maximum widths.
+4. At 1120 px with both gutters visible, drag one toward the preview until it stops at 420 px of preview. Release near an anchor that would cross this limit; confirm it is rejected and both gutters stay visible. At 900 px, confirm the single visible gutter follows the same preview limit. Below 720 px, confirm the overlay has no resize target and its stored width returns when the window widens.
+5. Recheck the toolbar wrapping at 900 and 560 px, gutter tabs and reveal buttons, search, and preview navigation.
+
 Capture one screenshot with a sample document that contains no private data, and add it to the README when both platforms have been checked. Report any unverified step rather than silently treating it as passed.
+
+## Verification status for this iteration
+
+For the gutter resize iteration, Fedora 44 (Linux 7.2.15) with Rust 1.99.1: `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` passed (9 tests). The app launched on the host Wayland desktop with a disposable folder and `nested/sample.md`. A human hover check confirmed the grip and line fade correctly, but showed a gray card-border pixel beside the orange edge cue at the display's fractional scale. The cue was moved over the existing card border and inset by half a logical pixel to cover that pixel. The updated build launched, but the final edge appearance was not rechecked. Drag, snap, responsive widths, light/dark appearance, and macOS checks remain pending. The sandboxed launch could not connect to the compositor; a prior virtual X attempt could not render an `iced` surface (`wgpu` reported `Invalid surface`).

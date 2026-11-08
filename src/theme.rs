@@ -87,28 +87,6 @@ pub fn theme(appearance: Appearance) -> iced::Theme {
     iced::Theme::custom(name.to_string(), palette(appearance))
 }
 
-/// Floating placement menu for the outline control.
-pub fn outline_menu_panel(appearance: Appearance) -> container::Style {
-    let c = colors(appearance);
-    container::Style {
-        background: Some(Background::Color(c.surface)),
-        border: Border {
-            color: c.border,
-            width: 1.0,
-            radius: 8.0.into(),
-        },
-        shadow: iced::Shadow {
-            color: Color {
-                a: 0.22,
-                ..Color::BLACK
-            },
-            offset: iced::Vector::new(0.0, 6.0),
-            blur_radius: 16.0,
-        },
-        ..container::Style::default()
-    }
-}
-
 /// The primary sidebar's recessed "well": same color as the window
 /// background, filling the margin around the (rounded) sidebar panel so
 /// it reads as set into a cavity rather than flush against the edge. Also
@@ -133,6 +111,64 @@ pub fn sidebar_card(appearance: Appearance) -> container::Style {
             width: 1.0,
             radius: 10.0.into(),
         },
+        ..container::Style::default()
+    }
+}
+
+/// A translucent orange cue fades while a gutter handle is hovered or dragged.
+pub fn resize_color(appearance: Appearance, opacity: f32) -> Color {
+    let color = match appearance {
+        Appearance::Light => Color::from_rgb8(214, 107, 0),
+        Appearance::Dark => Color::from_rgb8(255, 149, 0),
+    };
+    Color {
+        a: 0.48 * opacity,
+        ..color
+    }
+}
+
+pub fn resize_handle(appearance: Appearance, opacity: f32) -> container::Style {
+    container::Style {
+        background: (opacity > 0.0).then(|| Background::Color(resize_color(appearance, opacity))),
+        ..container::Style::default()
+    }
+}
+
+pub fn resize_grip_box(appearance: Appearance, opacity: f32) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(Color {
+            a: opacity,
+            ..colors(appearance).background
+        })),
+        border: Border {
+            color: resize_color(appearance, opacity),
+            width: 1.0,
+            radius: 6.0.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// A quiet footer surface, between the window background and the card surface.
+pub fn footer_panel(appearance: Appearance) -> container::Style {
+    let c = colors(appearance);
+    container::Style {
+        background: Some(Background::Color(Color {
+            r: c.background.r * 0.7 + c.surface.r * 0.3,
+            g: c.background.g * 0.7 + c.surface.g * 0.3,
+            b: c.background.b * 0.7 + c.surface.b * 0.3,
+            a: 1.0,
+        })),
+        ..container::Style::default()
+    }
+}
+
+pub fn footer_divider(appearance: Appearance) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(Color {
+            a: 0.55,
+            ..colors(appearance).border
+        })),
         ..container::Style::default()
     }
 }
