@@ -1,4 +1,4 @@
-use crate::config::Config;
+use crate::config::{AppearanceChoice, Config};
 use crate::document::Document;
 use crate::folder::{
     FolderNode, NavEntry, expand_file_ancestors, matching_files, parent_key, selection_target,
@@ -8,7 +8,7 @@ use crate::outline::OutlineEntry;
 use crate::press_area::PressArea;
 use crate::recent::{self, RecentItem, RecentKind};
 use crate::resize;
-use crate::theme::{self, Appearance};
+use crate::theme::{self, Appearance, AppearanceKind};
 use crate::walk::{MARKDOWN_EXTENSIONS, collect_markdown_files};
 use iced::widget::{
     Column, Responsive, Space, Stack, button, center, column, container, markdown, mouse_area,
@@ -82,6 +82,7 @@ const EDITORS: &[EditorOption] = &[
     },
 ];
 
+#[cfg(target_os = "macos")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum OpenTarget {
     File,
@@ -89,14 +90,29 @@ enum OpenTarget {
     Recent(RecentItem),
 }
 
+#[cfg(target_os = "macos")]
 impl std::fmt::Display for OpenTarget {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::File => "File…  (Ctrl/⌘O)",
-            Self::Folder => "Folder…  (Ctrl/⌘Shift+O)",
-            Self::Recent(item) => return f.write_str(&item.label()),
+            Self::File => "Open File…",
+            Self::Folder => "Open Folder…",
+            Self::Recent(item) => return f.write_str(&compact_recent_label(item)),
         })
     }
+}
+
+/// Keep recent entries identifiable without letting a long path size every menu.
+fn compact_recent_label(item: &RecentItem) -> String {
+    let name = item.path.file_name().unwrap_or_default().to_string_lossy();
+    let kind = match item.kind {
+        RecentKind::File => "File",
+        RecentKind::Folder => "Folder",
+    };
+    let mut short = name.chars().take(18).collect::<String>();
+    if name.chars().count() > 18 {
+        short.push('…');
+    }
+    format!("{kind}: {short}")
 }
 
 pub fn run() -> iced::Result {
@@ -151,6 +167,58 @@ enum RightTab {
     Details,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum MenuAction {
+    About,
+    Quit,
+    OpenFile,
+    OpenFolder,
+    Recent(RecentItem),
+    CloseCurrent,
+    ShowFiles,
+    ShowOutline,
+    ShowDetails,
+    Appearance(AppearanceChoice),
+    ReloadTheme,
+    Shortcuts,
+}
+
+impl std::fmt::Display for MenuAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let label = match self {
+            Self::About => "About Markdown Preview",
+            Self::Quit => "Quit",
+            Self::OpenFile => "Open File…",
+            Self::OpenFolder => "Open Folder…",
+            Self::Recent(item) => return f.write_str(&compact_recent_label(item)),
+            Self::CloseCurrent => "Close Current",
+            Self::ShowFiles => "Show Files",
+            Self::ShowOutline => "Show Outline",
+            Self::ShowDetails => "Show Details",
+            Self::Appearance(AppearanceChoice::System) => "Appearance: System",
+            Self::Appearance(AppearanceChoice::Light) => "Appearance: Light",
+            Self::Appearance(AppearanceChoice::Dark) => "Appearance: Dark",
+            Self::ReloadTheme => "Reload Theme",
+            Self::Shortcuts => "Keyboard Shortcuts",
+        };
+        f.write_str(label)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Dialog {
+    About,
+    Shortcuts,
+}
+
+#[cfg(not(target_os = "macos"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AppMenu {
+    File,
+    View,
+    Help,
+}
+
 struct State {
     mode: Mode,
     error: Option<ErrorNotice>,
@@ -170,6 +238,11 @@ struct State {
     recents: Vec<RecentItem>,
     folder_scan_in_flight: bool,
     expanded_folders: BTreeSet<PathBuf>,
+    dialog: Option<Dialog>,
+    #[cfg(not(target_os = "macos"))]
+    active_menu: Option<AppMenu>,
+    #[cfg(not(target_os = "macos"))]
+    recent_menu_open: bool,
 }
 
 struct ErrorNotice {
@@ -188,6 +261,7 @@ impl ErrorNotice {
 
 #[derive(Debug, Clone)]
 enum Message {
+    #[cfg(target_os = "macos")]
     OpenRequested(OpenTarget),
     OpenFileClicked,
     OpenFolderClicked,
@@ -217,25 +291,51 @@ enum Message {
     ResizeZoneExited(GutterSide),
     ResizeFadeTick,
     DismissError,
+    MenuAction(MenuAction),
+    #[cfg(not(target_os = "macos"))]
+    ToggleMenu(AppMenu),
+    #[cfg(not(target_os = "macos"))]
+    ToggleRecentMenu,
+    #[cfg(not(target_os = "macos"))]
+    DismissMenu,
+    DismissDialog,
+    #[cfg(target_os = "macos")]
+    NativeMenuTick,
 }
 
 /// Detects the OS light/dark preference once at launch. Falls back to the
 /// dark palette (the app's original look) when the platform can't say —
 /// headless Linux/CI environments included.
-fn detect_appearance() -> Appearance {
+fn detect_appearance() -> AppearanceKind {
     match dark_light::detect() {
-        Ok(dark_light::Mode::Light) => Appearance::Light,
-        _ => Appearance::Dark,
+        Ok(dark_light::Mode::Light) => AppearanceKind::Light,
+        _ => AppearanceKind::Dark,
     }
 }
 
 impl State {
     fn new() -> Self {
-        let config = Config::load();
-        let appearance = detect_appearance();
+        let loaded = Config::load();
+        let (config, config_error) = match loaded {
+            Ok(config) => (config, None),
+            Err(error) => (Config::default(), Some(error)),
+        };
+        let system = detect_appearance();
+        let (appearance, config_error) = match config.appearance(system) {
+            Ok(appearance) => (appearance, config_error),
+            Err(error) => (
+                match system {
+                    AppearanceKind::Light => Appearance::LIGHT,
+                    AppearanceKind::Dark => Appearance::DARK,
+                },
+                Some(error),
+            ),
+        };
         let mut state = Self {
             mode: Mode::Welcome,
-            error: None,
+            error: config_error.map(|error| {
+                ErrorNotice::new(error, Some(Message::MenuAction(MenuAction::ReloadTheme)))
+            }),
             config,
             appearance,
             sidebar_visible: true,
@@ -252,7 +352,15 @@ impl State {
             recents: recent::load(),
             folder_scan_in_flight: false,
             expanded_folders: BTreeSet::new(),
+            dialog: None,
+            #[cfg(not(target_os = "macos"))]
+            active_menu: None,
+            #[cfg(not(target_os = "macos"))]
+            recent_menu_open: false,
         };
+
+        #[cfg(target_os = "macos")]
+        crate::native_menu::install(&state.recents);
 
         // Skip the picker when launched with a path argument.
         if let Some(arg) = std::env::args().nth(1) {
@@ -276,6 +384,8 @@ impl State {
             },
         );
         recent::save(&self.recents);
+        #[cfg(target_os = "macos")]
+        crate::native_menu::refresh(&self.recents);
     }
 
     fn open_file(&mut self, path: PathBuf) {
@@ -386,7 +496,15 @@ impl State {
         button(
             row![
                 Space::new().width(depth as f32 * 14.0),
-                svg_icon(icons::FILE, colors.text_muted, 14.0),
+                svg_icon(
+                    icons::FILE,
+                    if selected {
+                        colors.on_accent
+                    } else {
+                        colors.file_icon
+                    },
+                    14.0
+                ),
                 label
             ]
             .spacing(8)
@@ -422,7 +540,15 @@ impl State {
                     row![
                         Space::new().width(depth as f32 * 14.0),
                         svg_icon(chevron, colors.text_muted, 12.0),
-                        svg_icon(icons::FOLDER, colors.text_muted, 16.0),
+                        svg_icon(
+                            icons::FOLDER,
+                            if self.nav_cursor.as_ref() == Some(&child_path) {
+                                colors.on_accent
+                            } else {
+                                colors.folder_icon
+                            },
+                            16.0
+                        ),
                         text(name.clone()).size(chrome_size(13.0)),
                     ]
                     .spacing(8)
@@ -686,24 +812,143 @@ impl State {
             iced::Subscription::none()
         };
 
-        iced::Subscription::batch([
+        let subscriptions = [
             reload_poll,
             folder_poll,
             keyboard,
             sidebar_drag,
             resize_fade,
-        ])
+        ];
+        #[cfg(target_os = "macos")]
+        return iced::Subscription::batch([
+            iced::Subscription::batch(subscriptions),
+            iced::time::every(std::time::Duration::from_millis(100))
+                .map(|_| Message::NativeMenuTick),
+        ]);
+        #[cfg(not(target_os = "macos"))]
+        iced::Subscription::batch(subscriptions)
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::MenuAction(action) => {
+                #[cfg(not(target_os = "macos"))]
+                {
+                    self.active_menu = None;
+                    self.recent_menu_open = false;
+                }
+                match action {
+                    MenuAction::About => {
+                        self.dialog = Some(Dialog::About);
+                        Task::none()
+                    }
+                    MenuAction::Shortcuts => {
+                        self.dialog = Some(Dialog::Shortcuts);
+                        Task::none()
+                    }
+                    MenuAction::Quit => iced::exit(),
+                    MenuAction::OpenFile => self.update(Message::OpenFileClicked),
+                    MenuAction::OpenFolder => self.update(Message::OpenFolderClicked),
+                    MenuAction::Recent(item) => self.update(Message::OpenRecent(item)),
+                    MenuAction::CloseCurrent => {
+                        self.mode = Mode::Welcome;
+                        self.nav_cursor = None;
+                        self.nav_generation = self.nav_generation.wrapping_add(1);
+                        Task::none()
+                    }
+                    MenuAction::ShowFiles => {
+                        self.sidebar_visible = true;
+                        self.active_gutter = GutterSide::Left;
+                        Task::none()
+                    }
+                    MenuAction::ShowOutline => {
+                        self.update(Message::SelectRightTab(RightTab::Outline))
+                    }
+                    MenuAction::ShowDetails => {
+                        self.update(Message::SelectRightTab(RightTab::Details))
+                    }
+                    MenuAction::Appearance(choice) => {
+                        let result = Config::load().and_then(|disk| {
+                            let mut next = self.config.clone();
+                            next.theme = disk.theme;
+                            next.theme.appearance = choice;
+                            let appearance = next.appearance(detect_appearance())?;
+                            Config::save_appearance(choice)?;
+                            Ok((next, appearance))
+                        });
+                        match result {
+                            Ok((next, appearance)) => {
+                                self.config = next;
+                                self.appearance = appearance;
+                                self.error = None;
+                            }
+                            Err(error) => self.error = Some(ErrorNotice::new(error, None)),
+                        }
+                        Task::none()
+                    }
+                    MenuAction::ReloadTheme => {
+                        match Config::load().and_then(|config| {
+                            config
+                                .appearance(detect_appearance())
+                                .map(|appearance| (config, appearance))
+                        }) {
+                            Ok((config, appearance)) => {
+                                self.config.theme = config.theme;
+                                self.appearance = appearance;
+                                self.error = None;
+                            }
+                            Err(error) => {
+                                self.error = Some(ErrorNotice::new(
+                                    error,
+                                    Some(Message::MenuAction(MenuAction::ReloadTheme)),
+                                ))
+                            }
+                        }
+                        Task::none()
+                    }
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            Message::ToggleMenu(menu) => {
+                self.active_menu = (self.active_menu != Some(menu)).then_some(menu);
+                self.recent_menu_open = false;
+                Task::none()
+            }
+            #[cfg(not(target_os = "macos"))]
+            Message::ToggleRecentMenu => {
+                self.recent_menu_open = !self.recent_menu_open;
+                Task::none()
+            }
+            #[cfg(not(target_os = "macos"))]
+            Message::DismissMenu => {
+                self.active_menu = None;
+                self.recent_menu_open = false;
+                Task::none()
+            }
+            Message::DismissDialog => {
+                self.dialog = None;
+                Task::none()
+            }
+            #[cfg(target_os = "macos")]
+            Message::NativeMenuTick => {
+                if let Some(action) = crate::native_menu::next_action(&self.recents) {
+                    return self.update(Message::MenuAction(action));
+                }
+                Task::none()
+            }
+            #[cfg(target_os = "macos")]
             Message::OpenRequested(OpenTarget::File) => {
                 Task::perform(pick_file(), Message::FileOpened)
             }
+            #[cfg(target_os = "macos")]
             Message::OpenRequested(OpenTarget::Folder) => {
                 Task::perform(pick_folder(self.config.clone()), Message::FolderOpened)
             }
-            Message::OpenRequested(OpenTarget::Recent(item)) | Message::OpenRecent(item) => {
+            #[cfg(target_os = "macos")]
+            Message::OpenRequested(OpenTarget::Recent(item)) => {
+                self.update(Message::OpenRecent(item))
+            }
+            Message::OpenRecent(item) => {
                 match item.kind {
                     RecentKind::File => self.open_file(item.path),
                     RecentKind::Folder => self.open_folder(item.path, item.selected),
@@ -884,9 +1129,32 @@ impl State {
                 Task::none()
             }
             Message::KeyPressed(key, modifiers, captured) => {
+                #[cfg(not(target_os = "macos"))]
+                if self.active_menu.is_some()
+                    && matches!(
+                        key.as_ref(),
+                        iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
+                    )
+                {
+                    self.active_menu = None;
+                    self.recent_menu_open = false;
+                    return Task::none();
+                }
+                if self.dialog.is_some()
+                    && matches!(
+                        key.as_ref(),
+                        iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
+                    )
+                {
+                    self.dialog = None;
+                    return Task::none();
+                }
                 let primary = modifiers.control() || modifiers.command();
                 match key.as_ref() {
                     iced::keyboard::Key::Character("q" | "Q") if primary => iced::exit(),
+                    iced::keyboard::Key::Character("w" | "W") if primary => {
+                        self.update(Message::MenuAction(MenuAction::CloseCurrent))
+                    }
                     iced::keyboard::Key::Character("o" | "O") if primary && modifiers.shift() => {
                         Task::perform(pick_folder(self.config.clone()), Message::FolderOpened)
                     }
@@ -1318,7 +1586,7 @@ impl State {
         let body: Element<'_, Message> = match &self.mode {
             Mode::Welcome => {
                 let mut welcome = column![
-                    svg_icon(icons::FILE, theme::colors(self.appearance).text_muted, 40.0),
+                    svg_icon(icons::FILE, theme::colors(self.appearance).file_icon, 40.0),
                     text("Open a Markdown file or folder to get started.").size(chrome_size(18.0)),
                     row![
                         button(text("Open File…").size(chrome_size(13.0)))
@@ -1432,13 +1700,288 @@ impl State {
         ])
         .width(Fill)
         .style(move |_| theme::footer_panel(self.appearance));
-        container(column![toolbar, container(content).height(Fill), footer])
-            .style(move |_| container::Style {
-                background: Some(iced::Background::Color(
-                    theme::colors(self.appearance).background,
-                )),
-                ..container::Style::default()
+        #[cfg(not(target_os = "macos"))]
+        let layout = column![self.menu_bar()];
+        #[cfg(target_os = "macos")]
+        let layout = column![];
+        let layout = layout
+            .push(toolbar)
+            .push(container(content).height(Fill))
+            .push(footer);
+        let main = container(layout).style(move |_| container::Style {
+            background: Some(iced::Background::Color(
+                theme::colors(self.appearance).background,
+            )),
+            ..container::Style::default()
+        });
+        #[cfg(not(target_os = "macos"))]
+        let main: Element<'_, Message> = if self.active_menu.is_some() {
+            Stack::new()
+                .push(main)
+                .push(
+                    container(
+                        mouse_area(container(Space::new()).width(Fill).height(Fill))
+                            .on_press(Message::DismissMenu),
+                    )
+                    .width(Fill)
+                    .height(Fill)
+                    .padding(Padding {
+                        top: 34.0,
+                        right: 0.0,
+                        bottom: 0.0,
+                        left: 0.0,
+                    }),
+                )
+                .push(Responsive::new(|size| self.menu_popup(size.width)))
+                .into()
+        } else {
+            main.into()
+        };
+        #[cfg(target_os = "macos")]
+        let main: Element<'_, Message> = main.into();
+        if let Some(dialog) = self.dialog {
+            Stack::new()
+                .push(main)
+                .push(center(self.dialog_view(dialog)).width(Fill).height(Fill))
+                .into()
+        } else {
+            main
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn menu_bar(&self) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        let mut bar = row![].spacing(2).align_y(Alignment::Center);
+        for (label, menu) in [
+            ("File", AppMenu::File),
+            ("View", AppMenu::View),
+            ("Help", AppMenu::Help),
+        ] {
+            let active = self.active_menu == Some(menu);
+            bar = bar.push(
+                button(text(label).size(chrome_size(12.0)))
+                    .padding([5, 10])
+                    .style(move |t, s| theme::menu_bar_button(appearance, active)(t, s))
+                    .on_press(Message::ToggleMenu(menu)),
+            );
+        }
+        container(bar)
+            .width(Fill)
+            .padding([3, 12])
+            .style(move |_| theme::toolbar_panel(appearance))
+            .into()
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn menu_popup(&self, width: f32) -> Element<'_, Message> {
+        let Some(menu) = self.active_menu else {
+            return Space::new().into();
+        };
+        let appearance = self.appearance;
+        let mut items = column![].spacing(1);
+        match menu {
+            AppMenu::File => {
+                items = items
+                    .push(menu_row(
+                        "Open File…",
+                        Some("Ctrl+O"),
+                        false,
+                        Message::MenuAction(MenuAction::OpenFile),
+                        appearance,
+                    ))
+                    .push(menu_row(
+                        "Open Folder…",
+                        Some("Ctrl+Shift+O"),
+                        false,
+                        Message::MenuAction(MenuAction::OpenFolder),
+                        appearance,
+                    ));
+                if !self.recents.is_empty() {
+                    items = items.push(menu_divider(appearance)).push(menu_row(
+                        "Open Recent",
+                        Some("›"),
+                        self.recent_menu_open,
+                        Message::ToggleRecentMenu,
+                        appearance,
+                    ));
+                }
+                if matches!(self.mode, Mode::Folder { .. }) {
+                    items = items.push(menu_row(
+                        "Close Current",
+                        Some("Ctrl+W"),
+                        false,
+                        Message::MenuAction(MenuAction::CloseCurrent),
+                        appearance,
+                    ));
+                }
+                items = items.push(menu_divider(appearance)).push(menu_row(
+                    "Quit",
+                    Some("Ctrl+Q"),
+                    false,
+                    Message::MenuAction(MenuAction::Quit),
+                    appearance,
+                ));
+            }
+            AppMenu::View => {
+                if matches!(self.mode, Mode::Folder { .. }) {
+                    items = items
+                        .push(menu_row(
+                            "Show Files",
+                            None,
+                            self.sidebar_visible,
+                            Message::MenuAction(MenuAction::ShowFiles),
+                            appearance,
+                        ))
+                        .push(menu_row(
+                            "Show Outline",
+                            None,
+                            self.inspector_visible && self.right_tab == RightTab::Outline,
+                            Message::MenuAction(MenuAction::ShowOutline),
+                            appearance,
+                        ))
+                        .push(menu_row(
+                            "Show Details",
+                            None,
+                            self.inspector_visible && self.right_tab == RightTab::Details,
+                            Message::MenuAction(MenuAction::ShowDetails),
+                            appearance,
+                        ))
+                        .push(menu_divider(appearance));
+                }
+                for (label, choice) in [
+                    ("System Appearance", AppearanceChoice::System),
+                    ("Light Appearance", AppearanceChoice::Light),
+                    ("Dark Appearance", AppearanceChoice::Dark),
+                ] {
+                    items = items.push(menu_row(
+                        label,
+                        None,
+                        self.config.theme.appearance == choice,
+                        Message::MenuAction(MenuAction::Appearance(choice)),
+                        appearance,
+                    ));
+                }
+                items = items.push(menu_divider(appearance)).push(menu_row(
+                    "Reload Theme",
+                    None,
+                    false,
+                    Message::MenuAction(MenuAction::ReloadTheme),
+                    appearance,
+                ));
+            }
+            AppMenu::Help => {
+                items = items
+                    .push(menu_row(
+                        "Keyboard Shortcuts",
+                        None,
+                        false,
+                        Message::MenuAction(MenuAction::Shortcuts),
+                        appearance,
+                    ))
+                    .push(menu_divider(appearance))
+                    .push(menu_row(
+                        "About Markdown Preview",
+                        None,
+                        false,
+                        Message::MenuAction(MenuAction::About),
+                        appearance,
+                    ));
+            }
+        }
+        let panel = container(items)
+            .width(iced::Length::Fixed(230.0))
+            .padding(5)
+            .style(move |_| theme::menu_popup(appearance));
+        let popup: Element<'_, Message> = if menu == AppMenu::File && self.recent_menu_open {
+            let mut recent = column![].spacing(1);
+            if width < 490.0 {
+                recent = recent.push(menu_row(
+                    "‹  File",
+                    None,
+                    false,
+                    Message::ToggleRecentMenu,
+                    appearance,
+                ));
+            }
+            for item in &self.recents {
+                let label = compact_recent_label(item);
+                recent = recent.push(tooltip(
+                    menu_row(
+                        &label,
+                        None,
+                        false,
+                        Message::MenuAction(MenuAction::Recent(item.clone())),
+                        appearance,
+                    ),
+                    text(item.path.display().to_string()),
+                    tooltip::Position::Bottom,
+                ));
+            }
+            let recent_panel = container(recent)
+                .width(iced::Length::Fixed(230.0))
+                .padding(5)
+                .style(move |_| theme::menu_popup(appearance));
+            if width < 490.0 {
+                recent_panel.into()
+            } else {
+                row![panel, recent_panel].spacing(4).into()
+            }
+        } else {
+            panel.into()
+        };
+        let desired_x: f32 = match menu {
+            AppMenu::File => 12.0,
+            AppMenu::View => 60.0,
+            AppMenu::Help => 108.0,
+        };
+        let popup_width = if menu == AppMenu::File && self.recent_menu_open && width >= 490.0 {
+            464.0
+        } else {
+            230.0
+        };
+        container(popup)
+            .padding(Padding {
+                top: 34.0,
+                right: 0.0,
+                bottom: 0.0,
+                left: desired_x.min((width - popup_width).max(0.0)),
             })
+            .into()
+    }
+
+    fn dialog_view(&self, dialog: Dialog) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        let (title, lines): (&str, Vec<String>) = match dialog {
+            Dialog::About => (
+                "About Markdown Preview",
+                vec![
+                    format!("Version {}", env!("CARGO_PKG_VERSION")),
+                    "A desktop viewer for Markdown files and folders.".to_string(),
+                ],
+            ),
+            Dialog::Shortcuts => (
+                "Keyboard Shortcuts",
+                vec![
+                    "Ctrl/⌘O  Open file".to_string(),
+                    "Ctrl/⌘Shift+O  Open folder".to_string(),
+                    "Ctrl/⌘W  Close current".to_string(),
+                    "Ctrl/⌘F  Search files".to_string(),
+                    "Ctrl+Page Up/Down  Switch right panel".to_string(),
+                    "Arrow keys  Navigate files and folders".to_string(),
+                    "Ctrl/⌘Q  Quit".to_string(),
+                ],
+            ),
+        };
+        let mut content = column![text(title).size(chrome_size(19.0))].spacing(12);
+        for line in lines {
+            content = content.push(text(line).size(chrome_size(13.0)));
+        }
+        content = content.push(button("Close").on_press(Message::DismissDialog));
+        container(content)
+            .width(iced::Length::Fixed(390.0))
+            .padding(24)
+            .style(move |_| theme::dialog_panel(appearance))
             .into()
     }
 
@@ -1486,27 +2029,39 @@ impl State {
             Space::new().into()
         };
 
-        let mut open_targets = vec![OpenTarget::File, OpenTarget::Folder];
-        open_targets.extend(self.recents.iter().cloned().map(OpenTarget::Recent));
-        let open_menu = pick_list(
-            open_targets,
-            Option::<OpenTarget>::None,
-            Message::OpenRequested,
-        )
-        .placeholder("Open…")
-        .text_size(chrome_size(13.0))
-        .padding([6, 10])
-        .style(move |t, s| theme::pick_list(appearance)(t, s))
-        .menu_style(move |_t| theme::menu(appearance));
+        #[cfg(not(target_os = "macos"))]
+        let open_menu: Element<'_, Message> = button(text("Open…").size(chrome_size(13.0)))
+            .padding([6, 10])
+            .style(move |t, s| {
+                theme::menu_bar_button(appearance, self.active_menu == Some(AppMenu::File))(t, s)
+            })
+            .on_press(Message::ToggleMenu(AppMenu::File))
+            .into();
+        #[cfg(target_os = "macos")]
+        let open_menu: Element<'_, Message> = {
+            let mut open_targets = vec![OpenTarget::File, OpenTarget::Folder];
+            open_targets.extend(self.recents.iter().cloned().map(OpenTarget::Recent));
+            pick_list(
+                open_targets,
+                Option::<OpenTarget>::None,
+                Message::OpenRequested,
+            )
+            .placeholder("Open…")
+            .text_size(chrome_size(13.0))
+            .padding([6, 10])
+            .style(move |t, s| theme::pick_list(appearance)(t, s))
+            .menu_style(move |_t| theme::menu(appearance))
+            .into()
+        };
 
         let search_widget: Element<'_, Message> = match &self.mode {
-            Mode::Folder { query, .. } => search_bar(query, appearance),
+            Mode::Folder { query, .. } => search_bar(query, appearance, width >= 900.0),
             _ => Space::new().into(),
         };
 
         let open_with: Element<'_, Message> = if has_document {
             row![
-                svg_icon(icons::EDIT, theme::colors(appearance).text_muted, 14.0),
+                svg_icon(icons::EDIT, theme::colors(appearance).utility_icon, 14.0),
                 pick_list(EDITORS, Option::<EditorOption>::None, Message::OpenWith)
                     .placeholder("Open With")
                     .text_size(chrome_size(13.0))
@@ -1543,47 +2098,51 @@ impl State {
             Space::new().into()
         };
 
-        let share_button = button(svg_icon(
-            icons::SHARE,
-            theme::colors(appearance).text,
-            ICON_SIZE,
-        ))
-        .padding(6)
-        .style(move |t, s| theme::icon_button(appearance, false)(t, s))
-        .on_press_maybe(has_document.then_some(Message::CopySource));
+        let share_button = tooltip(
+            button(svg_icon(
+                icons::SHARE,
+                theme::colors(appearance).text,
+                ICON_SIZE,
+            ))
+            .padding(6)
+            .style(move |t, s| theme::icon_button(appearance, false)(t, s))
+            .on_press_maybe(has_document.then_some(Message::CopySource)),
+            "Copy source path",
+            tooltip::Position::Bottom,
+        );
 
         let left_controls: Element<'_, Message> = if matches!(self.mode, Mode::Folder { .. }) {
-            let file_control = container(sidebar_toggle).width(if left_showing && width >= 900.0 {
-                self.sidebar_width + SIDEBAR_WELL_MARGIN + SIDEBAR_HANDLE_WIDTH
-            } else {
-                32.0
-            });
-            file_control.into()
+            sidebar_toggle
         } else {
             Space::new().into()
         };
 
-        let actions = row![open_with, share_button, gutter_button]
-            .spacing(10)
-            .align_y(Alignment::Center);
-
-        let content: Element<'_, Message> = if width < 900.0 {
-            let first_row = row![left_controls, open_menu, Space::new().width(Fill),]
+        let content: Element<'_, Message> = if width < 560.0 {
+            let first_row = row![
+                left_controls,
+                open_menu,
+                Space::new().width(Fill),
+                share_button,
+                gutter_button
+            ]
+            .align_y(Alignment::Center)
+            .spacing(6);
+            let second_row = row![search_widget, open_with]
                 .align_y(Alignment::Center)
-                .spacing(10);
-            if width < 560.0 {
-                column![first_row, search_widget, actions].spacing(8).into()
-            } else {
-                column![
-                    first_row,
-                    row![search_widget, Space::new().width(Fill), actions]
-                        .align_y(Alignment::Center)
-                        .spacing(10)
-                ]
-                .spacing(8)
-                .into()
-            }
+                .spacing(6);
+            column![first_row, second_row].spacing(6).into()
+        } else if width < 900.0 {
+            let actions = row![open_with, share_button, gutter_button]
+                .spacing(6)
+                .align_y(Alignment::Center);
+            let first_row = row![left_controls, open_menu, Space::new().width(Fill), actions]
+                .align_y(Alignment::Center)
+                .spacing(6);
+            column![first_row, search_widget].spacing(6).into()
         } else {
+            let actions = row![open_with, share_button, gutter_button]
+                .spacing(6)
+                .align_y(Alignment::Center);
             row![
                 left_controls,
                 open_menu,
@@ -1592,12 +2151,12 @@ impl State {
                 actions,
             ]
             .align_y(Alignment::Center)
-            .spacing(10)
+            .spacing(8)
             .into()
         };
 
         container(content)
-            .padding([10, 16])
+            .padding([8, 12])
             .width(Fill)
             .style(move |_| theme::toolbar_panel(appearance))
             .into()
@@ -1665,7 +2224,48 @@ fn card_with_resize_edge<'a>(
     Stack::new().push(card).push(cue).into()
 }
 
-fn search_bar(query: &str, appearance: Appearance) -> Element<'_, Message> {
+#[cfg(not(target_os = "macos"))]
+fn menu_row<'a>(
+    label: &str,
+    shortcut: Option<&str>,
+    checked: bool,
+    message: Message,
+    appearance: Appearance,
+) -> Element<'a, Message> {
+    let mut content = row![
+        text(if checked { "✓" } else { " " })
+            .size(chrome_size(12.0))
+            .width(18),
+        text(label.to_owned()).size(chrome_size(12.0)).width(Fill),
+    ]
+    .align_y(Alignment::Center);
+    if let Some(shortcut) = shortcut {
+        content = content.push(
+            text(shortcut.to_owned())
+                .size(chrome_size(10.0))
+                .color(theme::colors(appearance).text_muted),
+        );
+    }
+    button(content)
+        .width(Fill)
+        .padding([6, 8])
+        .style(move |t, s| theme::menu_item(appearance)(t, s))
+        .on_press(message)
+        .into()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn menu_divider(appearance: Appearance) -> Element<'static, Message> {
+    container(
+        container(Space::new().height(1).width(Fill))
+            .style(move |_| theme::footer_divider(appearance)),
+    )
+    .width(Fill)
+    .padding([4, 8])
+    .into()
+}
+
+fn search_bar(query: &str, appearance: Appearance, compact: bool) -> Element<'_, Message> {
     container(
         row![
             svg_icon(icons::SEARCH, theme::colors(appearance).text_muted, 14.0),
@@ -1674,12 +2274,17 @@ fn search_bar(query: &str, appearance: Appearance) -> Element<'_, Message> {
                 .on_input(Message::SearchChanged)
                 .size(chrome_size(13.0))
                 .style(move |t, s| theme::search_pill_input(appearance)(t, s))
-                .width(200),
+                .width(Fill),
         ]
         .spacing(8)
         .align_y(Alignment::Center),
     )
-    .padding([6, 14])
+    .width(if compact {
+        iced::Length::Fixed(220.0)
+    } else {
+        Fill
+    })
+    .padding([6, 12])
     .style(move |_| theme::search_pill(appearance))
     .into()
 }
@@ -1757,16 +2362,16 @@ fn inspector_panel(doc: &Document, appearance: Appearance) -> Element<'_, Messag
         text("DOCUMENT DETAILS")
             .size(chrome_size(11.0))
             .color(colors.text_muted),
-        row_label("Name", name, colors),
-        row_label("Location", location, colors),
-        row_label("Size", human_size(doc.size), colors),
+        row_label("Name", name, &colors),
+        row_label("Location", location, &colors),
+        row_label("Size", human_size(doc.size), &colors),
         row_label(
             "Modified",
             doc.modified_ago().unwrap_or_else(|| "unknown".to_string()),
-            colors
+            &colors
         ),
-        row_label("Headings", headings.to_string(), colors),
-        row_label("Words", words.to_string(), colors),
+        row_label("Headings", headings.to_string(), &colors),
+        row_label("Words", words.to_string(), &colors),
     ]
     .spacing(14)
     .into()

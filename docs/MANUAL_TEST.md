@@ -10,6 +10,8 @@ Run this on a real Linux desktop and a real macOS desktop before describing eith
 6. Confirm Files stays in the left gutter and Outline and Details appear as icon-and-label tabs in the right gutter. Use the single right-gutter toolbar button to hide and reveal the active tab. Switch tabs by click and Ctrl+Page Up/Down, including when the gutter is hidden. Hover each resize zone and confirm its full-height, subtle orange handle and adjacent edge cue appear and clear on exit; the other three card edges should keep their normal border. Drag both handles and confirm each width changes independently. Resize through wide, medium, and narrow widths. Check the toolbar, tabs, search field, details, and document remain reachable; the narrow gutter should overlay the document. Confirm the document name is absent from the app toolbar. Check the footer's subtle background and top divider, file and heading counts (including filtered counts), and Markdown Preview version.
 7. Restart once in light appearance and once in dark appearance. Check text contrast, focus visibility, and icon legibility.
 8. Try Open With using an editor installed on that machine. Check Share copies the raw Markdown source. Verify the documented shortcuts, including quit.
+9. Open App → About and Help → Keyboard Shortcuts; dismiss each with Close and Escape. Use File to open a file and folder, revisit a recent location, and close the current location. Use View to show each panel. Check the native menu on macOS and the menu above the toolbar on Linux.
+10. With a disposable config, set `appearance = "light"` and override `file_icon` in `[theme.light]`. Use View → Reload Theme and check the icon color. Introduce an invalid color in `[theme.dark]`; reload should report an error and retain the last valid appearance. Fix it and reload. Switch among System, Light, and Dark; confirm the selection survives restart and the saved TOML preserves other settings and comments.
 
 ### Gutter resize check
 
@@ -23,6 +25,10 @@ Use a disposable document with both gutters open. At approximately 1400, 1120, 9
 
 Capture one screenshot with a sample document that contains no private data, and add it to the README when both platforms have been checked. Report any unverified step rather than silently treating it as passed.
 
-## Verification status for this iteration
+## Theme and menu iteration
+
+On Fedora 44 with Rust 1.99.1, `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` passed (13 tests). A sandboxed Wayland launch could not connect to a compositor, so the visual checks in steps 9–10 remain pending on a real desktop. The macOS menu and appearance also require a macOS desktop check.
+
+## Verification status for the gutter resize iteration
 
 For the gutter resize iteration, Fedora 44 (Linux 7.2.15) with Rust 1.99.1: `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` passed (9 tests). The app launched on the host Wayland desktop with a disposable folder and `nested/sample.md`. A human hover check confirmed the grip and line fade correctly, but showed a gray card-border pixel beside the orange edge cue at the display's fractional scale. The cue was moved over the existing card border and inset by half a logical pixel to cover that pixel. The updated build launched, but the final edge appearance was not rechecked. Drag, snap, responsive widths, light/dark appearance, and macOS checks remain pending. The sandboxed launch could not connect to the compositor; a prior virtual X attempt could not render an `iced` surface (`wgpu` reported `Invalid surface`).

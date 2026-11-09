@@ -27,13 +27,14 @@ For a standalone executable, run `cargo build --release --locked`; the binary is
 | --- | --- |
 | Open file | Ctrl/⌘ O |
 | Open folder | Ctrl/⌘ Shift O |
+| Close current | Ctrl/⌘ W |
 | Focus folder search | Ctrl/⌘ F |
 | Move through visible files | ↑ / ↓ |
 | Quit | Ctrl/⌘ Q |
 
 Folders start collapsed. Search matches filenames or relative paths. Selecting a search result expands its ancestor folders. Open documents are checked for edits about every 600 ms, and open folders are rescanned about every 3 seconds. Recent paths are stored locally in the OS configuration directory.
 
-### Folder scan configuration
+### Configuration and themes
 
 The app skips common dependency, cache, and build folders such as `.git`, `node_modules`, and `target`. To include one of these, put this in the platform configuration directory at `markdown-preview-rust/config.toml`:
 
@@ -41,7 +42,25 @@ The app skips common dependency, cache, and build folders such as `.git`, `node_
 include = ["node_modules"]
 ```
 
-The configuration is loaded at startup. See [src/config.rs](src/config.rs) for the complete default list.
+The same file controls appearance and semantic colors:
+
+```toml
+[theme]
+appearance = "system" # system, light, or dark
+
+[theme.dark]
+accent = "#30D158"
+file_icon = "#81B8EB"
+folder_icon = "#EDBB67"
+utility_icon = "#9FC4AE"
+
+[theme.light]
+accent = "#1AB04E"
+```
+
+Every color is optional and accepts `#RRGGBB`. Available roles are `background`, `surface`, `surface_alt`, `border`, `text`, `text_muted`, `accent`, `on_accent`, `danger`, `warning`, `resize`, `file_icon`, `folder_icon`, and `utility_icon`. Missing roles use the built-in palette. The app loads the file at startup; **View → Reload Theme** applies theme edits while it runs. The `include` scan rules continue to apply from startup. The Appearance menu writes the selected mode back to the file while preserving comments and other settings. Invalid theme values show an error and leave the last valid appearance active. See [src/config.rs](src/config.rs) for the default ignored directories.
+
+The app menu includes About and Quit; File has open, recent, and close actions; View has panel and appearance controls; Help lists shortcuts. macOS uses the native menu bar, while other platforms show these menus in the window.
 
 ## Project status
 

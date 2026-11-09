@@ -23,6 +23,12 @@ colors:
   danger-light: "#CE2B2B"
   warning-dark: "#EFBA3E"
   warning-light: "#B88307"
+  file-icon-dark: "#81B8EB"
+  file-icon-light: "#2E69A3"
+  folder-icon-dark: "#EDBB67"
+  folder-icon-light: "#9A691E"
+  utility-icon-dark: "#9FC4AE"
+  utility-icon-light: "#2A774B"
 typography:
   chromeScale: 1.12
   title:
@@ -71,19 +77,20 @@ components:
 
 **Creative North Star: "A Finder Window That Only Shows You Markdown"**
 
-This is a native desktop app (Rust + [iced](https://iced.rs), not a web view), and it dresses like one: a unified toolbar strip, rounded sidebar cards with 1px borders instead of shadows, and a single accent color used sparingly for selection and active state. It deliberately does not try to redraw macOS's own window chrome (traffic lights, the title bar itself) — those belong to the OS, and only the content below them is this app's to style. Everything in the system exists in a light and a dark variant with the same structure and the same accent, so switching modes never reshuffles the UI, only its brightness.
+This is a native desktop app (Rust + [iced](https://iced.rs), not a web view), with a unified toolbar strip and rounded sidebar cards with 1px borders. It uses green for selection and active state, and small semantic icon accents for scanning. The OS owns the window chrome. Light and dark modes share the same layout.
 
-The palette is intentionally restrained: two neutral ramps (one per appearance) plus one accent green for selection. A transient orange resize cue appears only while a gutter handle is hovered or dragged. Hierarchy comes from size and weight, not from color variety.
+The palette has two neutral ramps, selection green, semantic icon accents, and a transient orange resize cue. Colors can be overridden by the config file for each appearance; layout stays fixed.
 
 **Key Characteristics:**
 - Rounded, bordered sidebar cards — no shadows on persistent panels.
-- One accent color (`#30D158` dark / `#1AB04E` light) used only for selection and active toggle state.
+- Selection green (`#30D158` dark / `#1AB04E` light) marks selection and active toggle state.
 - Icons are hand-drawn inline SVG line icons, one consistent stroke weight, never emoji.
-- Appearance (light/dark) is detected from the OS once at launch; both palettes share identical structure and values, differing only in lightness.
+- File, folder, and utility icons use separate color roles. Selected rows use `on-accent` so their icons remain legible.
+- Appearance follows the OS by default, or the user can select light or dark in View. The menu persists the choice in TOML. Reload Theme applies palette edits without restarting.
 
 ## Colors
 
-A two-neutral-ramp-plus-one-accent palette: each appearance (light/dark) gets its own 6-step neutral ramp, and both share the same semantic accent, danger, and warning hues shifted only as far as contrast requires.
+Each appearance has a neutral ramp and semantic roles. The config file can override any role independently in `[theme.light]` or `[theme.dark]`.
 
 ### Primary
 - **Finder Green** (`#30D158` dark / `#1AB04E` light): the single accent. Used for selected sidebar/outline rows, the active state of a toolbar icon button, and anywhere `iced`'s built-in `primary`/`success` palette roles surface (focused inputs, primary buttons). At ~0.65 relative luminance in both modes, it needs a dark foreground, never white — see **The Dark-on-Green Rule** below.
@@ -97,11 +104,14 @@ A two-neutral-ramp-plus-one-accent palette: each appearance (light/dark) gets it
 - **Text Muted** (`#8E8E93` dark / `#72727A` light): placeholder text, section labels, icon default color.
 - **On Accent** (`#121610`, shared by both appearances): text/icon color placed on top of the accent fill.
 - **Resize Cue** (`#FF9500` dark / `#D66B00` light, 48% opacity): a transient handle and adjacent gutter edge highlight while hovering or dragging a resize zone.
+- **File Icon** (`#81B8EB` dark / `#2E69A3` light): document and file glyphs.
+- **Folder Icon** (`#EDBB67` dark / `#9A691E` light): folder glyphs.
+- **Utility Icon** (`#9FC4AE` dark / `#2A774B` light): secondary utility actions such as editing.
 
 ### Named Rules
 **The Dark-on-Green Rule.** Text or an icon placed on the accent green fill is always `on-accent` (`#121610`), never white, in both appearances — the accent's luminance (~0.65) gives far better contrast against a near-black foreground than against white.
 
-**The One Accent Rule.** Green marks selection and active state only. It never appears as a background for ordinary content, a link color, or a decorative fill — if green shows up anywhere, something is selected or toggled on.
+**Selection Rule.** Green fill marks selection and active state. Colored glyphs may appear without selection, but they remain small and semantic.
 
 ## Typography
 
@@ -121,7 +131,9 @@ App chrome and navigation use `CHROME_FONT_SCALE` (currently `1.12`) in `src/app
 
 ## Layout
 
-The document has a left and a right gutter. The left gutter shows Files; the right gutter has permanent icon-and-label Outline and Details tabs and shows one at a time. A single toolbar button reveals or hides the right gutter without changing its tab. Ctrl+Page Up and Ctrl+Page Down cycle the right tabs and reveal the gutter. Opening a single file shows its parent folder in Files, with that file highlighted. Both gutters are resizable from 180–480px, with 12px internal padding and 10px surrounding wells. The document fills the remaining width with 12px internal padding. Below 1120px, or when the adjusted gutter widths would leave less than 420px for the preview, only the most recently activated gutter appears when both are open. Below 720px, the active gutter overlays the document so it remains reachable without squeezing the preview. Dragging stays continuous and preserves at least 420px for the side-by-side preview. On release, widths within 14px of an eligible 180, 220, 260, 320, 400, or 480px anchor settle there; other widths remain exact. The toolbar is pinned above all content and never scrolls. It uses one row in wide windows, moves search and document actions to a second row below 900px, and gives each its own row below 560px. Its Open menu remains available in every mode. A subtle footer surface with a thin top divider shows file and heading counts on the left, and the app name and version on the right.
+The document has a left and a right gutter. The left gutter shows Files; the right gutter has permanent icon-and-label Outline and Details tabs and shows one at a time. A single toolbar button reveals or hides the right gutter without changing its tab. Ctrl+Page Up and Ctrl+Page Down cycle the right tabs and reveal the gutter. Opening a single file shows its parent folder in Files, with that file highlighted. Both gutters are resizable from 180–480px, with 12px internal padding and 10px surrounding wells. The document fills the remaining width with 12px internal padding. Below 1120px, or when the adjusted gutter widths would leave less than 420px for the preview, only the most recently activated gutter appears when both are open. Below 720px, the active gutter overlays the document so it remains reachable without squeezing the preview. Dragging stays continuous and preserves at least 420px for the side-by-side preview. On release, widths within 14px of an eligible 180, 220, 260, 320, 400, or 480px anchor settle there; other widths remain exact. The toolbar is pinned above all content and never scrolls. It uses one row in wide windows. Below 900px, search spans a second row while actions remain visible in the first. Below 560px, Open With joins search on the second row so the icon actions stay visible. The search field fills the width available to it in these compact layouts. Its Open control remains available in every mode. Recent entries in in-window menus use short labels so long paths do not widen the controls; the macOS system menu retains full path context. A subtle footer surface with a thin top divider shows file and heading counts on the left, and the app name and version on the right.
+
+On macOS, the application menu bar groups About and Quit under the app name, opening and recent locations under File, panels and appearance under View, and shortcuts under Help. On Linux, compact File, View, and Help titles sit above the toolbar and open 230px floating command menus with separators, checkmarks, and shortcuts. File's recent locations open in a submenu beside it, or replace it in windows narrower than 490px; the toolbar Open control opens the same File menu. Clicking outside or pressing Escape closes the menu. Reload Theme reads the configured palette from disk; appearance choices are saved in the TOML config.
 
 ### Sidebar Well
 The left gutter sits in a 10px `background`-colored gap along the window's left edge, top, and bottom — a "well" — rather than flush against them. A 20px full-height resize target sits directly against its right card edge. The target is invisible at rest but always uses the horizontal resize cursor and accepts a press. Hover or drag reveals a centered 18 × 44px flat box with a 1px translucent orange border, 6px radius, and a two-stroke SVG grip. It also shows a full-height 2px orange line and highlights only the adjacent 1px card edge. The box, line, and adjacent edge use a 130ms ease-in opacity fade in both directions. The grip remains visible through an active drag even after the pointer leaves the target. The rest of the card keeps its normal border. The right gutter uses the same grip and rounded card in a 10px well, with its resize target on the left edge. Both appearances use identical geometry.
@@ -144,10 +156,10 @@ Small, consistent corner radii: 6px on buttons and selectable rows, 7px on the "
 
 ### Buttons (icon buttons)
 - **Shape:** 6px radius, 6px padding, fixed 16px icon.
-- **Default:** transparent background, `text` color icon.
+- **Default:** transparent background, with `text` or a semantic icon color.
 - **Hover:** `surface-alt` fill.
 - **Pressed:** `border` fill.
-- **Active/toggled** (gutter shown): 16%-opacity accent-green fill, icon tinted accent green. This is the only state where an icon changes color instead of just gaining a background.
+- **Active/toggled** (gutter shown): 16%-opacity accent-green fill, icon tinted accent green.
 
 ### Sidebar Rows (file list / outline entries)
 - **Shape:** 6px radius, full width.
@@ -179,7 +191,7 @@ Small, consistent corner radii: 6px on buttons and selectable rows, 7px on the "
 - **Do** reserve the pill (999px) radius for the search field; every other interactive shape uses the 6–8px step.
 
 ### Don't:
-- **Don't** add a second persistent accent color. Selection and "on" state are green; orange is reserved for the transient resize cue.
+- **Don't** use semantic icon colors as large panel fills; they are small navigation cues.
 - **Don't** add shadows to panels (toolbar, sidebars, inspector). Boundaries are borders; floating menus are the sanctioned exception.
 - **Don't** use emoji or Unicode glyphs as icons — every glyph in the toolbar, sidebar, and lists is a drawn SVG from `src/icons.rs`.
 - **Don't** draw custom traffic lights or a unified title bar. The app styles everything *below* the OS-drawn window chrome, not the chrome itself.

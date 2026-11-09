@@ -27,7 +27,8 @@ click / key / timer ──→ Message ──→ State::update ──→ state or
 | `outline.rs` | Extracts headings and visual indices from parsed Markdown items. |
 | `walk.rs` | Scans a folder for supported Markdown extensions. |
 | `folder.rs` | Builds the folder tree, filters paths, expands selected ancestors, and chooses the next keyboard selection. |
-| `config.rs` | Loads the folder scan override from the OS configuration directory. |
+| `config.rs` | Loads folder scan and theme settings, validates palette colors, and preserves TOML while saving appearance. |
+| `native_menu.rs` | Bridges macOS menu bar events to `MenuAction`; other platforms use the in-window menu in `app.rs`. |
 | `recent.rs` | Loads and saves recent file/folder paths in the OS configuration directory. |
 | `theme.rs`, `icons.rs` | Styles, palettes, and inline SVG icons. |
 | `resize.rs` | Gutter width anchors, drag deltas, snap selection, and preview width budget. |
@@ -38,6 +39,8 @@ click / key / timer ──→ Message ──→ State::update ──→ state or
 `State::update` is the decision point for user actions and timer messages. Opening a file creates a `Document`, scans its parent folder, and enters folder mode with that file selected. Opening a folder scans Markdown paths, then uses `folder.rs` to render and navigate them. Selecting a file opens a `Document` inside folder mode. The left gutter shows Files; the right gutter has Outline and Details tabs. `State::view` translates the current mode into widgets; it should not own navigation rules.
 
 Subscriptions poll the selected document for changes every 600 ms and an open folder every 3 seconds. File dialogs run through `Task`s. The app also uses the OS to open links or another editor. Configuration and recent items are the only app-owned persistent files.
+
+The config file is loaded at startup. `Config::appearance` combines the chosen mode with built-in light/dark colors and optional palette overrides. View → Reload Theme re-reads only the theme into `State`; it leaves the current folder scan rules in place until restart. Menu actions become `Message::MenuAction` and transition in `State::update`. On macOS, `native_menu.rs` owns the platform menu and polls its event receiver; the rest of the app uses `iced` menus. About and shortcuts are in-app dialogs.
 
 ## Folder and gutter state
 
