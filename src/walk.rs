@@ -72,6 +72,7 @@ mod tests {
         let root = fixture("include-override");
         let config = Config {
             include: vec!["node_modules".to_string()],
+            ..Config::default()
         };
         let files = collect_markdown_files(&root, &config);
         let names: Vec<String> = files

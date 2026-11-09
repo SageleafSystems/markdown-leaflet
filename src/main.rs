@@ -3,6 +3,8 @@ mod config;
 mod document;
 mod folder;
 mod icons;
+#[cfg(target_os = "macos")]
+mod native_menu;
 mod outline;
 mod press_area;
 mod recent;

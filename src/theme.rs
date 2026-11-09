@@ -13,11 +13,29 @@ use iced::{Background, Border, Color};
 /// OS setting (see `app::detect_appearance`); the app does not currently
 /// watch for the OS setting changing underneath it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Appearance {
+pub enum AppearanceKind {
     Light,
     Dark,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Appearance {
+    pub kind: AppearanceKind,
+    pub colors: Colors,
+}
+
+impl Appearance {
+    pub const LIGHT: Self = Self {
+        kind: AppearanceKind::Light,
+        colors: LIGHT,
+    };
+    pub const DARK: Self = Self {
+        kind: AppearanceKind::Dark,
+        colors: DARK,
+    };
+}
+
+#[derive(Clone, Copy, Debug)]
 pub struct Colors {
     pub background: Color,
     pub surface: Color,
@@ -32,6 +50,10 @@ pub struct Colors {
     pub on_accent: Color,
     pub danger: Color,
     pub warning: Color,
+    pub resize: Color,
+    pub file_icon: Color,
+    pub folder_icon: Color,
+    pub utility_icon: Color,
 }
 
 const DARK: Colors = Colors {
@@ -45,6 +67,10 @@ const DARK: Colors = Colors {
     on_accent: Color::from_rgb(0.071, 0.086, 0.063),
     danger: Color::from_rgb(1.0, 0.420, 0.420),
     warning: Color::from_rgb(0.937, 0.729, 0.243),
+    resize: Color::from_rgb8(255, 149, 0),
+    file_icon: Color::from_rgb8(129, 184, 235),
+    folder_icon: Color::from_rgb8(237, 187, 103),
+    utility_icon: Color::from_rgb8(159, 196, 174),
 };
 
 const LIGHT: Colors = Colors {
@@ -58,13 +84,14 @@ const LIGHT: Colors = Colors {
     on_accent: Color::from_rgb(0.071, 0.086, 0.063),
     danger: Color::from_rgb(0.808, 0.169, 0.169),
     warning: Color::from_rgb(0.722, 0.514, 0.027),
+    resize: Color::from_rgb8(214, 107, 0),
+    file_icon: Color::from_rgb8(46, 105, 163),
+    folder_icon: Color::from_rgb8(154, 105, 30),
+    utility_icon: Color::from_rgb8(42, 119, 75),
 };
 
-pub const fn colors(appearance: Appearance) -> &'static Colors {
-    match appearance {
-        Appearance::Light => &LIGHT,
-        Appearance::Dark => &DARK,
-    }
+pub const fn colors(appearance: Appearance) -> Colors {
+    appearance.colors
 }
 
 pub fn palette(appearance: Appearance) -> iced::theme::Palette {
@@ -80,9 +107,9 @@ pub fn palette(appearance: Appearance) -> iced::theme::Palette {
 }
 
 pub fn theme(appearance: Appearance) -> iced::Theme {
-    let name = match appearance {
-        Appearance::Light => "Finder Light",
-        Appearance::Dark => "Finder Dark",
+    let name = match appearance.kind {
+        AppearanceKind::Light => "Finder Light",
+        AppearanceKind::Dark => "Finder Dark",
     };
     iced::Theme::custom(name.to_string(), palette(appearance))
 }
@@ -117,10 +144,7 @@ pub fn sidebar_card(appearance: Appearance) -> container::Style {
 
 /// A translucent orange cue fades while a gutter handle is hovered or dragged.
 pub fn resize_color(appearance: Appearance, opacity: f32) -> Color {
-    let color = match appearance {
-        Appearance::Light => Color::from_rgb8(214, 107, 0),
-        Appearance::Dark => Color::from_rgb8(255, 149, 0),
-    };
+    let color = colors(appearance).resize;
     Color {
         a: 0.48 * opacity,
         ..color
@@ -184,6 +208,76 @@ pub fn toolbar_panel(appearance: Appearance) -> container::Style {
             radius: 0.0.into(),
         },
         ..container::Style::default()
+    }
+}
+
+pub fn dialog_panel(appearance: Appearance) -> container::Style {
+    let c = colors(appearance);
+    container::Style {
+        background: Some(Background::Color(c.surface)),
+        text_color: Some(c.text),
+        border: Border {
+            color: c.border,
+            width: 1.0,
+            radius: 10.0.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// Compact in-window menu titles, separate from the width of their popups.
+pub fn menu_bar_button(
+    appearance: Appearance,
+    active: bool,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    let c = colors(appearance);
+    move |_theme, status| button::Style {
+        background: matches!(status, button::Status::Hovered | button::Status::Pressed)
+            .then_some(Background::Color(c.surface_alt))
+            .or_else(|| active.then_some(Background::Color(c.surface_alt))),
+        text_color: c.text,
+        border: Border {
+            radius: 5.0.into(),
+            ..Border::default()
+        },
+        ..button::Style::default()
+    }
+}
+
+pub fn menu_popup(appearance: Appearance) -> container::Style {
+    let c = colors(appearance);
+    container::Style {
+        background: Some(Background::Color(c.surface)),
+        border: Border {
+            color: c.border,
+            width: 1.0,
+            radius: 8.0.into(),
+        },
+        shadow: iced::Shadow {
+            color: Color {
+                a: 0.22,
+                ..Color::BLACK
+            },
+            offset: iced::Vector::new(0.0, 6.0),
+            blur_radius: 16.0,
+        },
+        ..container::Style::default()
+    }
+}
+
+pub fn menu_item(appearance: Appearance) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    let c = colors(appearance);
+    move |_theme, status| {
+        let highlighted = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: highlighted.then_some(Background::Color(c.surface_alt)),
+            text_color: c.text,
+            border: Border {
+                radius: 5.0.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        }
     }
 }
 
