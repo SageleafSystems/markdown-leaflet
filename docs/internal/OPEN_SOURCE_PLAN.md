@@ -18,7 +18,7 @@ The destination must be a new directory outside this repository. The script expo
 - First release promise: Linux and macOS source builds. CI is configured for both but has not run on GitHub. The Linux debug and release builds, formatting, Clippy, and tests pass; GUI launch could not be visually checked because no compositor is available. macOS has not been checked locally. A repeatable display checklist is in `docs/MANUAL_TEST.md`.
 - Formatting, Clippy, and 6 unit tests pass. Folder navigation rules now live in `src/folder.rs`, with architecture and contributor guidance in the public snapshot.
 - A scan of all 67 historical file blobs found no credential markers, private home paths, or email addresses in file content. The 20 old commits carry the original author's name and email in metadata. This scan does not replace human review.
-- The owner confirmed rights to release all code and hand-drawn icons. License selection is deferred. A local public root commit exists; no GitHub repository has been created.
+- The owner confirmed rights to release all code and hand-drawn icons. License: GPL-3.0-or-later, copyright Sageleaf Systems; contributions use the DCO. Owner confirmed Sageleaf holds all rights. A local public root commit exists; no GitHub repository has been created.
 
 ## Goal
 
@@ -52,7 +52,7 @@ The `Message`/`update` pair is the app's event loop: every user action and timed
 - [ ] Write a one-sentence purpose and identify the intended user: someone reading Markdown files and folders in a native desktop window.
 - [ ] Decide supported operating systems and minimum Rust version from verified builds. Label untested platforms honestly.
 - [ ] Decide whether this is source-only for the first release or includes downloadable binaries. Source-only is the smaller first launch.
-- [ ] Choose the public repository owner/name and a license after confirming ownership of all contributions and assets. A common Rust choice is MIT OR Apache-2.0, but the choice belongs to the owner.
+- [ ] Choose the public repository owner/name and a license after confirming ownership of all contributions and assets. Decided: GPL-3.0-or-later (see `docs/REFACTOR_PLAN.md`).
 - [ ] Decide whether the public project accepts contributions now. If yes, state response expectations and scope.
 
 **Exit:** the README's promise and support statement can be written without guessing.

@@ -10,6 +10,7 @@ Run this on a real Linux desktop and a real macOS desktop before describing eith
 6. Confirm Files stays in the left gutter and Outline and Details appear as icon-and-label tabs in the right gutter. Use the single right-gutter toolbar button to hide and reveal the active tab. Switch tabs by click and Ctrl+Page Up/Down, including when the gutter is hidden. Hover each resize zone and confirm its full-height, subtle orange handle and adjacent edge cue appear and clear on exit; the other three card edges should keep their normal border. Drag both handles and confirm each width changes independently. Resize through wide, medium, and narrow widths. Check the toolbar, tabs, search field, details, and document remain reachable; the narrow gutter should overlay the document. Confirm the document name is absent from the app toolbar. Check the footer's subtle background and top divider, file and heading counts (including filtered counts), and Markdown Preview version.
 7. Restart once in light appearance and once in dark appearance. Check text contrast, focus visibility, and icon legibility.
 8. Try Open With using an editor installed on that machine. Check Share copies the raw Markdown source. Verify the documented shortcuts, including quit.
+   In a document with repeated words in headings, paragraphs, styled text, lists, tables, and code, press Ctrl/⌘F. Confirm the count and highlight, Enter and Ctrl/⌘G advance, Ctrl/⌘Shift+G goes back, navigation wraps, Escape closes Find, and Ctrl/⌘Shift+F focuses folder search. Switch files and edit the selected file externally; confirm Find results reset or update as appropriate.
 9. Open App → About and Help → Keyboard Shortcuts; dismiss each with Close and Escape. Use File to open a file and folder, revisit a recent location, and close the current location. Use View to show each panel. Check the native menu on macOS and the menu above the toolbar on Linux.
 10. With a disposable config, set `appearance = "light"` and override `file_icon` in `[theme.light]`. Use View → Reload Theme and check the icon color. Introduce an invalid color in `[theme.dark]`; reload should report an error and retain the last valid appearance. Fix it and reload. Switch among System, Light, and Dark; confirm the selection survives restart and the saved TOML preserves other settings and comments.
 
@@ -24,6 +25,10 @@ Use a disposable document with both gutters open. At approximately 1400, 1120, 9
 5. Recheck the toolbar wrapping at 900 and 560 px, gutter tabs and reveal buttons, search, and preview navigation.
 
 Capture one screenshot with a sample document that contains no private data, and add it to the README when both platforms have been checked. Report any unverified step rather than silently treating it as passed.
+
+## Document Find iteration
+
+Implementation checks run on Fedora 44 (Linux 7.2.15, Rust 1.99.1). The user reports that the Linux desktop check was completed before this change; the new Find behavior still needs the manual steps in item 8 on a desktop. macOS appearance and shortcut behavior remain unverified.
 
 ## Theme and menu iteration
 

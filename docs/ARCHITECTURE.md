@@ -54,6 +54,6 @@ The config file is loaded at startup. `Config::appearance` combines the chosen m
 - Folder discovery or ignored directories: `walk.rs` and `config.rs`.
 - Folder ordering, search, or arrow selection: `folder.rs`, then check the `app.rs` call site.
 - A new interaction: add a `Message` and handle it in `State::update`; keep views focused on presentation.
-- Appearance: `theme.rs`, `icons.rs`, and [DESIGN.md](../DESIGN.md).
+- Appearance: `theme.rs`, `icons.rs`, and [DESIGN.md](DESIGN.md).
 
 The useful seam is whether a rule can be exercised without creating an `iced` window. Keep such rules in the small modules and leave widget composition in `app.rs`.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 /// Directory names skipped by default when walking a folder — the usual
 /// dependency/cache/build junk nobody wants scanned for Markdown. A user
 /// can un-skip any of these via `include` in the config file.
@@ -38,6 +39,8 @@ pub enum AppearanceChoice {
     System,
     Light,
     Dark,
+    Nord,
+    Solarized,
 }
 
 impl AppearanceChoice {
@@ -46,6 +49,8 @@ impl AppearanceChoice {
             Self::System => "system",
             Self::Light => "light",
             Self::Dark => "dark",
+            Self::Nord => "nord",
+            Self::Solarized => "solarized",
         }
     }
 }
@@ -56,6 +61,8 @@ pub struct ThemeConfig {
     pub appearance: AppearanceChoice,
     pub light: PaletteOverrides,
     pub dark: PaletteOverrides,
+    pub nord: PaletteOverrides,
+    pub solarized: PaletteOverrides,
 }
 
 #[derive(Default, Clone, serde::Deserialize)]
@@ -152,14 +159,20 @@ impl Config {
             AppearanceChoice::System => system,
             AppearanceChoice::Light => AppearanceKind::Light,
             AppearanceChoice::Dark => AppearanceKind::Dark,
+            AppearanceChoice::Nord => AppearanceKind::Nord,
+            AppearanceChoice::Solarized => AppearanceKind::Solarized,
         };
         let mut active = match kind {
             AppearanceKind::Light => Appearance::LIGHT,
             AppearanceKind::Dark => Appearance::DARK,
+            AppearanceKind::Nord => Appearance::NORD,
+            AppearanceKind::Solarized => Appearance::SOLARIZED,
         };
         // Validate both palettes even when only one is currently visible.
         let mut light = theme::colors(Appearance::LIGHT);
         let mut dark = theme::colors(Appearance::DARK);
+        let mut nord = theme::colors(Appearance::NORD);
+        let mut solarized = theme::colors(Appearance::SOLARIZED);
         self.theme
             .light
             .apply(&mut light)
@@ -168,9 +181,19 @@ impl Config {
             .dark
             .apply(&mut dark)
             .map_err(|error| format!("theme.dark.{error}"))?;
+        self.theme
+            .nord
+            .apply(&mut nord)
+            .map_err(|error| format!("theme.nord.{error}"))?;
+        self.theme
+            .solarized
+            .apply(&mut solarized)
+            .map_err(|error| format!("theme.solarized.{error}"))?;
         active.colors = match kind {
             AppearanceKind::Light => light,
             AppearanceKind::Dark => dark,
+            AppearanceKind::Nord => nord,
+            AppearanceKind::Solarized => solarized,
         };
         Ok(active)
     }
@@ -205,16 +228,21 @@ fn update_appearance(raw: &str, choice: AppearanceChoice) -> Result<String, Stri
     if !doc.contains_key("theme") {
         doc["theme"] = toml_edit::Item::Table(toml_edit::Table::new());
     }
-    let decor = doc["theme"]["appearance"]
-        .as_value()
+    let table = doc["theme"]
+        .as_table_mut()
+        .ok_or_else(|| "theme must be a TOML table".to_string())?;
+    let decor = table
+        .get("appearance")
+        .and_then(toml_edit::Item::as_value)
         .map(|value| value.decor().clone());
-    doc["theme"]["appearance"] = toml_edit::value(choice.as_str());
+    let mut appearance = toml_edit::value(choice.as_str());
     if let Some(decor) = decor {
-        *doc["theme"]["appearance"]
+        *appearance
             .as_value_mut()
-            .expect("just assigned a value")
+            .expect("value was just constructed")
             .decor_mut() = decor;
     }
+    table.insert("appearance", appearance);
     Ok(doc.to_string())
 }
 
@@ -233,6 +261,24 @@ mod theme_tests {
         assert_eq!(
             active.colors.background,
             theme::colors(Appearance::LIGHT).background
+        );
+    }
+
+    #[test]
+    fn nord_and_solarized_choices_load_their_palettes_and_overrides() {
+        let config: Config =
+            toml::from_str("[theme]\nappearance = 'nord'\n[theme.nord]\naccent = '#123456'\n")
+                .unwrap();
+        let nord = config.appearance(AppearanceKind::Light).unwrap();
+        assert_eq!(nord.kind, AppearanceKind::Nord);
+        assert_eq!(nord.colors.accent, parse_color("#123456").unwrap());
+
+        let config: Config = toml::from_str("[theme]\nappearance = 'solarized'\n").unwrap();
+        let solarized = config.appearance(AppearanceKind::Dark).unwrap();
+        assert_eq!(solarized.kind, AppearanceKind::Solarized);
+        assert_eq!(
+            solarized.colors.background,
+            theme::colors(Appearance::SOLARIZED).background
         );
     }
 
@@ -259,6 +305,15 @@ mod theme_tests {
         assert!(updated.contains("accent = '#123456'"));
         let config: Config = toml::from_str(&updated).unwrap();
         assert_eq!(config.theme.appearance, AppearanceChoice::Light);
+    }
+
+    #[test]
+    fn changing_appearance_creates_missing_theme_table_and_key() {
+        for raw in ["", "[theme]\n", "[theme.dark]\naccent = '#123456'\n"] {
+            let updated = update_appearance(raw, AppearanceChoice::Nord).unwrap();
+            let config: Config = toml::from_str(&updated).unwrap();
+            assert_eq!(config.theme.appearance, AppearanceChoice::Nord);
+        }
     }
 
     #[test]

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 use crate::outline::{OutlineEntry, extract_outline};
 use iced::widget::markdown;
 use std::path::PathBuf;

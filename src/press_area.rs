@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A pointer-aware press wrapper for a divider's full visual target.
 
 use iced::advanced::widget::{Operation, Tree};

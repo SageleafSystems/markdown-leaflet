@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
 
 usage() {
@@ -49,9 +50,10 @@ public_files=(
   CONTRIBUTING.md
   Cargo.lock
   Cargo.toml
-  DESIGN.md
+  LICENSE
+  docs/DESIGN.md
   README.md
-  ROADMAP.md
+  docs/ROADMAP.md
   SECURITY.md
   docs/ARCHITECTURE.md
   docs/MANUAL_TEST.md
@@ -61,8 +63,11 @@ public_files=(
   src/folder.rs
   src/icons.rs
   src/main.rs
+  src/native_menu.rs
   src/outline.rs
+  src/press_area.rs
   src/recent.rs
+  src/resize.rs
   src/theme.rs
   src/walk.rs
 )

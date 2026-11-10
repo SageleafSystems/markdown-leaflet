@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! macOS menu bar adapter. All actions still flow through `State::update`.
 
 use crate::app::MenuAction;
@@ -47,6 +48,8 @@ pub fn install(recents: &[RecentItem]) {
         appearance.append(&item("appearance_system", "System"))?;
         appearance.append(&item("appearance_light", "Light"))?;
         appearance.append(&item("appearance_dark", "Dark"))?;
+        appearance.append(&item("appearance_nord", "Nord"))?;
+        appearance.append(&item("appearance_solarized", "Solarized"))?;
         view.append(&appearance)?;
         view.append(&item("reload_theme", "Reload Theme"))?;
         menu.append(&view)?;
@@ -104,6 +107,8 @@ pub fn next_action(recents: &[RecentItem]) -> Option<MenuAction> {
         "appearance_system" => MenuAction::Appearance(AppearanceChoice::System),
         "appearance_light" => MenuAction::Appearance(AppearanceChoice::Light),
         "appearance_dark" => MenuAction::Appearance(AppearanceChoice::Dark),
+        "appearance_nord" => MenuAction::Appearance(AppearanceChoice::Nord),
+        "appearance_solarized" => MenuAction::Appearance(AppearanceChoice::Solarized),
         "reload_theme" => MenuAction::ReloadTheme,
         "shortcuts" => MenuAction::Shortcuts,
         _ => {
