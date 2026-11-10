@@ -1,6 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A tiny, hand-authored set of line icons (one consistent 1.75px stroke,
 //! round joins) used by the toolbar and lists instead of emoji. Each is an
-//! inline SVG string rendered through [`iced::widget::svg`], which lets a
+//! inline SVG string rendered through [`iced::widget::svg`](mod@iced::widget::svg), which lets a
 //! single shape be recolored per call via [`svg::Style::color`] — so the
 //! same handle serves both the light and dark palette.
 use iced::widget::svg;
@@ -44,6 +45,9 @@ pub const FOLDER: &str =
     r#"<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>"#;
 pub const CHEVRON_RIGHT: &str = r#"<polyline points="9 6 15 12 9 18"/>"#;
 pub const CHEVRON_DOWN: &str = r#"<polyline points="6 9 12 15 18 9"/>"#;
+pub const CHEVRON_UP: &str = r#"<polyline points="6 15 12 9 18 15"/>"#;
+pub const CLOSE: &str =
+    r#"<line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/>"#;
 
 /// Builds a themed, fixed-size icon element from one of the fragments above.
 pub fn svg_icon<'a, Message: 'a>(fragment: &str, color: Color, size: f32) -> Element<'a, Message> {

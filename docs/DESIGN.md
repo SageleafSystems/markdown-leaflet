@@ -1,6 +1,6 @@
 ---
 name: Markdown Preview
-description: A native, macOS-Finder-inspired Markdown viewer with light and dark modes
+description: A native, macOS-Finder-inspired Markdown viewer with Light, Dark, Nord, and Solarized themes
 colors:
   background-dark: "#1C1C1F"
   surface-dark: "#252528"
@@ -77,23 +77,23 @@ components:
 
 **Creative North Star: "A Finder Window That Only Shows You Markdown"**
 
-This is a native desktop app (Rust + [iced](https://iced.rs), not a web view), with a unified toolbar strip and rounded sidebar cards with 1px borders. It uses green for selection and active state, and small semantic icon accents for scanning. The OS owns the window chrome. Light and dark modes share the same layout.
+This is a native desktop app (Rust + [iced](https://iced.rs), not a web view), with a unified toolbar strip and rounded sidebar cards with 1px borders. The OS owns the window chrome. All four themes share the same layout.
 
-The palette has two neutral ramps, selection green, semantic icon accents, and a transient orange resize cue. Colors can be overridden by the config file for each appearance; layout stays fixed.
+The palette has four coordinated color themes: Light, Dark, Nord, and Solarized. Colors can be overridden by the config file for each theme; layout stays fixed.
 
 **Key Characteristics:**
 - Rounded, bordered sidebar cards — no shadows on persistent panels.
-- Selection green (`#30D158` dark / `#1AB04E` light) marks selection and active toggle state.
+- Each theme's accent color marks selection and active toggle state.
 - Icons are hand-drawn inline SVG line icons, one consistent stroke weight, never emoji.
 - File, folder, and utility icons use separate color roles. Selected rows use `on-accent` so their icons remain legible.
-- Appearance follows the OS by default, or the user can select light or dark in View. The menu persists the choice in TOML. Reload Theme applies palette edits without restarting.
+- Appearance follows the OS by default, or the user can select Light, Dark, Nord, or Solarized in View. The menu persists the choice in TOML. Reload Theme applies palette edits without restarting.
 
 ## Colors
 
-Each appearance has a neutral ramp and semantic roles. The config file can override any role independently in `[theme.light]` or `[theme.dark]`.
+Each theme has a neutral ramp and semantic roles. The config file can override any role independently in `[theme.light]`, `[theme.dark]`, `[theme.nord]`, or `[theme.solarized]`.
 
 ### Primary
-- **Finder Green** (`#30D158` dark / `#1AB04E` light): the single accent. Used for selected sidebar/outline rows, the active state of a toolbar icon button, and anywhere `iced`'s built-in `primary`/`success` palette roles surface (focused inputs, primary buttons). At ~0.65 relative luminance in both modes, it needs a dark foreground, never white — see **The Dark-on-Green Rule** below.
+- **Accent:** Finder Green for Light and Dark, Frost Blue for Nord, and Teal for Solarized. Each accent drives selected sidebar/outline rows, active toolbar buttons, and `iced`'s built-in `primary`/`success` roles.
 
 ### Neutral
 - **Background** (`#1C1C1F` dark / `#F6F6F8` light): the window's base fill, one step darker/lighter than Surface so panels read as raised-but-flat.
@@ -102,16 +102,16 @@ Each appearance has a neutral ramp and semantic roles. The config file can overr
 - **Border** (`#3B3B3F` dark / `#DBDBDE` light): the only separator the system uses — 1px, flat, between toolbar/content and around pills/menus. No shadows stand in for this role.
 - **Text** (`#E6E6E8` dark / `#1A1A1E` light): primary reading color, body and row labels.
 - **Text Muted** (`#8E8E93` dark / `#72727A` light): placeholder text, section labels, icon default color.
-- **On Accent** (`#121610`, shared by both appearances): text/icon color placed on top of the accent fill.
+- **On Accent:** theme-specific readable text/icon color placed on top of the accent fill.
 - **Resize Cue** (`#FF9500` dark / `#D66B00` light, 48% opacity): a transient handle and adjacent gutter edge highlight while hovering or dragging a resize zone.
 - **File Icon** (`#81B8EB` dark / `#2E69A3` light): document and file glyphs.
 - **Folder Icon** (`#EDBB67` dark / `#9A691E` light): folder glyphs.
 - **Utility Icon** (`#9FC4AE` dark / `#2A774B` light): secondary utility actions such as editing.
 
 ### Named Rules
-**The Dark-on-Green Rule.** Text or an icon placed on the accent green fill is always `on-accent` (`#121610`), never white, in both appearances — the accent's luminance (~0.65) gives far better contrast against a near-black foreground than against white.
+**The Dark-on-Accent Rule.** Selected rows use the `on-accent` foreground configured for the active theme.
 
-**Selection Rule.** Green fill marks selection and active state. Colored glyphs may appear without selection, but they remain small and semantic.
+**Selection Rule.** Accent fill marks selection and active state. Colored glyphs may appear without selection, but they remain small and semantic.
 
 ## Typography
 
@@ -133,7 +133,7 @@ App chrome and navigation use `CHROME_FONT_SCALE` (currently `1.12`) in `src/app
 
 The document has a left and a right gutter. The left gutter shows Files; the right gutter has permanent icon-and-label Outline and Details tabs and shows one at a time. A single toolbar button reveals or hides the right gutter without changing its tab. Ctrl+Page Up and Ctrl+Page Down cycle the right tabs and reveal the gutter. Opening a single file shows its parent folder in Files, with that file highlighted. Both gutters are resizable from 180–480px, with 12px internal padding and 10px surrounding wells. The document fills the remaining width with 12px internal padding. Below 1120px, or when the adjusted gutter widths would leave less than 420px for the preview, only the most recently activated gutter appears when both are open. Below 720px, the active gutter overlays the document so it remains reachable without squeezing the preview. Dragging stays continuous and preserves at least 420px for the side-by-side preview. On release, widths within 14px of an eligible 180, 220, 260, 320, 400, or 480px anchor settle there; other widths remain exact. The toolbar is pinned above all content and never scrolls. It uses one row in wide windows. Below 900px, search spans a second row while actions remain visible in the first. Below 560px, Open With joins search on the second row so the icon actions stay visible. The search field fills the width available to it in these compact layouts. Its Open control remains available in every mode. Recent entries in in-window menus use short labels so long paths do not widen the controls; the macOS system menu retains full path context. A subtle footer surface with a thin top divider shows file and heading counts on the left, and the app name and version on the right.
 
-On macOS, the application menu bar groups About and Quit under the app name, opening and recent locations under File, panels and appearance under View, and shortcuts under Help. On Linux, compact File, View, and Help titles sit above the toolbar and open 230px floating command menus with separators, checkmarks, and shortcuts. File's recent locations open in a submenu beside it, or replace it in windows narrower than 490px; the toolbar Open control opens the same File menu. Clicking outside or pressing Escape closes the menu. Reload Theme reads the configured palette from disk; appearance choices are saved in the TOML config.
+On macOS, the application menu bar groups About and Quit under the app name, opening and recent locations under File, panels and appearance under View, and shortcuts under Help. On Linux, compact File, View, and Help titles sit above the toolbar and open 230px floating command menus with separators, checkmarks, and shortcuts. Once a menu is open, hovering another title switches to it. Hovering Open Recent opens its submenu, which sits beside File or replaces it in windows narrower than 490px. Recent names stay on one line inside the panel. The toolbar Open control opens the same File menu. Clicking outside or pressing Escape closes the menu. Reload Theme reads the configured palette from disk; appearance choices are saved in the TOML config.
 
 ### Sidebar Well
 The left gutter sits in a 10px `background`-colored gap along the window's left edge, top, and bottom — a "well" — rather than flush against them. A 20px full-height resize target sits directly against its right card edge. The target is invisible at rest but always uses the horizontal resize cursor and accepts a press. Hover or drag reveals a centered 18 × 44px flat box with a 1px translucent orange border, 6px radius, and a two-stroke SVG grip. It also shows a full-height 2px orange line and highlights only the adjacent 1px card edge. The box, line, and adjacent edge use a 130ms ease-in opacity fade in both directions. The grip remains visible through an active drag even after the pointer leaves the target. The rest of the card keeps its normal border. The right gutter uses the same grip and rounded card in a 10px well, with its resize target on the left edge. Both appearances use identical geometry.
@@ -186,7 +186,7 @@ Small, consistent corner radii: 6px on buttons and selectable rows, 7px on the "
 
 ### Do:
 - **Do** keep both appearances structurally identical — same spacing, same radii, same component states — differing only in the neutral ramp and accent lightness.
-- **Do** use `on-accent` (`#121610`) for any text/icon on the accent-green fill, in both appearances.
+- **Do** use the active theme's `on-accent` color for text/icons on selected rows.
 - **Do** draw new icons as single-stroke inline SVG at the existing 1.75px stroke weight, tinted via the icon's own color param rather than baked into the SVG.
 - **Do** reserve the pill (999px) radius for the search field; every other interactive shape uses the 6–8px step.
 

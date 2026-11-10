@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Folder browsing rules shared by the sidebar and keyboard navigation.
 
 use fuzzy_matcher::FuzzyMatcher;

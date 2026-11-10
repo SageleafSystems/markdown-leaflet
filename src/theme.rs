@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A native-feeling macOS look — a unified toolbar, rounded sidebar cards,
 //! subtle borders, and a green accent for selection and
 //! primary actions — available in both a light and a dark [`Appearance`].
@@ -9,13 +10,15 @@
 use iced::widget::{button, container};
 use iced::{Background, Border, Color};
 
-/// Which of the two palettes is active. Detected once at launch from the
+/// Which palette is active. Detected once at launch from the
 /// OS setting (see `app::detect_appearance`); the app does not currently
 /// watch for the OS setting changing underneath it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppearanceKind {
     Light,
     Dark,
+    Nord,
+    Solarized,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -32,6 +35,14 @@ impl Appearance {
     pub const DARK: Self = Self {
         kind: AppearanceKind::Dark,
         colors: DARK,
+    };
+    pub const NORD: Self = Self {
+        kind: AppearanceKind::Nord,
+        colors: NORD,
+    };
+    pub const SOLARIZED: Self = Self {
+        kind: AppearanceKind::Solarized,
+        colors: SOLARIZED,
     };
 }
 
@@ -90,6 +101,40 @@ const LIGHT: Colors = Colors {
     utility_icon: Color::from_rgb8(42, 119, 75),
 };
 
+const NORD: Colors = Colors {
+    background: Color::from_rgb8(46, 52, 64),
+    surface: Color::from_rgb8(59, 66, 82),
+    surface_alt: Color::from_rgb8(67, 76, 94),
+    border: Color::from_rgb8(76, 86, 106),
+    text: Color::from_rgb8(236, 239, 244),
+    text_muted: Color::from_rgb8(216, 222, 233),
+    accent: Color::from_rgb8(136, 192, 208),
+    on_accent: Color::from_rgb8(46, 52, 64),
+    danger: Color::from_rgb8(191, 97, 106),
+    warning: Color::from_rgb8(235, 203, 139),
+    resize: Color::from_rgb8(208, 135, 112),
+    file_icon: Color::from_rgb8(129, 161, 193),
+    folder_icon: Color::from_rgb8(235, 203, 139),
+    utility_icon: Color::from_rgb8(163, 190, 140),
+};
+
+const SOLARIZED: Colors = Colors {
+    background: Color::from_rgb8(0, 43, 54),
+    surface: Color::from_rgb8(7, 54, 66),
+    surface_alt: Color::from_rgb8(12, 68, 81),
+    border: Color::from_rgb8(38, 89, 99),
+    text: Color::from_rgb8(238, 232, 213),
+    text_muted: Color::from_rgb8(147, 161, 161),
+    accent: Color::from_rgb8(42, 161, 152),
+    on_accent: Color::from_rgb8(0, 43, 54),
+    danger: Color::from_rgb8(220, 50, 47),
+    warning: Color::from_rgb8(181, 137, 0),
+    resize: Color::from_rgb8(203, 75, 22),
+    file_icon: Color::from_rgb8(38, 139, 210),
+    folder_icon: Color::from_rgb8(181, 137, 0),
+    utility_icon: Color::from_rgb8(42, 161, 152),
+};
+
 pub const fn colors(appearance: Appearance) -> Colors {
     appearance.colors
 }
@@ -110,6 +155,8 @@ pub fn theme(appearance: Appearance) -> iced::Theme {
     let name = match appearance.kind {
         AppearanceKind::Light => "Finder Light",
         AppearanceKind::Dark => "Finder Dark",
+        AppearanceKind::Nord => "Nord",
+        AppearanceKind::Solarized => "Solarized Dark",
     };
     iced::Theme::custom(name.to_string(), palette(appearance))
 }
@@ -226,6 +273,7 @@ pub fn dialog_panel(appearance: Appearance) -> container::Style {
 }
 
 /// Compact in-window menu titles, separate from the width of their popups.
+#[cfg(not(target_os = "macos"))]
 pub fn menu_bar_button(
     appearance: Appearance,
     active: bool,
@@ -244,6 +292,7 @@ pub fn menu_bar_button(
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 pub fn menu_popup(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
     container::Style {
@@ -265,6 +314,7 @@ pub fn menu_popup(appearance: Appearance) -> container::Style {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 pub fn menu_item(appearance: Appearance) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     let c = colors(appearance);
     move |_theme, status| {

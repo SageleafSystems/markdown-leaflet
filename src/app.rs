@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 use crate::config::{AppearanceChoice, Config};
 use crate::document::Document;
 use crate::folder::{
@@ -12,14 +13,16 @@ use crate::theme::{self, Appearance, AppearanceKind};
 use crate::walk::{MARKDOWN_EXTENSIONS, collect_markdown_files};
 use iced::widget::{
     Column, Responsive, Space, Stack, button, center, column, container, markdown, mouse_area,
-    pick_list, row, scrollable, text, text_input, tooltip,
+    pick_list, rich_text, row, scrollable, text, text_input, tooltip,
 };
 use iced::{Alignment, Element, Fill, Padding, Task};
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 const DOC_SCROLL: &str = "document-scroll";
 const SEARCH_INPUT: &str = "folder-search";
+const FIND_INPUT: &str = "document-find";
 const RELOAD_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(600);
 const FOLDER_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3);
 const NAV_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(160);
@@ -108,8 +111,8 @@ fn compact_recent_label(item: &RecentItem) -> String {
         RecentKind::File => "File",
         RecentKind::Folder => "Folder",
     };
-    let mut short = name.chars().take(18).collect::<String>();
-    if name.chars().count() > 18 {
+    let mut short = name.chars().take(13).collect::<String>();
+    if name.chars().count() > 13 {
         short.push('…');
     }
     format!("{kind}: {short}")
@@ -198,6 +201,8 @@ impl std::fmt::Display for MenuAction {
             Self::Appearance(AppearanceChoice::System) => "Appearance: System",
             Self::Appearance(AppearanceChoice::Light) => "Appearance: Light",
             Self::Appearance(AppearanceChoice::Dark) => "Appearance: Dark",
+            Self::Appearance(AppearanceChoice::Nord) => "Appearance: Nord",
+            Self::Appearance(AppearanceChoice::Solarized) => "Appearance: Solarized",
             Self::ReloadTheme => "Reload Theme",
             Self::Shortcuts => "Keyboard Shortcuts",
         };
@@ -221,6 +226,7 @@ enum AppMenu {
 
 struct State {
     mode: Mode,
+    find: FindState,
     error: Option<ErrorNotice>,
     config: Config,
     appearance: Appearance,
@@ -243,6 +249,14 @@ struct State {
     active_menu: Option<AppMenu>,
     #[cfg(not(target_os = "macos"))]
     recent_menu_open: bool,
+}
+
+#[derive(Default)]
+struct FindState {
+    visible: bool,
+    query: String,
+    matches: Vec<usize>,
+    active: usize,
 }
 
 struct ErrorNotice {
@@ -274,6 +288,11 @@ enum Message {
     NavCommit(u64, PathBuf),
     ToggleFolder(PathBuf),
     SearchChanged(String),
+    FindChanged(String),
+    FindNext,
+    FindPrevious,
+    CloseFind,
+    FindLocated(Option<f32>),
     JumpToHeading(usize),
     HeadingLocated(Option<f32>),
     LinkClicked(markdown::Uri),
@@ -295,7 +314,11 @@ enum Message {
     #[cfg(not(target_os = "macos"))]
     ToggleMenu(AppMenu),
     #[cfg(not(target_os = "macos"))]
-    ToggleRecentMenu,
+    ActivateMenu(AppMenu),
+    #[cfg(not(target_os = "macos"))]
+    OpenRecentMenu,
+    #[cfg(not(target_os = "macos"))]
+    CloseRecentMenu,
     #[cfg(not(target_os = "macos"))]
     DismissMenu,
     DismissDialog,
@@ -327,12 +350,15 @@ impl State {
                 match system {
                     AppearanceKind::Light => Appearance::LIGHT,
                     AppearanceKind::Dark => Appearance::DARK,
+                    AppearanceKind::Nord => Appearance::NORD,
+                    AppearanceKind::Solarized => Appearance::SOLARIZED,
                 },
                 Some(error),
             ),
         };
         let mut state = Self {
             mode: Mode::Welcome,
+            find: FindState::default(),
             error: config_error.map(|error| {
                 ErrorNotice::new(error, Some(Message::MenuAction(MenuAction::ReloadTheme)))
             }),
@@ -428,6 +454,7 @@ impl State {
     }
 
     fn show_folder(&mut self, root: PathBuf, files: Vec<PathBuf>, selected_path: Option<PathBuf>) {
+        self.find = FindState::default();
         let (selected, restore_error) = match selected_path {
             Some(path) if files.contains(&path) => match Document::open(path.clone()) {
                 Ok(doc) => (Some(doc), None),
@@ -721,6 +748,48 @@ impl State {
         }
     }
 
+    fn refresh_find(&mut self) {
+        self.find.active = 0;
+        if self.find.query.is_empty() {
+            self.find.matches.clear();
+            return;
+        }
+        let mut matches = Vec::new();
+        if let Some(doc) = self.current_document() {
+            let settings = markdown::Settings::with_style(markdown::Style::from_palette(
+                theme::palette(self.appearance),
+            ));
+            for (index, item) in doc.items.iter().enumerate() {
+                let viewer = FindViewer::new(&self.find.query, None, self.appearance);
+                let _: Element<'_, Message> = markdown::view_with([item], settings, &viewer);
+                matches.extend(std::iter::repeat_n(index, viewer.count.get()));
+            }
+        }
+        self.find.matches = matches;
+    }
+
+    fn locate_find(&self) -> Task<Message> {
+        self.find
+            .matches
+            .get(self.find.active)
+            .map_or_else(Task::none, |index| {
+                iced::advanced::widget::operate(LocateHeading::for_id(format!(
+                    "document-find-{index}"
+                )))
+                .map(Message::FindLocated)
+            })
+    }
+
+    fn step_find(&mut self, direction: isize) -> Task<Message> {
+        if self.find.matches.is_empty() {
+            return Task::none();
+        }
+        self.find.visible = true;
+        let len = self.find.matches.len() as isize;
+        self.find.active = (self.find.active as isize + direction).rem_euclid(len) as usize;
+        self.locate_find()
+    }
+
     fn both_gutters_fit(&self, width: f32) -> bool {
         resize::both_fit(width, self.sidebar_width, self.right_width)
     }
@@ -852,6 +921,7 @@ impl State {
                     MenuAction::Recent(item) => self.update(Message::OpenRecent(item)),
                     MenuAction::CloseCurrent => {
                         self.mode = Mode::Welcome;
+                        self.find = FindState::default();
                         self.nav_cursor = None;
                         self.nav_generation = self.nav_generation.wrapping_add(1);
                         Task::none()
@@ -915,8 +985,21 @@ impl State {
                 Task::none()
             }
             #[cfg(not(target_os = "macos"))]
-            Message::ToggleRecentMenu => {
-                self.recent_menu_open = !self.recent_menu_open;
+            Message::ActivateMenu(menu) => {
+                if self.active_menu != Some(menu) {
+                    self.active_menu = Some(menu);
+                    self.recent_menu_open = false;
+                }
+                Task::none()
+            }
+            #[cfg(not(target_os = "macos"))]
+            Message::OpenRecentMenu => {
+                self.recent_menu_open = true;
+                Task::none()
+            }
+            #[cfg(not(target_os = "macos"))]
+            Message::CloseRecentMenu => {
+                self.recent_menu_open = false;
                 Task::none()
             }
             #[cfg(not(target_os = "macos"))]
@@ -1024,6 +1107,7 @@ impl State {
                     .is_some_and(|doc| !scanned_files.contains(&doc.path));
                 if removed_selection {
                     *selected = None;
+                    self.find = FindState::default();
                     self.error = Some(ErrorNotice::new(
                         "The selected file was removed from this folder. Choose another file from the sidebar.",
                         None,
@@ -1053,6 +1137,7 @@ impl State {
                     match Document::open(path.clone()) {
                         Ok(doc) => {
                             *selected = Some(doc);
+                            self.find = FindState::default();
                             self.error = None;
                             if let Mode::Folder { root, .. } = &self.mode {
                                 recent_folder = Some(root.clone());
@@ -1097,6 +1182,25 @@ impl State {
                 }
                 Task::none()
             }
+            Message::FindChanged(query) => {
+                self.find.query = query;
+                self.refresh_find();
+                self.locate_find()
+            }
+            Message::FindNext => self.step_find(1),
+            Message::FindPrevious => self.step_find(-1),
+            Message::CloseFind => {
+                self.find.visible = false;
+                Task::none()
+            }
+            Message::FindLocated(Some(position)) => iced::widget::operation::scroll_to(
+                DOC_SCROLL,
+                iced::widget::operation::AbsoluteOffset {
+                    x: None,
+                    y: Some(position),
+                },
+            ),
+            Message::FindLocated(None) => Task::none(),
             Message::JumpToHeading(index) => {
                 iced::advanced::widget::operate(LocateHeading::new(index))
                     .map(Message::HeadingLocated)
@@ -1123,8 +1227,9 @@ impl State {
                     selected: Some(doc),
                     ..
                 } = &mut self.mode
+                    && doc.reload_if_changed()
                 {
-                    doc.reload_if_changed();
+                    self.refresh_find();
                 }
                 Task::none()
             }
@@ -1149,6 +1254,14 @@ impl State {
                     self.dialog = None;
                     return Task::none();
                 }
+                if self.find.visible
+                    && matches!(
+                        key.as_ref(),
+                        iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
+                    )
+                {
+                    return self.update(Message::CloseFind);
+                }
                 let primary = modifiers.control() || modifiers.command();
                 match key.as_ref() {
                     iced::keyboard::Key::Character("q" | "Q") if primary => iced::exit(),
@@ -1162,11 +1275,25 @@ impl State {
                         Task::perform(pick_file(), Message::FileOpened)
                     }
                     iced::keyboard::Key::Character("f" | "F")
-                        if primary && matches!(self.mode, Mode::Folder { .. }) =>
+                        if primary
+                            && modifiers.shift()
+                            && matches!(self.mode, Mode::Folder { .. }) =>
                     {
                         self.sidebar_visible = true;
                         self.active_gutter = GutterSide::Left;
                         iced::widget::operation::focus(SEARCH_INPUT)
+                    }
+                    iced::keyboard::Key::Character("f" | "F")
+                        if primary && self.current_document().is_some() =>
+                    {
+                        self.find.visible = true;
+                        iced::widget::operation::focus(FIND_INPUT)
+                    }
+                    iced::keyboard::Key::Character("g" | "G") if primary && modifiers.shift() => {
+                        self.update(Message::FindPrevious)
+                    }
+                    iced::keyboard::Key::Character("g" | "G") if primary => {
+                        self.update(Message::FindNext)
                     }
                     iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowDown)
                         if !captured && !primary =>
@@ -1506,10 +1633,53 @@ impl State {
         };
         let right = column![self.gutter_tabs(), right].spacing(12);
         let detail: Element<'_, Message> = match selected {
-            Some(doc) => container(render_markdown(&doc.items, self.appearance))
-                .width(Fill)
-                .padding(12)
-                .into(),
+            Some(doc) => {
+                let mut preview = column![].spacing(8).height(Fill);
+                if self.find.visible {
+                    let position = if self.find.matches.is_empty() {
+                        0
+                    } else {
+                        self.find.active + 1
+                    };
+                    preview = preview.push(
+                        row![
+                            text_input("Find in document", &self.find.query)
+                                .id(FIND_INPUT)
+                                .on_input(Message::FindChanged)
+                                .on_submit(Message::FindNext)
+                                .width(Fill),
+                            text(format!("{position}/{}", self.find.matches.len()))
+                                .size(chrome_size(12.0)),
+                            button(svg_icon(
+                                icons::CHEVRON_UP,
+                                theme::colors(self.appearance).text,
+                                14.0
+                            ))
+                            .on_press(Message::FindPrevious),
+                            button(svg_icon(
+                                icons::CHEVRON_DOWN,
+                                theme::colors(self.appearance).text,
+                                14.0
+                            ))
+                            .on_press(Message::FindNext),
+                            button(svg_icon(
+                                icons::CLOSE,
+                                theme::colors(self.appearance).text,
+                                14.0
+                            ))
+                            .on_press(Message::CloseFind),
+                        ]
+                        .align_y(Alignment::Center)
+                        .spacing(8),
+                    );
+                }
+                preview = preview.push(render_markdown(&doc.items, self.appearance, &self.find));
+                container(preview)
+                    .width(Fill)
+                    .height(Fill)
+                    .padding(12)
+                    .into()
+            }
             None => center(
                 text(if files.is_empty() {
                     "Choose another folder with Markdown files."
@@ -1595,7 +1765,7 @@ impl State {
                             .on_press(Message::OpenFolderClicked),
                     ]
                     .spacing(12),
-                    text("Ctrl/⌘O file · Ctrl/⌘Shift+O folder · Ctrl/⌘F search")
+                    text("Ctrl/⌘O file · Ctrl/⌘Shift+O folder · Ctrl/⌘F find")
                         .size(chrome_size(11.0))
                         .color(theme::colors(self.appearance).text_muted),
                 ]
@@ -1759,12 +1929,19 @@ impl State {
             ("Help", AppMenu::Help),
         ] {
             let active = self.active_menu == Some(menu);
-            bar = bar.push(
+            let trigger: iced::widget::Button<'_, Message> =
                 button(text(label).size(chrome_size(12.0)))
                     .padding([5, 10])
                     .style(move |t, s| theme::menu_bar_button(appearance, active)(t, s))
-                    .on_press(Message::ToggleMenu(menu)),
-            );
+                    .on_press(Message::ToggleMenu(menu));
+            let trigger: Element<'_, Message> = if self.active_menu.is_some() {
+                mouse_area(trigger)
+                    .on_enter(Message::ActivateMenu(menu))
+                    .into()
+            } else {
+                trigger.into()
+            };
+            bar = bar.push(trigger);
         }
         container(bar)
             .width(Fill)
@@ -1783,45 +1960,54 @@ impl State {
         match menu {
             AppMenu::File => {
                 items = items
-                    .push(menu_row(
+                    .push(menu_row_with_hover(
                         "Open File…",
                         Some("Ctrl+O"),
                         false,
                         Message::MenuAction(MenuAction::OpenFile),
+                        Message::CloseRecentMenu,
                         appearance,
                     ))
-                    .push(menu_row(
+                    .push(menu_row_with_hover(
                         "Open Folder…",
                         Some("Ctrl+Shift+O"),
                         false,
                         Message::MenuAction(MenuAction::OpenFolder),
+                        Message::CloseRecentMenu,
                         appearance,
                     ));
                 if !self.recents.is_empty() {
-                    items = items.push(menu_divider(appearance)).push(menu_row(
-                        "Open Recent",
-                        Some("›"),
-                        self.recent_menu_open,
-                        Message::ToggleRecentMenu,
-                        appearance,
-                    ));
+                    items = items
+                        .push(menu_divider(appearance))
+                        .push(menu_row_with_hover(
+                            "Open Recent",
+                            Some("›"),
+                            false,
+                            Message::OpenRecentMenu,
+                            Message::OpenRecentMenu,
+                            appearance,
+                        ));
                 }
                 if matches!(self.mode, Mode::Folder { .. }) {
-                    items = items.push(menu_row(
+                    items = items.push(menu_row_with_hover(
                         "Close Current",
                         Some("Ctrl+W"),
                         false,
                         Message::MenuAction(MenuAction::CloseCurrent),
+                        Message::CloseRecentMenu,
                         appearance,
                     ));
                 }
-                items = items.push(menu_divider(appearance)).push(menu_row(
-                    "Quit",
-                    Some("Ctrl+Q"),
-                    false,
-                    Message::MenuAction(MenuAction::Quit),
-                    appearance,
-                ));
+                items = items
+                    .push(menu_divider(appearance))
+                    .push(menu_row_with_hover(
+                        "Quit",
+                        Some("Ctrl+Q"),
+                        false,
+                        Message::MenuAction(MenuAction::Quit),
+                        Message::CloseRecentMenu,
+                        appearance,
+                    ));
             }
             AppMenu::View => {
                 if matches!(self.mode, Mode::Folder { .. }) {
@@ -1853,6 +2039,8 @@ impl State {
                     ("System Appearance", AppearanceChoice::System),
                     ("Light Appearance", AppearanceChoice::Light),
                     ("Dark Appearance", AppearanceChoice::Dark),
+                    ("Nord Theme", AppearanceChoice::Nord),
+                    ("Solarized Theme", AppearanceChoice::Solarized),
                 ] {
                     items = items.push(menu_row(
                         label,
@@ -1900,22 +2088,18 @@ impl State {
                     "‹  File",
                     None,
                     false,
-                    Message::ToggleRecentMenu,
+                    Message::CloseRecentMenu,
                     appearance,
                 ));
             }
             for item in &self.recents {
                 let label = compact_recent_label(item);
-                recent = recent.push(tooltip(
-                    menu_row(
-                        &label,
-                        None,
-                        false,
-                        Message::MenuAction(MenuAction::Recent(item.clone())),
-                        appearance,
-                    ),
-                    text(item.path.display().to_string()),
-                    tooltip::Position::Bottom,
+                recent = recent.push(menu_row(
+                    &label,
+                    None,
+                    false,
+                    Message::MenuAction(MenuAction::Recent(item.clone())),
+                    appearance,
                 ));
             }
             let recent_panel = container(recent)
@@ -1966,7 +2150,10 @@ impl State {
                     "Ctrl/⌘O  Open file".to_string(),
                     "Ctrl/⌘Shift+O  Open folder".to_string(),
                     "Ctrl/⌘W  Close current".to_string(),
-                    "Ctrl/⌘F  Search files".to_string(),
+                    "Ctrl/⌘F  Find in document".to_string(),
+                    "Ctrl/⌘G  Next match".to_string(),
+                    "Ctrl/⌘Shift+G  Previous match".to_string(),
+                    "Ctrl/⌘Shift+F  Search files".to_string(),
                     "Ctrl+Page Up/Down  Switch right panel".to_string(),
                     "Arrow keys  Navigate files and folders".to_string(),
                     "Ctrl/⌘Q  Quit".to_string(),
@@ -2225,6 +2412,20 @@ fn card_with_resize_edge<'a>(
 }
 
 #[cfg(not(target_os = "macos"))]
+fn menu_row_with_hover<'a>(
+    label: &str,
+    shortcut: Option<&str>,
+    checked: bool,
+    message: Message,
+    on_hover: Message,
+    appearance: Appearance,
+) -> Element<'a, Message> {
+    mouse_area(menu_row(label, shortcut, checked, message, appearance))
+        .on_enter(on_hover)
+        .into()
+}
+
+#[cfg(not(target_os = "macos"))]
 fn menu_row<'a>(
     label: &str,
     shortcut: Option<&str>,
@@ -2236,7 +2437,10 @@ fn menu_row<'a>(
         text(if checked { "✓" } else { " " })
             .size(chrome_size(12.0))
             .width(18),
-        text(label.to_owned()).size(chrome_size(12.0)).width(Fill),
+        text(label.to_owned())
+            .size(chrome_size(12.0))
+            .wrapping(text::Wrapping::None)
+            .width(Fill),
     ]
     .align_y(Alignment::Center);
     if let Some(shortcut) = shortcut {
@@ -2400,8 +2604,12 @@ struct LocateHeading {
 
 impl LocateHeading {
     fn new(index: usize) -> Self {
+        Self::for_id(format!("document-heading-{index}"))
+    }
+
+    fn for_id(id: String) -> Self {
         Self {
-            target: format!("document-heading-{index}").into(),
+            target: id.into(),
             content_y: None,
             position: None,
         }
@@ -2440,13 +2648,30 @@ impl iced::advanced::widget::Operation<Option<f32>> for LocateHeading {
     }
 }
 
-fn render_markdown(items: &[markdown::Item], appearance: Appearance) -> Element<'_, Message> {
+fn render_markdown<'a>(
+    items: &'a [markdown::Item],
+    appearance: Appearance,
+    find: &'a FindState,
+) -> Element<'a, Message> {
     let settings =
         markdown::Settings::with_style(markdown::Style::from_palette(theme::palette(appearance)));
     let mut content: Column<'_, Message> = column![].spacing(settings.spacing);
     let mut heading_index = 0;
     for (item_index, item) in items.iter().enumerate() {
-        let rendered = markdown::view([item], settings).map(Message::LinkClicked);
+        let active = find.matches.get(find.active).and_then(|block| {
+            (*block == item_index).then(|| {
+                find.matches[..find.active]
+                    .iter()
+                    .filter(|&&i| i == item_index)
+                    .count()
+            })
+        });
+        let viewer = FindViewer::new(
+            if find.visible { &find.query } else { "" },
+            active,
+            appearance,
+        );
+        let rendered: Element<'_, Message> = markdown::view_with([item], settings, &viewer);
         if matches!(item, markdown::Item::Heading(..)) {
             let top_padding = if item_index > 0 {
                 settings.text_size.0 / 2.0
@@ -2454,7 +2679,7 @@ fn render_markdown(items: &[markdown::Item], appearance: Appearance) -> Element<
                 0.0
             };
             content = content.push(
-                container(rendered)
+                container(container(rendered).id(format!("document-find-{item_index}")))
                     .id(format!("document-heading-{heading_index}"))
                     .padding(Padding {
                         top: top_padding,
@@ -2463,13 +2688,206 @@ fn render_markdown(items: &[markdown::Item], appearance: Appearance) -> Element<
             );
             heading_index += 1;
         } else {
-            content = content.push(rendered);
+            content = content.push(container(rendered).id(format!("document-find-{item_index}")));
         }
     }
     scrollable(container(content).padding(16))
         .id(DOC_SCROLL)
         .width(Fill)
+        .height(Fill)
         .into()
+}
+
+struct FindViewer<'a> {
+    query: &'a str,
+    active: Option<usize>,
+    appearance: Appearance,
+    count: Cell<usize>,
+}
+
+impl<'a> FindViewer<'a> {
+    fn new(query: &'a str, active: Option<usize>, appearance: Appearance) -> Self {
+        Self {
+            query,
+            active,
+            appearance,
+            count: Cell::new(0),
+        }
+    }
+
+    fn spans(
+        &self,
+        content: &markdown::Text,
+        style: markdown::Style,
+    ) -> Vec<iced::widget::text::Span<'static, markdown::Uri>> {
+        let styled = content.spans(style);
+        if self.query.is_empty() {
+            return styled.to_vec();
+        }
+        let visible = styled
+            .iter()
+            .map(|span| span.text.as_ref())
+            .collect::<String>();
+        let mut ranges = Vec::new();
+        let mut cursor = 0;
+        while let Some(offset) = find_ascii_case_insensitive(&visible[cursor..], self.query) {
+            let start = cursor + offset;
+            let end = start + self.query.len();
+            ranges.push(start..end);
+            cursor = end;
+        }
+        let first = self.count.get();
+        self.count.set(first + ranges.len());
+        let mut output = Vec::new();
+        let mut span_start = 0;
+        for source in styled.iter() {
+            let value = source.text.as_ref();
+            let span_end = span_start + value.len();
+            let mut boundaries = vec![span_start, span_end];
+            for range in &ranges {
+                if range.start > span_start && range.start < span_end {
+                    boundaries.push(range.start);
+                }
+                if range.end > span_start && range.end < span_end {
+                    boundaries.push(range.end);
+                }
+            }
+            boundaries.sort_unstable();
+            boundaries.dedup();
+            for pair in boundaries.windows(2) {
+                let start = pair[0];
+                let end = pair[1];
+                let mut part = source.clone();
+                part.text = value[start - span_start..end - span_start]
+                    .to_string()
+                    .into();
+                if let Some((index, _)) = ranges
+                    .iter()
+                    .enumerate()
+                    .find(|(_, range)| range.start <= start && end <= range.end)
+                {
+                    let color = if self.active == Some(first + index) {
+                        self.appearance.colors.accent
+                    } else {
+                        self.appearance.colors.warning
+                    };
+                    part = part
+                        .background(color)
+                        .color(self.appearance.colors.on_accent);
+                }
+                output.push(part);
+            }
+            if value.is_empty() {
+                let mut part = source.clone();
+                part.text = String::new().into();
+                output.push(part);
+            }
+            span_start = span_end;
+        }
+        output
+    }
+}
+
+fn find_ascii_case_insensitive(haystack: &str, needle: &str) -> Option<usize> {
+    if needle.is_empty() {
+        return None;
+    }
+    haystack.char_indices().map(|(i, _)| i).find(|&i| {
+        haystack
+            .get(i..i + needle.len())
+            .is_some_and(|part| part.eq_ignore_ascii_case(needle))
+    })
+}
+
+impl<'a> markdown::Viewer<'a, Message> for FindViewer<'a> {
+    fn on_link_click(url: markdown::Uri) -> Message {
+        Message::LinkClicked(url)
+    }
+
+    fn heading(
+        &self,
+        settings: markdown::Settings,
+        level: &'a markdown::HeadingLevel,
+        content: &'a markdown::Text,
+        index: usize,
+    ) -> Element<'a, Message> {
+        let size = match level {
+            markdown::HeadingLevel::H1 => settings.h1_size,
+            markdown::HeadingLevel::H2 => settings.h2_size,
+            markdown::HeadingLevel::H3 => settings.h3_size,
+            markdown::HeadingLevel::H4 => settings.h4_size,
+            markdown::HeadingLevel::H5 => settings.h5_size,
+            markdown::HeadingLevel::H6 => settings.h6_size,
+        };
+        container(
+            rich_text(self.spans(content, settings.style))
+                .on_link_click(Self::on_link_click)
+                .size(size),
+        )
+        .padding(Padding {
+            top: if index > 0 {
+                settings.text_size.0 / 2.0
+            } else {
+                0.0
+            },
+            ..Padding::ZERO
+        })
+        .into()
+    }
+
+    fn paragraph(
+        &self,
+        settings: markdown::Settings,
+        content: &markdown::Text,
+    ) -> Element<'a, Message> {
+        rich_text(self.spans(content, settings.style))
+            .size(settings.text_size)
+            .on_link_click(Self::on_link_click)
+            .into()
+    }
+
+    fn code_block(
+        &self,
+        settings: markdown::Settings,
+        _language: Option<&'a str>,
+        _code: &'a str,
+        lines: &'a [markdown::Text],
+    ) -> Element<'a, Message> {
+        container(
+            scrollable(
+                container(column(lines.iter().map(|line| {
+                    rich_text(self.spans(line, settings.style))
+                        .font(settings.style.code_block_font)
+                        .size(settings.code_size)
+                        .on_link_click(Self::on_link_click)
+                        .into()
+                })))
+                .padding(settings.code_size),
+            )
+            .direction(scrollable::Direction::Horizontal(
+                scrollable::Scrollbar::default()
+                    .width(settings.code_size / 2)
+                    .scroller_width(settings.code_size / 2),
+            )),
+        )
+        .width(Fill)
+        .padding(settings.code_size / 4)
+        .class(<iced::Theme as markdown::Catalog>::code_block())
+        .into()
+    }
+
+    fn image(
+        &self,
+        settings: markdown::Settings,
+        _url: &'a markdown::Uri,
+        _title: &'a str,
+        alt: &markdown::Text,
+    ) -> Element<'a, Message> {
+        container(rich_text(self.spans(alt, settings.style)).on_link_click(Self::on_link_click))
+            .padding(settings.spacing.0)
+            .class(<iced::Theme as markdown::Catalog>::code_block())
+            .into()
+    }
 }
 
 async fn pick_file() -> Option<PathBuf> {
@@ -2487,4 +2905,35 @@ async fn pick_folder(config: Config) -> Option<(PathBuf, Vec<PathBuf>)> {
     let path = handle.path().to_path_buf();
     let files = collect_markdown_files(&path, &config);
     Some((path, files))
+}
+
+#[cfg(test)]
+mod find_tests {
+    use super::*;
+
+    #[test]
+    fn counts_rendered_matches_in_nested_markdown() {
+        let source = "# Find\n\nA **fi**nd and FIND.\n\n- find in a list\n\n| Name |\n| --- |\n| find |\n\n```text\nfind\n```";
+        let items: Vec<_> = markdown::parse(source).collect();
+        let settings = markdown::Settings::with_style(markdown::Style::from_palette(
+            theme::palette(Appearance::DARK),
+        ));
+        let counts: Vec<_> = items
+            .iter()
+            .map(|item| {
+                let viewer = FindViewer::new("find", None, Appearance::DARK);
+                let _: Element<'_, Message> = markdown::view_with([item], settings, &viewer);
+                viewer.count.get()
+            })
+            .collect();
+        assert_eq!(counts.iter().sum::<usize>(), 6);
+        assert_eq!(counts.iter().filter(|&&count| count > 0).count(), 5);
+    }
+
+    #[test]
+    fn search_is_ascii_case_insensitive_and_unicode_safe() {
+        assert_eq!(find_ascii_case_insensitive("Café FIND", "find"), Some(6));
+        assert_eq!(find_ascii_case_insensitive("Café", "afé"), Some(1));
+        assert_eq!(find_ascii_case_insensitive("Café", "fe"), None);
+    }
 }

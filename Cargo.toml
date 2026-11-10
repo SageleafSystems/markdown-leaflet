@@ -4,6 +4,17 @@ version = "0.1.0"
 edition = "2024"
 description = "A native desktop viewer for Markdown files and folders"
 publish = false
+license = "GPL-3.0-or-later"
+rust-version = "1.93"
+readme = "README.md"
+keywords = ["markdown", "viewer", "desktop", "iced"]
+categories = ["gui", "text-processing"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
 
 [dependencies]
 dark-light = { version = "3.0.0", default-features = false }

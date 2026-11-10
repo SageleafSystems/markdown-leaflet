@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Width rules for the two side-by-side gutter dividers.
 
 pub const MIN_WIDTH: f32 = 180.0;
