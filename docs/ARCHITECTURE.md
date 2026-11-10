@@ -22,38 +22,43 @@ click / key / timer ──→ Message ──→ State::update ──→ state or
 | Module | Responsibility |
 | --- | --- |
 | `main.rs` | Declares modules and starts the app. |
-| `app.rs` | Owns `State`, `Message`, subscriptions, tasks, and `iced` views. It coordinates other modules. |
-| `document.rs` | Reads a Markdown file, parses render items, builds its outline, and reloads after a disk change. |
-| `outline.rs` | Extracts headings and visual indices from parsed Markdown items. |
-| `walk.rs` | Scans a folder for supported Markdown extensions. |
-| `folder.rs` | Builds the folder tree, filters paths, expands selected ancestors, and chooses the next keyboard selection. |
-| `config.rs` | Loads folder scan and theme settings, validates palette colors, and preserves TOML while saving appearance. |
-| `native_menu.rs` | Bridges macOS menu bar events to `MenuAction`; other platforms use the in-window menu in `app.rs`. |
-| `recent.rs` | Loads and saves recent file/folder paths in the OS configuration directory. |
-| `theme.rs`, `icons.rs` | Styles, palettes, and inline SVG icons. |
-| `resize.rs` | Gutter width anchors, drag deltas, snap selection, and preview width budget. |
-| `press_area.rs` | Captures the exact pointer x on a divider press and forwards drawing to its child. |
+| `app/` | The `iced` application. `state.rs` owns `State` (with `NavState`, `MenuState`, `FindState`); `message.rs` the `Message` enum; `update/` the transitions, one handler module per area (files, menu, navigation, keyboard, find, gutters) routed from `update/mod.rs`; `subscription.rs` timers and key events; `view/` pure rendering (toolbar, menu, dialog, gutters, folder panes, panels, document). |
+| `actions.rs` | `MenuAction`, shared by the in-window and native menus. |
+| `domain/document.rs` | Reads a Markdown file, parses render items, builds its outline, reloads after a disk change, and formats inspector values. |
+| `domain/outline.rs` | Extracts headings and visual indices from parsed Markdown items. |
+| `domain/walk.rs` | Scans a folder for supported Markdown extensions using `ScanRules`; owns the default ignored directories. |
+| `domain/folder.rs` | Builds the folder tree, filters paths, expands selected ancestors, and chooses the next keyboard selection. |
+| `domain/workspace.rs` | Opens a file or folder into a `Workspace` (scan, selection restore, failures) and keeps a visible selection across rescans. |
+| `domain/find.rs` | ASCII case-insensitive in-document search ranges. |
+| `domain/editors.rs` | The editors offered by Open With. |
+| `domain/recent.rs` | Loads and saves recent file/folder paths in the OS configuration directory. |
+| `config/` | Loads user settings, parses palette overrides to plain RGB (`palette.rs`), supplies `ScanRules`, and preserves TOML while saving appearance. It does not import `iced` or `theme`. |
+| `gutter/` | `GutterState` (visibility, tab, widths, drag, cue fades) with `RightTab`, `GutterSide`, and `ResizeDrag` (`mod.rs`); width anchors, drag deltas, snap selection, and preview width budget (`resize.rs`). |
+| `platform/` | OS integration: file pickers (`dialogs.rs`), the `Opener` trait for links and editors (`opener.rs`), and the macOS menu bar (`native_menu.rs`), which bridges events to `MenuAction`. Other platforms use the in-window menu in `app.rs`. |
+| `ui/` | Rendering helpers with no application state: `theme.rs` (styles, palettes, `Appearance::from_config`), `icons.rs` (inline SVG), `press_area.rs` (captures the exact pointer x on a divider press), `find_viewer.rs` (markdown viewer that highlights find matches), and `locate_heading.rs` (scroll offset of a heading or match). |
+
+Errors are typed per module (`DocumentError`, `ConfigError`, `OpenError`, `SelectionIssue`) with `thiserror`; `State` renders them into an error banner.
 
 ## Event flow
 
-`State::update` is the decision point for user actions and timer messages. Opening a file creates a `Document`, scans its parent folder, and enters folder mode with that file selected. Opening a folder scans Markdown paths, then uses `folder.rs` to render and navigate them. Selecting a file opens a `Document` inside folder mode. The left gutter shows Files; the right gutter has Outline and Details tabs. `State::view` translates the current mode into widgets; it should not own navigation rules.
+`State::update` is the decision point for user actions and timer messages. Opening a file or folder goes through `Workspace::open_file` or `Workspace::open_folder`, which scan Markdown paths and restore the selection; `State::show_workspace` applies the result. `domain/folder.rs` renders and navigates the tree. Selecting a file opens a `Document` inside folder mode. The left gutter shows Files; the right gutter has Outline and Details tabs. `State::view` translates the current mode into widgets; it should not own navigation rules.
 
 Subscriptions poll the selected document for changes every 600 ms and an open folder every 3 seconds. File dialogs run through `Task`s. The app also uses the OS to open links or another editor. Configuration and recent items are the only app-owned persistent files.
 
-The config file is loaded at startup. `Config::appearance` combines the chosen mode with built-in light/dark colors and optional palette overrides. View → Reload Theme re-reads only the theme into `State`; it leaves the current folder scan rules in place until restart. Menu actions become `Message::MenuAction` and transition in `State::update`. On macOS, `native_menu.rs` owns the platform menu and polls its event receiver; the rest of the app uses `iced` menus. About and shortcuts are in-app dialogs.
+The config file is loaded at startup. `Appearance::from_config` combines the chosen mode with built-in light/dark colors and optional palette overrides. View → Reload Theme re-reads only the theme into `State`; it leaves the current folder scan rules in place until restart. Menu actions become `Message::MenuAction` and transition in `State::update`. On macOS, `native_menu.rs` owns the platform menu and polls its event receiver; it installs the menu on the first poll tick, because winit replaces the main menu while launching; the rest of the app uses `iced` menus. About and shortcuts are in-app dialogs.
 
 ## Folder and gutter state
 
-`Mode::Folder` also represents a file opened directly. Its root is the file's parent folder. `nav_cursor` drives the highlighted row independently of the selected `Document`, so arrow keys can highlight folders and move quickly through files without opening every intermediate file. A 160 ms delayed task opens the final file; its generation token discards superseded tasks. `open_file` includes the selected path even when the normal folder scan excludes it; `Message::FolderScanned` preserves that path while it exists. Keep these paths in sync when changing file discovery or recent-item restore.
+`Mode::Folder` also represents a file opened directly. Its root is the file's parent folder. `NavState::cursor` drives the highlighted row independently of the selected `Document`, so arrow keys can highlight folders and move quickly through files without opening every intermediate file. A 160 ms delayed task opens the final file; its generation token discards superseded tasks. `open_file` includes the selected path even when the normal folder scan excludes it; `Message::FolderScanned` preserves that path while it exists. Keep these paths in sync when changing file discovery or recent-item restore.
 
-`right_tab` chooses Outline or Details. The right toolbar button only reveals or hides that gutter; the tab buttons and Ctrl+Page Up/Down change `right_tab`. `sidebar_visible` and `inspector_visible` remember whether each gutter is open, and each gutter has an independently adjustable width. At widths below 1120 px, or when both adjusted gutters would leave less than 420 px for the preview, `active_gutter` decides which open gutter is shown; below 720 px, that gutter overlays the preview. The width budget includes each 10 px well and 20 px resize target; the adjacent edge cue is painted over the card's existing border and consumes no extra width. A toolbar toggle reflects the gutter that is actually shown at the current width. `hovered_resize` and `resize_drag` set the target for each transient resize cue; `resize_cues` holds animated opacity, and a 16ms subscription runs only during a 130ms transition. The line, boxed grip, and adjacent edge share this opacity, leaving the card's normal border intact. The drag records the exact pointer x and initial width on press; global movement applies a directional delta and clamps to the feasible preview width. Release snaps to a nearby eligible anchor, then clears the drag. Opening a folder or searching brings Files forward in the left gutter.
+`GutterState::right_tab` chooses Outline or Details. The right toolbar button only reveals or hides that gutter; the tab buttons and Ctrl+Page Up/Down change it. `sidebar_visible` and `inspector_visible` remember whether each gutter is open, and each gutter has an independently adjustable width. At widths below 1120 px, or when both adjusted gutters would leave less than 420 px for the preview, `GutterState::active` decides which open gutter is shown; below 720 px, that gutter overlays the preview. The width budget includes each 10 px well and 20 px resize target; the adjacent edge cue is painted over the card's existing border and consumes no extra width. A toolbar toggle reflects the gutter that is actually shown at the current width. `GutterState::hovered` and `drag` set the target for each transient resize cue, whose animated opacity `GutterState` holds, and a 16ms subscription runs only during a 130ms transition. The line, boxed grip, and adjacent edge share this opacity, leaving the card's normal border intact. The drag records the exact pointer x and initial width on press; global movement applies a directional delta and clamps to the feasible preview width. Release snaps to a nearby eligible anchor, then clears the drag. Opening a folder or searching brings Files forward in the left gutter.
 
 ## Where to change behavior
 
-- Markdown parsing or reload: `document.rs`; heading extraction: `outline.rs`.
-- Folder discovery or ignored directories: `walk.rs` and `config.rs`.
-- Folder ordering, search, or arrow selection: `folder.rs`, then check the `app.rs` call site.
-- A new interaction: add a `Message` and handle it in `State::update`; keep views focused on presentation.
-- Appearance: `theme.rs`, `icons.rs`, and [DESIGN.md](DESIGN.md).
+- Markdown parsing or reload: `domain/document.rs`; heading extraction: `domain/outline.rs`.
+- Folder discovery or ignored directories: `domain/walk.rs` (`ScanRules`); `config/` supplies the user overrides.
+- Folder ordering, search, or arrow selection: `domain/folder.rs`, then check the `app/view/folder_panes.rs` call site.
+- A new interaction: add a `Message` in `app/message.rs` and handle it in the matching `app/update/` module; keep `app/view/` focused on presentation.
+- Appearance: `ui/theme.rs`, `ui/icons.rs`, and [DESIGN.md](DESIGN.md).
 
 The useful seam is whether a rule can be exercised without creating an `iced` window. Keep such rules in the small modules and leave widget composition in `app.rs`.

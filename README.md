@@ -70,7 +70,7 @@ utility_icon = "#9FC4AE"
 accent = "#1AB04E"
 ```
 
-Every color is optional and accepts `#RRGGBB`. Available roles are `background`, `surface`, `surface_alt`, `border`, `text`, `text_muted`, `accent`, `on_accent`, `danger`, `warning`, `resize`, `file_icon`, `folder_icon`, and `utility_icon`. Missing roles use the built-in palette. The app loads the file at startup; **View → Reload Theme** applies theme edits while it runs. The `include` scan rules continue to apply from startup. The Appearance menu writes the selected mode back to the file while preserving comments and other settings. Invalid theme values show an error and leave the last valid appearance active. See [src/config.rs](src/config.rs) for the default ignored directories.
+Every color is optional and accepts `#RRGGBB`. Available roles are `background`, `surface`, `surface_alt`, `border`, `text`, `text_muted`, `accent`, `on_accent`, `danger`, `warning`, `resize`, `file_icon`, `folder_icon`, and `utility_icon`. Missing roles use the built-in palette. The app loads the file at startup; **View → Reload Theme** applies theme edits while it runs. The `include` scan rules continue to apply from startup. The Appearance menu writes the selected mode back to the file while preserving comments and other settings. Invalid theme values show an error and leave the last valid appearance active. See [src/domain/walk.rs](src/domain/walk.rs) for the default ignored directories.
 
 The app menu includes About and Quit; File has open, recent, and close actions; View has panel and appearance controls; Help lists shortcuts. macOS uses the native menu bar, while other platforms show these menus in the window.
 

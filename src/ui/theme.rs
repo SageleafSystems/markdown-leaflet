@@ -7,6 +7,7 @@
 //! `text_input`, …) already pick up the accent for free; the style helpers
 //! below only exist for the few places that need a look the built-ins
 //! don't provide (panels, pills, selectable rows, icon buttons).
+use crate::config::{AppearanceChoice, Config, ParsedPalette, Rgb, ThemeError};
 use iced::widget::{button, container};
 use iced::{Background, Border, Color};
 
@@ -44,6 +45,27 @@ impl Appearance {
         kind: AppearanceKind::Solarized,
         colors: SOLARIZED,
     };
+
+    /// Resolves the configured appearance, applying user palette overrides.
+    /// Every palette is validated, even those not currently visible.
+    pub fn from_config(config: &Config, system: AppearanceKind) -> Result<Self, ThemeError> {
+        let kind = match config.theme.appearance {
+            AppearanceChoice::System => system,
+            AppearanceChoice::Light => AppearanceKind::Light,
+            AppearanceChoice::Dark => AppearanceKind::Dark,
+            AppearanceChoice::Nord => AppearanceKind::Nord,
+            AppearanceChoice::Solarized => AppearanceKind::Solarized,
+        };
+        let parsed = config.theme.parse()?;
+        let (mut active, overrides) = match kind {
+            AppearanceKind::Light => (Self::LIGHT, parsed.light),
+            AppearanceKind::Dark => (Self::DARK, parsed.dark),
+            AppearanceKind::Nord => (Self::NORD, parsed.nord),
+            AppearanceKind::Solarized => (Self::SOLARIZED, parsed.solarized),
+        };
+        active.colors.apply(&overrides);
+        Ok(active)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -65,6 +87,34 @@ pub struct Colors {
     pub file_icon: Color,
     pub folder_icon: Color,
     pub utility_icon: Color,
+}
+
+impl Colors {
+    fn apply(&mut self, overrides: &ParsedPalette) {
+        macro_rules! apply {
+            ($($name:ident),+ $(,)?) => {
+                $(if let Some(Rgb(r, g, b)) = overrides.$name {
+                    self.$name = Color::from_rgb8(r, g, b);
+                })+
+            };
+        }
+        apply!(
+            background,
+            surface,
+            surface_alt,
+            border,
+            text,
+            text_muted,
+            accent,
+            on_accent,
+            danger,
+            warning,
+            resize,
+            file_icon,
+            folder_icon,
+            utility_icon
+        );
+    }
 }
 
 const DARK: Colors = Colors {
@@ -488,5 +538,47 @@ pub fn menu(appearance: Appearance) -> iced::overlay::menu::Style {
             offset: iced::Vector::new(0.0, 6.0),
             blur_radius: 16.0,
         },
+    }
+}
+
+#[cfg(test)]
+mod config_tests {
+    use super::*;
+
+    fn load(raw: &str) -> Config {
+        toml::from_str(raw).unwrap()
+    }
+
+    #[test]
+    fn partial_palette_overrides_active_color_only() {
+        let config = load("[theme]\nappearance = 'light'\n[theme.light]\nfile_icon = '#123456'\n");
+        let active = Appearance::from_config(&config, AppearanceKind::Dark).unwrap();
+        assert_eq!(active.kind, AppearanceKind::Light);
+        assert_eq!(active.colors.file_icon, Color::from_rgb8(0x12, 0x34, 0x56));
+        assert_eq!(active.colors.background, LIGHT.background);
+    }
+
+    #[test]
+    fn nord_and_solarized_choices_load_their_palettes_and_overrides() {
+        let config = load("[theme]\nappearance = 'nord'\n[theme.nord]\naccent = '#123456'\n");
+        let nord = Appearance::from_config(&config, AppearanceKind::Light).unwrap();
+        assert_eq!(nord.kind, AppearanceKind::Nord);
+        assert_eq!(nord.colors.accent, Color::from_rgb8(0x12, 0x34, 0x56));
+
+        let config = load("[theme]\nappearance = 'solarized'\n");
+        let solarized = Appearance::from_config(&config, AppearanceKind::Dark).unwrap();
+        assert_eq!(solarized.kind, AppearanceKind::Solarized);
+        assert_eq!(solarized.colors.background, SOLARIZED.background);
+    }
+
+    #[test]
+    fn invalid_inactive_palette_is_reported() {
+        let config = load("[theme]\nappearance = 'light'\n[theme.dark]\naccent = 'red'\n");
+        assert!(
+            Appearance::from_config(&config, AppearanceKind::Light)
+                .unwrap_err()
+                .to_string()
+                .contains("theme.dark.accent")
+        );
     }
 }

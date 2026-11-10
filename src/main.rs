@@ -1,17 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod actions;
 mod app;
 mod config;
-mod document;
-mod folder;
-mod icons;
-#[cfg(target_os = "macos")]
-mod native_menu;
-mod outline;
-mod press_area;
-mod recent;
-mod resize;
-mod theme;
-mod walk;
+mod domain;
+mod gutter;
+mod platform;
+mod ui;
 
 fn main() -> iced::Result {
     app::run()
