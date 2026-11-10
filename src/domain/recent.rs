@@ -28,6 +28,20 @@ impl RecentItem {
         };
         format!("{kind}: {name} — {}", parent.display())
     }
+
+    /// Keep recent entries identifiable without letting a long path size every menu.
+    pub fn compact_label(&self) -> String {
+        let name = self.path.file_name().unwrap_or_default().to_string_lossy();
+        let kind = match self.kind {
+            RecentKind::File => "File",
+            RecentKind::Folder => "Folder",
+        };
+        let mut short = name.chars().take(13).collect::<String>();
+        if name.chars().count() > 13 {
+            short.push('…');
+        }
+        format!("{kind}: {short}")
+    }
 }
 
 #[derive(Default, Deserialize, Serialize)]

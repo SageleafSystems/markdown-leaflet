@@ -1,0 +1,350 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use crate::app::view::{gutter_card, inspector_panel, outline_sidebar, render_markdown};
+use crate::app::{FIND_INPUT, Message, SEARCH_INPUT, State, chrome_size};
+use crate::domain::document::Document;
+use crate::domain::folder::{FolderNode, is_highlighted, matching_files, parent_key};
+use crate::gutter::RightTab;
+use crate::gutter::{GutterSide, resize};
+use crate::ui::icons::svg_icon;
+use crate::ui::theme::Appearance;
+use crate::ui::{icons, theme};
+use iced::widget::{
+    Column, Space, Stack, button, center, column, container, row, scrollable, text, text_input,
+};
+use iced::{Alignment, Element, Fill};
+use std::path::{Path, PathBuf};
+
+impl State {
+    pub(crate) fn folder_file_row(
+        &self,
+        root: &Path,
+        path: &Path,
+        selected: bool,
+        show_location: bool,
+        depth: usize,
+    ) -> Element<'static, Message> {
+        let colors = theme::colors(self.appearance);
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let mut label = column![text(name).size(chrome_size(13.0))].spacing(2);
+        if show_location {
+            let parent = parent_key(root, path);
+            if !parent.as_os_str().is_empty() {
+                label = label.push(
+                    text(parent.display().to_string())
+                        .size(chrome_size(11.0))
+                        .color(colors.text_muted),
+                );
+            }
+        }
+        button(
+            row![
+                Space::new().width(depth as f32 * 14.0),
+                svg_icon(
+                    icons::FILE,
+                    if selected {
+                        colors.on_accent
+                    } else {
+                        colors.file_icon
+                    },
+                    14.0
+                ),
+                label
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        )
+        .style(theme::sidebar_row(self.appearance, selected))
+        .padding([7, 8])
+        .width(Fill)
+        .on_press(Message::FileSelected(path.to_path_buf()))
+        .into()
+    }
+
+    pub(crate) fn folder_tree_rows(
+        &self,
+        root: &Path,
+        node: &FolderNode,
+        path: &Path,
+        depth: usize,
+        selected: Option<&Document>,
+    ) -> Column<'static, Message> {
+        let colors = theme::colors(self.appearance);
+        let mut rows = column![].spacing(2);
+        for (name, child) in &node.folders {
+            let child_path = path.join(name);
+            let expanded = self.nav.expanded.contains(&child_path);
+            let chevron = if expanded {
+                icons::CHEVRON_DOWN
+            } else {
+                icons::CHEVRON_RIGHT
+            };
+            rows = rows.push(
+                button(
+                    row![
+                        Space::new().width(depth as f32 * 14.0),
+                        svg_icon(chevron, colors.text_muted, 12.0),
+                        svg_icon(
+                            icons::FOLDER,
+                            if self.nav.cursor.as_deref() == Some(child_path.as_path()) {
+                                colors.on_accent
+                            } else {
+                                colors.folder_icon
+                            },
+                            16.0
+                        ),
+                        text(name.clone()).size(chrome_size(13.0)),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                )
+                .style(theme::sidebar_row(
+                    self.appearance,
+                    self.nav.cursor.as_deref() == Some(child_path.as_path()),
+                ))
+                .padding([7, 8])
+                .width(Fill)
+                .on_press(Message::ToggleFolder(child_path.clone())),
+            );
+            if expanded {
+                rows =
+                    rows.push(self.folder_tree_rows(root, child, &child_path, depth + 1, selected));
+            }
+        }
+        for file in &node.files {
+            let is_selected = is_highlighted(
+                self.nav.cursor.as_deref(),
+                selected.map(|doc| doc.path.as_path()),
+                file,
+            );
+            rows = rows.push(self.folder_file_row(root, file, is_selected, false, depth));
+        }
+        rows
+    }
+
+    pub(crate) fn file_list<'a>(
+        &'a self,
+        root: &'a Path,
+        files: &'a [PathBuf],
+        query: &'a str,
+        selected: Option<&'a Document>,
+    ) -> Element<'a, Message> {
+        let matches = matching_files(root, files, query);
+        let mut list: Column<'_, Message> = column![
+            text("FILES · ↑ ↓ TO BROWSE")
+                .size(chrome_size(11.0))
+                .color(theme::colors(self.appearance).text_muted)
+        ]
+        .spacing(2);
+        if query.trim().is_empty() {
+            let tree = FolderNode::from_files(root, files);
+            list = list.push(self.folder_tree_rows(root, &tree, root, 0, selected));
+        } else {
+            for path in &matches {
+                let is_selected = is_highlighted(
+                    self.nav.cursor.as_deref(),
+                    selected.map(|doc| doc.path.as_path()),
+                    path,
+                );
+                list = list.push(self.folder_file_row(root, path, is_selected, true, 0));
+            }
+        }
+        if files.is_empty() {
+            column![
+                text("No Markdown files").size(chrome_size(14.0)),
+                text("This folder has no Markdown files to preview.").size(chrome_size(12.0))
+            ]
+            .spacing(6)
+            .into()
+        } else if matches.is_empty() {
+            column![
+                text("No matches").size(chrome_size(14.0)),
+                text("Try another file or folder name.").size(chrome_size(12.0))
+            ]
+            .spacing(6)
+            .into()
+        } else {
+            scrollable(list).height(Fill).into()
+        }
+    }
+
+    pub(crate) fn folder_panes<'a>(
+        &'a self,
+        root: &'a Path,
+        files: &'a [PathBuf],
+        query: &'a str,
+        selected: Option<&'a Document>,
+        width: f32,
+    ) -> Element<'a, Message> {
+        let narrow = width < resize::OVERLAY_THRESHOLD;
+        let medium = !self.gutters.both_fit(width);
+        let show_left = self.gutters.sidebar_visible
+            && (!medium
+                || self.gutters.active == GutterSide::Left
+                || !self.gutters.inspector_visible);
+        let show_right = self.gutters.inspector_visible
+            && (!medium
+                || self.gutters.active == GutterSide::Right
+                || !self.gutters.sidebar_visible);
+        let left = self.file_list(root, files, query, selected);
+        let right: Element<'_, Message> = if self.gutters.right_tab == RightTab::Outline {
+            selected.map_or_else(
+                || text("Select a file to see its outline.").into(),
+                |doc| outline_sidebar(&doc.outline, self.appearance),
+            )
+        } else {
+            selected.map_or_else(
+                || text("Select a file to see its details.").into(),
+                |doc| inspector_panel(doc, self.appearance),
+            )
+        };
+        let right = column![self.gutter_tabs(), right].spacing(12);
+        let detail: Element<'_, Message> = match selected {
+            Some(doc) => {
+                let mut preview = column![].spacing(8).height(Fill);
+                if self.find.visible {
+                    let position = if self.find.matches.is_empty() {
+                        0
+                    } else {
+                        self.find.active + 1
+                    };
+                    preview = preview.push(
+                        row![
+                            text_input("Find in document", &self.find.query)
+                                .id(FIND_INPUT)
+                                .on_input(Message::FindChanged)
+                                .on_submit(Message::FindNext)
+                                .width(Fill),
+                            text(format!("{position}/{}", self.find.matches.len()))
+                                .size(chrome_size(12.0)),
+                            button(svg_icon(
+                                icons::CHEVRON_UP,
+                                theme::colors(self.appearance).text,
+                                14.0
+                            ))
+                            .on_press(Message::FindPrevious),
+                            button(svg_icon(
+                                icons::CHEVRON_DOWN,
+                                theme::colors(self.appearance).text,
+                                14.0
+                            ))
+                            .on_press(Message::FindNext),
+                            button(svg_icon(
+                                icons::CLOSE,
+                                theme::colors(self.appearance).text,
+                                14.0
+                            ))
+                            .on_press(Message::CloseFind),
+                        ]
+                        .align_y(Alignment::Center)
+                        .spacing(8),
+                    );
+                }
+                preview = preview.push(render_markdown(&doc.items, self.appearance, &self.find));
+                container(preview)
+                    .width(Fill)
+                    .height(Fill)
+                    .padding(12)
+                    .into()
+            }
+            None => center(
+                text(if files.is_empty() {
+                    "Choose another folder with Markdown files."
+                } else {
+                    "Select a file from the sidebar."
+                })
+                .color(theme::colors(self.appearance).text_muted),
+            )
+            .into(),
+        };
+        if narrow {
+            let panel = if show_right {
+                Some(gutter_card(
+                    right,
+                    self.appearance,
+                    self.gutters.right_width.min((width - 20.0).max(0.0)),
+                    0.0,
+                    false,
+                ))
+            } else if show_left {
+                Some(gutter_card(
+                    left,
+                    self.appearance,
+                    self.gutters.sidebar_width.min((width - 20.0).max(0.0)),
+                    0.0,
+                    false,
+                ))
+            } else {
+                None
+            };
+            if let Some(panel) = panel {
+                Stack::new()
+                    .push(detail)
+                    .push(
+                        container(panel)
+                            .width(Fill)
+                            .height(Fill)
+                            .align_x(if show_right {
+                                Alignment::End
+                            } else {
+                                Alignment::Start
+                            }),
+                    )
+                    .width(Fill)
+                    .height(Fill)
+                    .into()
+            } else {
+                detail
+            }
+        } else {
+            let mut panels = row![];
+            if show_left {
+                panels = panels.push(self.sidebar_well(left));
+                panels = panels.push(self.sidebar_drag_handle(width, show_right));
+            }
+            panels = panels.push(container(detail).width(Fill));
+            if show_right {
+                panels = panels.push(self.drag_handle(GutterSide::Right, width, show_left));
+                panels = panels.push(gutter_card(
+                    right,
+                    self.appearance,
+                    self.gutters.right_width,
+                    self.gutters.cue_opacity(GutterSide::Right),
+                    true,
+                ));
+            }
+            panels.into()
+        }
+    }
+}
+
+pub(crate) fn search_bar(
+    query: &str,
+    appearance: Appearance,
+    compact: bool,
+) -> Element<'_, Message> {
+    container(
+        row![
+            svg_icon(icons::SEARCH, theme::colors(appearance).text_muted, 14.0),
+            text_input("Search files…", query)
+                .id(SEARCH_INPUT)
+                .on_input(Message::SearchChanged)
+                .size(chrome_size(13.0))
+                .style(move |t, s| theme::search_pill_input(appearance)(t, s))
+                .width(Fill),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+    )
+    .width(if compact {
+        iced::Length::Fixed(220.0)
+    } else {
+        Fill
+    })
+    .padding([6, 12])
+    .style(move |_| theme::search_pill(appearance))
+    .into()
+}

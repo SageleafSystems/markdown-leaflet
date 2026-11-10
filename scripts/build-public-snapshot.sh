@@ -44,12 +44,16 @@ fi
 
 # This allowlist is the publication boundary. Review additions before including them.
 public_files=(
+  .editorconfig
+  .github/dependabot.yml
   .github/workflows/ci.yml
   .gitignore
   AGENTS.md
   CONTRIBUTING.md
   Cargo.lock
   Cargo.toml
+  deny.toml
+  rust-toolchain.toml
   LICENSE
   docs/DESIGN.md
   README.md
@@ -57,19 +61,50 @@ public_files=(
   SECURITY.md
   docs/ARCHITECTURE.md
   docs/MANUAL_TEST.md
-  src/app.rs
-  src/config.rs
-  src/document.rs
-  src/folder.rs
-  src/icons.rs
+  src/app/message.rs
+  src/app/mod.rs
+  src/app/state.rs
+  src/app/view/dialog.rs
+  src/app/view/document.rs
+  src/app/view/folder_panes.rs
+  src/app/view/gutters.rs
+  src/app/view/menu.rs
+  src/app/view/mod.rs
+  src/app/view/panels.rs
+  src/app/view/toolbar.rs
+  src/app/subscription.rs
+  src/app/update/files.rs
+  src/app/update/find.rs
+  src/app/update/gutters.rs
+  src/app/update/keyboard.rs
+  src/app/update/menu.rs
+  src/app/update/mod.rs
+  src/app/update/navigation.rs
+  src/actions.rs
+  src/config/mod.rs
+  src/config/palette.rs
+  src/domain/document.rs
+  src/domain/editors.rs
+  src/domain/find.rs
+  src/domain/folder.rs
+  src/gutter/mod.rs
+  src/gutter/resize.rs
+  src/ui/icons.rs
   src/main.rs
-  src/native_menu.rs
-  src/outline.rs
-  src/press_area.rs
-  src/recent.rs
-  src/resize.rs
-  src/theme.rs
-  src/walk.rs
+  src/platform/dialogs.rs
+  src/platform/mod.rs
+  src/platform/native_menu.rs
+  src/platform/opener.rs
+  src/domain/outline.rs
+  src/ui/press_area.rs
+  src/domain/recent.rs
+  src/ui/find_viewer.rs
+  src/ui/locate_heading.rs
+  src/ui/mod.rs
+  src/ui/theme.rs
+  src/domain/mod.rs
+  src/domain/walk.rs
+  src/domain/workspace.rs
 )
 
 for file in "${public_files[@]}"; do

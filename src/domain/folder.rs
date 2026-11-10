@@ -126,9 +126,18 @@ pub(crate) fn selection_target<'a>(
     Some(&entries[next])
 }
 
+/// Whether `path`'s row is highlighted: the keyboard cursor wins when set,
+/// otherwise the open document's row is.
+pub(crate) fn is_highlighted(cursor: Option<&Path>, open: Option<&Path>, path: &Path) -> bool {
+    cursor.map_or_else(|| open == Some(path), |cursor| cursor == path)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{FolderNode, NavEntry, expand_file_ancestors, matching_files, selection_target};
+    use super::{
+        FolderNode, NavEntry, expand_file_ancestors, is_highlighted, matching_files,
+        selection_target,
+    };
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
 
@@ -197,5 +206,15 @@ mod tests {
             selection_target(&matches, Some(matches[0].path()), -1),
             Some(&matches[0])
         );
+    }
+
+    #[test]
+    fn the_cursor_overrides_the_open_document_highlight() {
+        let a = Path::new("/n/a.md");
+        let b = Path::new("/n/b.md");
+        assert!(is_highlighted(None, Some(a), a));
+        assert!(!is_highlighted(None, Some(a), b));
+        assert!(is_highlighted(Some(b), Some(a), b));
+        assert!(!is_highlighted(Some(b), Some(a), a));
     }
 }

@@ -117,7 +117,7 @@ Each theme has a neutral ramp and semantic roles. The config file can override a
 
 **UI Font:** platform default UI sans-serif (resolved by iced/cosmic-text's system font lookup — no bundled font file, no custom family declared)
 
-App chrome and navigation use `CHROME_FONT_SCALE` (currently `1.12`) in `src/app.rs`; document text keeps its own renderer scale.
+App chrome and navigation use `CHROME_FONT_SCALE` (currently `1.12`) in `src/app/mod.rs`; document text keeps its own renderer scale.
 
 **Character:** Plain system UI type throughout. No display type — this is a task surface, not a marketing one.
 
@@ -193,5 +193,5 @@ Small, consistent corner radii: 6px on buttons and selectable rows, 7px on the "
 ### Don't:
 - **Don't** use semantic icon colors as large panel fills; they are small navigation cues.
 - **Don't** add shadows to panels (toolbar, sidebars, inspector). Boundaries are borders; floating menus are the sanctioned exception.
-- **Don't** use emoji or Unicode glyphs as icons — every glyph in the toolbar, sidebar, and lists is a drawn SVG from `src/icons.rs`.
+- **Don't** use emoji or Unicode glyphs as icons — every glyph in the toolbar, sidebar, and lists is a drawn SVG from `src/ui/icons.rs`.
 - **Don't** draw custom traffic lights or a unified title bar. The app styles everything *below* the OS-drawn window chrome, not the chrome itself.

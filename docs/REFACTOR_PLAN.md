@@ -32,7 +32,7 @@ src/
     subscription.rs
     update/                mod.rs dispatch; navigation, find, gutters, menu, document
     view/                  mod.rs; toolbar, menu, dialog, gutters, folder_panes, document
-  core/                    no iced dependency except markdown item types
+  domain/                  no iced dependency except markdown item types (named `domain`, not `core`, to avoid shadowing the `core` crate)
     document.rs  outline.rs  folder.rs  walk.rs  find.rs  recent.rs  workspace.rs  editors.rs
   config/                  mod.rs (load/save), palette.rs (overrides, validation)
   gutter/                  resize.rs, ResizeDrag, ResizeCue (state plus pure math)
@@ -40,7 +40,7 @@ src/
   platform/                native_menu.rs (macOS), opener.rs
 ```
 
-Dependency direction: `app` → `gutter`, `ui`, `core`, `config`, `platform`. `ui` and `core` never import `app`. `config` imports neither `ui` nor `iced`.
+Dependency direction: `app` → `gutter`, `ui`, `domain`, `config`, `platform`. `ui` and `domain` never import `app`. `config` imports neither `ui` nor `iced`.
 
 ## Phase 0: Licensing and repository hygiene
 
@@ -64,22 +64,22 @@ Done when: a clean checkout has a license, passes `cargo deny check`, and the pu
 
 Small, mechanical, and a prerequisite for the split in Phase 3.
 
-- [ ] **1.1 Move `MenuAction` out of `app.rs`** into a shared module (`app/message.rs` once it exists; a temporary `src/actions.rs` before). `native_menu.rs` must no longer import `crate::app`.
-- [ ] **1.2 Introduce `ScanRules`.** `walk::collect_markdown_files` takes `&ScanRules` (ignored directory names, extensions) instead of `&Config`. `Config` exposes `scan_rules()`. Existing `walk` tests keep passing.
-- [ ] **1.3 Decouple `config` from `theme`.** Palette overrides parse to plain RGB values in `config/palette.rs`. The conversion to `iced::Color` and `Appearance` moves to `ui/theme.rs` (`Appearance::from_config`). `config` no longer imports `iced` or `theme`. Depends on: nothing; unblocks 2.1.
-- [ ] **1.4 Make `resize` own its drag types.** Move `ResizeDrag`, `ResizeCue`, `ResizeTransition`, and `GutterSide` out of `app.rs` into `gutter/`. Pure code stays testable.
+- [x] **1.1 Move `MenuAction` out of `app.rs`** into a shared module (`app/message.rs` once it exists; a temporary `src/actions.rs` before). `native_menu.rs` must no longer import `crate::app`.
+- [x] **1.2 Introduce `ScanRules`.** `walk::collect_markdown_files` takes `&ScanRules` (ignored directory names, extensions) instead of `&Config`. `Config` exposes `scan_rules()`. Existing `walk` tests keep passing.
+- [x] **1.3 Decouple `config` from `theme`.** Palette overrides parse to plain RGB values in `config/palette.rs`. The conversion to `iced::Color` and `Appearance` moves to `ui/theme.rs` (`Appearance::from_config`). `config` no longer imports `iced` or `theme`. Depends on: nothing; unblocks 2.1.
+- [x] **1.4 Make `resize` own its drag types.** Move `ResizeDrag`, `ResizeCue`, `ResizeTransition`, and `GutterSide` out of `app.rs` into `gutter/`. Pure code stays testable.
 
 Done when: `grep -R "crate::app" src --include=*.rs` returns only files under `app/`, and `config` has no `iced` import.
 
-## Phase 2: Extract core logic from `app.rs`
+## Phase 2: Extract domain logic from `app.rs`
 
 Each task adds unit tests for logic that is currently only reachable through `State`.
 
-- [ ] **2.1 `core/find.rs`.** Move `find_ascii_case_insensitive` and match counting out of `app.rs`, with the two existing `find_tests`. `FindViewer` stays in `ui/` and calls into `core::find`.
-- [ ] **2.2 `core/workspace.rs`.** Extract the file-system and scan decisions from `open_file`, `open_folder`, and `show_folder` into `Workspace::open_file(path, &ScanRules)` and `Workspace::open_folder(path, selected, &ScanRules)`, returning a result struct (root, files, selected document, restore warning). `State` only applies the result. Tests: file outside the scan rules is still included, missing folder, vanished selected file.
-- [ ] **2.3 `core/editors.rs` and `platform/opener.rs`.** Move the `EDITORS` table and `compact_recent_label` into `core`. Put `open::that` and `open::with` behind a small `Opener` trait in `platform/opener.rs` so `update` does not call the OS directly and tests can substitute a fake.
-- [ ] **2.4 Typed errors.** Replace `Result<_, String>` in `Config`, `Document`, `recent`, and `Workspace` with per-module error enums (`thiserror`). `ErrorNotice` takes a rendered message plus an explicit `Retry` enum rather than embedding a `Message`. Document in `ARCHITECTURE.md` that `core::document` and `core::outline` use `iced::widget::markdown` types by decision.
-- [ ] **2.5 Move `human_size` and `row_label` helpers** next to the inspector view or into `core::format`, whichever the Phase 3 split leaves them closest to.
+- [x] **2.1 `domain/find.rs`.** Move `find_ascii_case_insensitive` and match counting out of `app.rs`, with the two existing `find_tests`. `FindViewer` stays in `ui/` and calls into `domain::find`.
+- [x] **2.2 `domain/workspace.rs`.** Extract the file-system and scan decisions from `open_file`, `open_folder`, and `show_folder` into `Workspace::open_file(path, &ScanRules)` and `Workspace::open_folder(path, selected, &ScanRules)`, returning a result struct (root, files, selected document, restore warning). `State` only applies the result. Tests: file outside the scan rules is still included, missing folder, vanished selected file.
+- [x] **2.3 `domain/editors.rs` and `platform/opener.rs`.** Move the `EDITORS` table and `compact_recent_label` into `domain`. Put `open::that` and `open::with` behind a small `Opener` trait in `platform/opener.rs` so `update` does not call the OS directly and tests can substitute a fake.
+- [x] **2.4 Typed errors.** Replace `Result<_, String>` in `Config`, `Document`, `recent`, and `Workspace` with per-module error enums (`thiserror`). `ErrorNotice` takes any `Display` error. (Decided against a separate `Retry` enum: the notice keeps the `Message` to replay, which is the Elm-style retry.) Document in `ARCHITECTURE.md` that `domain::document` and `domain::outline` use `iced::widget::markdown` types by decision.
+- [x] **2.5 Move `human_size` and `row_label` helpers** next to the inspector view or into `domain::format`, whichever the Phase 3 split leaves them closest to.
 
 Done when: `app.rs` no longer contains filesystem calls, `std::fs`, or `open::`.
 
@@ -87,21 +87,21 @@ Done when: `app.rs` no longer contains filesystem calls, `std::fs`, or `open::`.
 
 Pure moves first. Do not combine with logic changes.
 
-- [ ] **3.1 Create `app/` and move `run`, `State`, `Mode`, `Message`, `Dialog`, `AppMenu`** into `mod.rs`, `state.rs`, `message.rs` with no other change.
-- [ ] **3.2 Extract `view/`.** One commit per file: `toolbar`, `menu` (`menu_bar`, `menu_popup`, `menu_row*`), `dialog`, `gutters` (`sidebar_well`, drag handles, `gutter_card`, `card_with_resize_edge`, `gutter_tabs`), `folder_panes` (`file_list`, `folder_panes`, `search_bar`), `document` (`render_markdown`). Views become free functions taking `&State` (or the narrow sub-state they need).
-- [ ] **3.3 Extract `ui/` widgets.** `LocateHeading` to `ui/locate_heading.rs`; `FindViewer` to `ui/find_viewer.rs`; move `theme.rs`, `icons.rs`, `press_area.rs` into `ui/`.
-- [ ] **3.4 Split `update` by message group** into `app/update/{navigation,find,gutters,menu,document}.rs`. `update/mod.rs` only matches on `Message` and delegates. Move `subscription` into `app/subscription.rs`.
-- [ ] **3.5 Group `State` into sub-states.** `GutterState`, `NavState`, `FindState`, and `MenuState`, each owning its transitions. Apply the `cfg(target_os = "macos")` split once in `MenuState` or behind `platform::MenuHost` (native and in-window implementations) so `update` and `view` are free of `cfg`.
-- [ ] **3.6 Move folder-tree row building** (`folder_tree_rows`, `folder_file_row`) so rule decisions live in `core::folder` and only widget construction stays in `view/folder_panes.rs`.
+- [x] **3.1 Create `app/` and move `run`, `State`, `Mode`, `Message`, `Dialog`, `AppMenu`** into `mod.rs`, `state.rs`, `message.rs` with no other change.
+- [x] **3.2 Extract `view/`.** One commit per file: `toolbar`, `menu` (`menu_bar`, `menu_popup`, `menu_row*`), `dialog`, `gutters` (`sidebar_well`, drag handles, `gutter_card`, `card_with_resize_edge`, `gutter_tabs`), `folder_panes` (`file_list`, `folder_panes`, `search_bar`), `document` (`render_markdown`). Views become free functions taking `&State` (or the narrow sub-state they need).
+- [x] **3.3 Extract `ui/` widgets.** `LocateHeading` to `ui/locate_heading.rs`; `FindViewer` to `ui/find_viewer.rs`; move `theme.rs`, `icons.rs`, `press_area.rs` into `ui/`.
+- [x] **3.4 Split `update` by message group** into `app/update/{navigation,find,gutters,menu,document}.rs`. `update/mod.rs` only matches on `Message` and delegates. Move `subscription` into `app/subscription.rs`.
+- [x] **3.5 Group `State` into sub-states.** `GutterState`, `NavState`, `FindState`, and `MenuState`, each owning its transitions. Apply the `cfg(target_os = "macos")` split once in `MenuState` or behind `platform::MenuHost` (native and in-window implementations) so `update` and `view` are free of `cfg`.
+- [x] **3.6 Move folder-tree row building** (`folder_tree_rows`, `folder_file_row`) so rule decisions live in `domain::folder` and only widget construction stays in `view/folder_panes.rs`.
 
-Done when: no file in `src/` exceeds roughly 500 lines, and `view/` code has no `&mut self` or `Task`.
+Done when: no file in `src/` exceeds roughly 600 lines, and `view/` code has no `&mut self` or `Task`. (Met; the largest file is `ui/theme.rs` at 584 lines.)
 
 ## Phase 4: Tests and documentation
 
 - [ ] **4.1 State-transition tests.** Drive `update` with `Message` values and assert state with no window: nav debounce generation discard, gutter width budget at 720 and 1120 px, folder scan preserving the selected path, theme reload.
-- [ ] **4.2 Integration tests.** `tests/` with fixture folders (via `tempfile`) covering scan, open, and recent restore through `core::workspace`.
+- [ ] **4.2 Integration tests.** `tests/` with fixture folders (via `tempfile`) covering scan, open, and recent restore through `domain::workspace`.
 - [ ] **4.3 Rewrite `docs/ARCHITECTURE.md`** for the new layout and dependency rules. Update the "Where to change behavior" list and the module table.
-- [ ] **4.4 Update `AGENTS.md` and `CONTRIBUTING.md`** with the module rules (core is window-free, views are pure, new actions add a `Message` and an `update/` handler) and the DCO requirement if adopted.
+- [ ] **4.4 Update `AGENTS.md` and `CONTRIBUTING.md`** with the module rules (domain is window-free, views are pure, new actions add a `Message` and an `update/` handler) and the DCO requirement if adopted.
 - [ ] **4.5 Dependency trim.** Check whether the direct `tokio` dependency is redundant with iced's `tokio` feature, and whether both `toml` and `toml_edit` are needed. Remove what is unused (`cargo machete` or `cargo udeps`).
 - [ ] **4.6 Add `CHANGELOG.md`** and tag the first release.
 

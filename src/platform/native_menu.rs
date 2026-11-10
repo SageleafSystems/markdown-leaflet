@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! macOS menu bar adapter. All actions still flow through `State::update`.
 
-use crate::app::MenuAction;
+use crate::actions::MenuAction;
 use crate::config::AppearanceChoice;
-use crate::recent::RecentItem;
+use crate::domain::recent::RecentItem;
 use muda::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 struct NativeMenu {
     _menu: Menu,
@@ -15,13 +15,20 @@ struct NativeMenu {
 
 thread_local! {
     static MENU: RefCell<Option<NativeMenu>> = const { RefCell::new(None) };
+    static ATTEMPTED: Cell<bool> = const { Cell::new(false) };
 }
 
 fn item(id: &'static str, label: &'static str) -> MenuItem {
     MenuItem::with_id(id, label, true, None)
 }
 
+/// Installs the menu bar once. Call it after the event loop has launched:
+/// winit replaces the main menu with its own default when launching, so a
+/// menu installed during startup is lost.
 pub fn install(recents: &[RecentItem]) {
+    if ATTEMPTED.with(|attempted| attempted.replace(true)) {
+        return;
+    }
     let result = (|| -> muda::Result<NativeMenu> {
         let menu = Menu::new();
         let app = Submenu::new("Markdown Preview", true);
