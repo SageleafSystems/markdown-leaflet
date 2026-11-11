@@ -4,25 +4,13 @@
 
 pub mod resize;
 
+pub use crate::layout::GutterSide;
+
+use crate::layout::PanelIntent;
 use std::time::{Duration, Instant};
 
 pub const FADE_DURATION: Duration = Duration::from_millis(130);
 pub const FADE_FRAME: Duration = Duration::from_millis(16);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GutterSide {
-    Left,
-    Right,
-}
-
-impl GutterSide {
-    pub fn index(self) -> usize {
-        match self {
-            Self::Left => 0,
-            Self::Right => 1,
-        }
-    }
-}
 
 /// Which tab the right gutter shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,7 +26,7 @@ pub struct GutterState {
     pub sidebar_visible: bool,
     pub inspector_visible: bool,
     pub right_tab: RightTab,
-    /// The gutter shown when only one fits at the current window width.
+    /// The gutter that wins when both are open but only one fits.
     pub active: GutterSide,
     pub sidebar_width: f32,
     pub right_width: f32,
@@ -64,8 +52,38 @@ impl Default for GutterState {
 }
 
 impl GutterState {
-    pub fn both_fit(&self, window_width: f32) -> bool {
-        resize::both_fit(window_width, self.sidebar_width, self.right_width)
+    /// What the user asked for, for the layout planner to resolve against the window.
+    pub fn intent(&self) -> PanelIntent {
+        PanelIntent {
+            left_open: self.sidebar_visible,
+            right_open: self.inspector_visible,
+            active: self.active,
+            left_width: self.sidebar_width,
+            right_width: self.right_width,
+        }
+    }
+
+    /// Opens `side` and makes it the gutter that wins when only one fits.
+    pub fn reveal(&mut self, side: GutterSide) {
+        match side {
+            GutterSide::Left => self.sidebar_visible = true,
+            GutterSide::Right => self.inspector_visible = true,
+        }
+        self.active = side;
+    }
+
+    pub fn set_width(&mut self, side: GutterSide, width: f32) {
+        match side {
+            GutterSide::Left => self.sidebar_width = width,
+            GutterSide::Right => self.right_width = width,
+        }
+    }
+
+    pub fn width(&self, side: GutterSide) -> f32 {
+        match side {
+            GutterSide::Left => self.sidebar_width,
+            GutterSide::Right => self.right_width,
+        }
     }
 
     pub fn cue_opacity(&self, side: GutterSide) -> f32 {
@@ -183,10 +201,12 @@ mod tests {
     }
 
     #[test]
-    fn both_gutters_need_a_wide_window() {
-        let gutters = GutterState::default();
-        assert!(!gutters.both_fit(900.0));
-        assert!(gutters.both_fit(1400.0));
+    fn reveal_opens_a_side_and_makes_it_active() {
+        let mut gutters = GutterState::default();
+        gutters.reveal(GutterSide::Right);
+        assert!(gutters.inspector_visible && gutters.sidebar_visible);
+        assert_eq!(gutters.active, GutterSide::Right);
+        assert_eq!(gutters.intent().active, GutterSide::Right);
     }
 
     #[test]

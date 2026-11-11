@@ -4,6 +4,7 @@ mod app;
 mod config;
 mod domain;
 mod gutter;
+mod layout;
 mod platform;
 mod ui;
 

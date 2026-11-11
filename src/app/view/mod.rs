@@ -9,7 +9,7 @@ use crate::ui::{icons, theme};
 use iced::Padding;
 #[cfg(not(target_os = "macos"))]
 use iced::widget::mouse_area;
-use iced::widget::{Responsive, Space, Stack, button, center, column, container, row, text};
+use iced::widget::{Space, Stack, button, center, column, container, row, text};
 use iced::{Alignment, Element, Fill};
 
 mod dialog;
@@ -77,10 +77,7 @@ impl State {
                 files,
                 query,
                 selected,
-            } => Responsive::new(|size| {
-                self.folder_panes(root, files, query, selected.as_ref(), size.width)
-            })
-            .into(),
+            } => self.folder_panes(root, files, query, selected.as_ref()),
         };
 
         let content: Element<'_, Message> = if let Some(error) = &self.error {
@@ -173,13 +170,13 @@ impl State {
                     .width(Fill)
                     .height(Fill)
                     .padding(Padding {
-                        top: 34.0,
+                        top: menu::MENU_BAR_HEIGHT,
                         right: 0.0,
                         bottom: 0.0,
                         left: 0.0,
                     }),
                 )
-                .push(Responsive::new(|size| self.menu_popup(size.width)))
+                .push(self.menu_popup())
                 .into()
         } else {
             main.into()

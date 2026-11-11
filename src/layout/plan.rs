@@ -1,0 +1,306 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The layout plan: what the user asked for, resolved against the window width.
+
+use super::breakpoint::{Breakpoint, MenuLayout, ToolbarDensity, Viewport};
+use super::budget;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GutterSide {
+    Left,
+    Right,
+}
+
+impl GutterSide {
+    pub fn index(self) -> usize {
+        match self {
+            Self::Left => 0,
+            Self::Right => 1,
+        }
+    }
+
+    pub fn other(self) -> Self {
+        match self {
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+        }
+    }
+}
+
+/// What the user asked for. It is remembered across window resizes and says
+/// nothing about what is visible at the current width.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PanelIntent {
+    pub left_open: bool,
+    pub right_open: bool,
+    /// The gutter that wins when both are open but only one fits.
+    pub active: GutterSide,
+    pub left_width: f32,
+    pub right_width: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Placement {
+    Hidden,
+    /// Beside the preview, taking width from it.
+    Docked,
+    /// On top of the preview.
+    Overlay,
+    /// A compact bar above the preview, in place of a side panel. Only the
+    /// left (Files) gutter takes this form, and only in `Compact` windows.
+    Strip,
+}
+
+/// Where each panel sits at one window width. Derived on demand; never stored.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LayoutPlan {
+    pub viewport: Viewport,
+    pub breakpoint: Breakpoint,
+    pub left: Placement,
+    pub right: Placement,
+    /// Width to render the left gutter at, after fitting the window.
+    pub left_width: f32,
+    pub right_width: f32,
+    pub toolbar: ToolbarDensity,
+    pub menu: MenuLayout,
+}
+
+impl LayoutPlan {
+    pub fn placement(&self, side: GutterSide) -> Placement {
+        match side {
+            GutterSide::Left => self.left,
+            GutterSide::Right => self.right,
+        }
+    }
+
+    pub fn width(&self, side: GutterSide) -> f32 {
+        match side {
+            GutterSide::Left => self.left_width,
+            GutterSide::Right => self.right_width,
+        }
+    }
+
+    /// Whether the gutter is on screen at this width, docked or overlaid.
+    pub fn shows(&self, side: GutterSide) -> bool {
+        self.placement(side) != Placement::Hidden
+    }
+
+    pub fn both_docked(&self) -> bool {
+        self.left == Placement::Docked && self.right == Placement::Docked
+    }
+
+    /// The widest `side` may be dragged while the preview keeps its minimum.
+    pub fn drag_max(&self, side: GutterSide) -> f32 {
+        let other = self.both_docked().then(|| self.width(side.other()));
+        budget::feasible_max(self.viewport.width, other)
+    }
+}
+
+pub fn plan(viewport: Viewport, intent: PanelIntent) -> LayoutPlan {
+    let width = viewport.width;
+    let breakpoint = Breakpoint::from_width(width);
+    let PanelIntent {
+        left_open,
+        right_open,
+        active,
+        left_width,
+        right_width,
+    } = intent;
+
+    // In a compact window Files becomes a strip that takes no width from the
+    // preview, so it no longer competes with the right gutter for the space.
+    let compact = breakpoint == Breakpoint::Compact;
+    let (show_left, show_right) =
+        if !compact && left_open && right_open && !budget::both_fit(width, left_width, right_width)
+        {
+            (active == GutterSide::Left, active == GutterSide::Right)
+        } else {
+            (left_open, right_open)
+        };
+    let left = match (show_left, breakpoint) {
+        (false, _) => Placement::Hidden,
+        (true, Breakpoint::Compact) => Placement::Strip,
+        (true, _) => Placement::Docked,
+    };
+    let right = match (show_right, breakpoint) {
+        (false, _) => Placement::Hidden,
+        (true, Breakpoint::Compact) => Placement::Overlay,
+        (true, _) => Placement::Docked,
+    };
+
+    let fit = |stored: f32, placement: Placement| match placement {
+        Placement::Hidden | Placement::Strip => stored,
+        Placement::Overlay => stored.min((width - budget::OVERLAY_MARGIN).max(0.0)),
+        Placement::Docked if show_left && show_right => stored,
+        Placement::Docked => budget::effective_width(stored, budget::feasible_max(width, None)),
+    };
+
+    LayoutPlan {
+        viewport,
+        breakpoint,
+        left,
+        right,
+        left_width: fit(left_width, left),
+        right_width: fit(right_width, right),
+        toolbar: ToolbarDensity::from_width(width),
+        menu: MenuLayout::from_width(width),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn intent(left_open: bool, right_open: bool, active: GutterSide) -> PanelIntent {
+        PanelIntent {
+            left_open,
+            right_open,
+            active,
+            left_width: 260.0,
+            right_width: 220.0,
+        }
+    }
+
+    fn at(width: f32, intent: PanelIntent) -> LayoutPlan {
+        plan(Viewport::new(width), intent)
+    }
+
+    #[test]
+    fn wide_windows_dock_both_gutters() {
+        let plan = at(1400.0, intent(true, true, GutterSide::Right));
+        assert_eq!(
+            (plan.left, plan.right),
+            (Placement::Docked, Placement::Docked)
+        );
+        assert!(plan.both_docked());
+    }
+
+    #[test]
+    fn medium_windows_dock_only_the_active_gutter() {
+        let left = at(900.0, intent(true, true, GutterSide::Left));
+        assert_eq!(
+            (left.left, left.right),
+            (Placement::Docked, Placement::Hidden)
+        );
+        let right = at(900.0, intent(true, true, GutterSide::Right));
+        assert_eq!(
+            (right.left, right.right),
+            (Placement::Hidden, Placement::Docked)
+        );
+    }
+
+    #[test]
+    fn a_lone_open_gutter_shows_whichever_side_is_active() {
+        let plan = at(900.0, intent(true, false, GutterSide::Right));
+        assert_eq!(
+            (plan.left, plan.right),
+            (Placement::Docked, Placement::Hidden)
+        );
+        let plan = at(900.0, intent(false, true, GutterSide::Left));
+        assert_eq!(
+            (plan.left, plan.right),
+            (Placement::Hidden, Placement::Docked)
+        );
+    }
+
+    #[test]
+    fn compact_windows_strip_files_and_overlay_the_right_gutter() {
+        let both = at(600.0, intent(true, true, GutterSide::Right));
+        assert_eq!(
+            (both.left, both.right),
+            (Placement::Strip, Placement::Overlay)
+        );
+        assert_eq!(both.right_width, 220.0);
+        let files = at(600.0, intent(true, false, GutterSide::Right));
+        assert_eq!(
+            (files.left, files.right),
+            (Placement::Strip, Placement::Hidden)
+        );
+        let right = at(200.0, intent(false, true, GutterSide::Left));
+        assert_eq!(
+            (right.left, right.right),
+            (Placement::Hidden, Placement::Overlay)
+        );
+        assert_eq!(right.right_width, 180.0);
+    }
+
+    #[test]
+    fn nothing_open_means_nothing_shown() {
+        for width in [300.0, 900.0, 1400.0] {
+            let plan = at(width, intent(false, false, GutterSide::Left));
+            assert!(!plan.shows(GutterSide::Left) && !plan.shows(GutterSide::Right));
+        }
+    }
+
+    #[test]
+    fn wide_gutters_that_would_crush_the_preview_fall_back_to_one() {
+        let mut wide = intent(true, true, GutterSide::Left);
+        wide.right_width = 400.0;
+        let plan = at(1120.0, wide);
+        assert_eq!(
+            (plan.left, plan.right),
+            (Placement::Docked, Placement::Hidden)
+        );
+    }
+
+    #[test]
+    fn a_stored_width_shrinks_with_the_window_and_returns_when_it_grows() {
+        let mut big = intent(true, false, GutterSide::Left);
+        big.left_width = 480.0;
+        let narrow = at(800.0, big);
+        assert_eq!(narrow.left_width, 350.0); // 800 - 420 preview - 30 chrome
+        assert_eq!(at(1400.0, big).left_width, 480.0);
+    }
+
+    #[test]
+    fn drag_max_accounts_for_a_second_docked_gutter() {
+        let plan = at(1120.0, intent(true, true, GutterSide::Left));
+        assert_eq!(plan.drag_max(GutterSide::Right), 380.0); // 1120 - 420 preview - 60 chrome - 260 left
+        let single = at(900.0, intent(true, true, GutterSide::Left));
+        assert_eq!(single.drag_max(GutterSide::Left), 450.0);
+    }
+
+    /// Every docked gutter leaves the preview its minimum width.
+    #[test]
+    fn docked_layouts_always_preserve_the_preview() {
+        let sides = [GutterSide::Left, GutterSide::Right];
+        for width in (0..2000).step_by(10).map(|w| w as f32) {
+            for (l, r) in [(true, true), (true, false), (false, true)] {
+                for active in sides {
+                    for (lw, rw) in [(180.0, 180.0), (260.0, 220.0), (480.0, 480.0)] {
+                        let plan = at(
+                            width,
+                            PanelIntent {
+                                left_open: l,
+                                right_open: r,
+                                active,
+                                left_width: lw,
+                                right_width: rw,
+                            },
+                        );
+                        if plan.breakpoint == Breakpoint::Compact {
+                            assert!(plan.left != Placement::Docked);
+                            assert!(plan.right != Placement::Docked);
+                            continue;
+                        }
+                        let docked: Vec<_> = sides
+                            .into_iter()
+                            .filter(|s| plan.placement(*s) == Placement::Docked)
+                            .collect();
+                        let used: f32 = docked
+                            .iter()
+                            .map(|s| plan.width(*s) + budget::gutter_overhead())
+                            .sum();
+                        // Gutters never fall below MIN_WIDTH, so the guarantee only
+                        // holds once the window can fit one at its minimum.
+                        if width >= budget::MIN_PREVIEW_WIDTH + 30.0 + budget::MIN_WIDTH {
+                            assert!(
+                                width - used >= budget::MIN_PREVIEW_WIDTH,
+                                "width {width}, plan {plan:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

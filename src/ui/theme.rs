@@ -308,6 +308,15 @@ pub fn toolbar_panel(appearance: Appearance) -> container::Style {
     }
 }
 
+/// The compact Files strip under the toolbar: a recessed fill with no border
+/// of its own, since a divider is drawn beneath it.
+pub fn mini_nav_panel(appearance: Appearance) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(colors(appearance).surface_alt)),
+        ..container::Style::default()
+    }
+}
+
 pub fn dialog_panel(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
     container::Style {
@@ -339,6 +348,29 @@ pub fn menu_bar_button(
             ..Border::default()
         },
         ..button::Style::default()
+    }
+}
+
+/// Small floating label shown when hovering a toolbar control.
+pub fn tooltip_panel(appearance: Appearance) -> container::Style {
+    let c = colors(appearance);
+    container::Style {
+        text_color: Some(c.text),
+        background: Some(Background::Color(c.surface_alt)),
+        border: Border {
+            color: c.border,
+            width: 1.0,
+            radius: 6.0.into(),
+        },
+        shadow: iced::Shadow {
+            color: Color {
+                a: 0.22,
+                ..Color::BLACK
+            },
+            offset: iced::Vector::new(0.0, 2.0),
+            blur_radius: 8.0,
+        },
+        ..container::Style::default()
     }
 }
 

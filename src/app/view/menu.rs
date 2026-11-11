@@ -2,11 +2,16 @@
 use crate::actions::MenuAction;
 use crate::app::{AppMenu, Message, Mode, State, chrome_size};
 use crate::config::AppearanceChoice;
-use crate::gutter::RightTab;
+use crate::gutter::{GutterSide, RightTab};
+use crate::layout::breakpoint::MenuLayout;
 use crate::ui::theme;
 use crate::ui::theme::Appearance;
 use iced::widget::{Space, button, column, container, mouse_area, row, text};
 use iced::{Alignment, Element, Fill, Padding};
+
+/// Height of the menu bar; popups and the click-away overlay start below it.
+#[cfg(not(target_os = "macos"))]
+pub(crate) const MENU_BAR_HEIGHT: f32 = 40.0;
 
 impl State {
     #[cfg(not(target_os = "macos"))]
@@ -35,13 +40,15 @@ impl State {
         }
         container(bar)
             .width(Fill)
-            .padding([3, 12])
+            .padding([6, 12])
             .style(move |_| theme::toolbar_panel(appearance))
             .into()
     }
 
     #[cfg(not(target_os = "macos"))]
-    pub(crate) fn menu_popup(&self, width: f32) -> Element<'_, Message> {
+    pub(crate) fn menu_popup(&self) -> Element<'_, Message> {
+        let plan = self.layout_plan();
+        let replace_file_menu = plan.menu == MenuLayout::Replace;
         let Some(menu) = self.menus.active else {
             return Space::new().into();
         };
@@ -105,14 +112,14 @@ impl State {
                         .push(menu_row(
                             "Show Files",
                             None,
-                            self.gutters.sidebar_visible,
+                            plan.shows(GutterSide::Left),
                             Message::MenuAction(MenuAction::ShowFiles),
                             appearance,
                         ))
                         .push(menu_row(
                             "Show Outline",
                             None,
-                            self.gutters.inspector_visible
+                            plan.shows(GutterSide::Right)
                                 && self.gutters.right_tab == RightTab::Outline,
                             Message::MenuAction(MenuAction::ShowOutline),
                             appearance,
@@ -120,7 +127,7 @@ impl State {
                         .push(menu_row(
                             "Show Details",
                             None,
-                            self.gutters.inspector_visible
+                            plan.shows(GutterSide::Right)
                                 && self.gutters.right_tab == RightTab::Details,
                             Message::MenuAction(MenuAction::ShowDetails),
                             appearance,
@@ -175,7 +182,7 @@ impl State {
             .style(move |_| theme::menu_popup(appearance));
         let popup: Element<'_, Message> = if menu == AppMenu::File && self.menus.recent_open {
             let mut recent = column![].spacing(1);
-            if width < 490.0 {
+            if replace_file_menu {
                 recent = recent.push(menu_row(
                     "‹  File",
                     None,
@@ -198,7 +205,7 @@ impl State {
                 .width(iced::Length::Fixed(230.0))
                 .padding(5)
                 .style(move |_| theme::menu_popup(appearance));
-            if width < 490.0 {
+            if replace_file_menu {
                 recent_panel.into()
             } else {
                 row![panel, recent_panel].spacing(4).into()
@@ -211,17 +218,17 @@ impl State {
             AppMenu::View => 60.0,
             AppMenu::Help => 108.0,
         };
-        let popup_width = if menu == AppMenu::File && self.menus.recent_open && width >= 490.0 {
+        let popup_width = if menu == AppMenu::File && self.menus.recent_open && !replace_file_menu {
             464.0
         } else {
             230.0
         };
         container(popup)
             .padding(Padding {
-                top: 34.0,
+                top: MENU_BAR_HEIGHT,
                 right: 0.0,
                 bottom: 0.0,
-                left: desired_x.min((width - popup_width).max(0.0)),
+                left: desired_x.min((plan.viewport.width - popup_width).max(0.0)),
             })
             .into()
     }

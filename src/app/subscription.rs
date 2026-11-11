@@ -55,7 +55,11 @@ impl State {
             iced::Subscription::none()
         };
 
+        let window_resize =
+            iced::window::resize_events().map(|(_id, size)| Message::WindowResized(size));
+
         let subscriptions = [
+            window_resize,
             reload_poll,
             folder_poll,
             keyboard,

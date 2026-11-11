@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The breakpoint table: every window width at which the layout changes shape.
+//! Add or move a threshold here, never as a literal in a view.
+
+/// Below this width a gutter overlays the preview instead of docking beside it.
+pub const OVERLAY_BELOW: f32 = 720.0;
+/// From this width two gutters may dock at once, if the preview still fits.
+pub const TWO_GUTTERS_FROM: f32 = 1120.0;
+/// Below this width the toolbar stacks search and Open With on a second row.
+pub const TOOLBAR_STACKED_BELOW: f32 = 560.0;
+/// Below this width the toolbar moves search onto its own row.
+pub const TOOLBAR_TWO_ROW_BELOW: f32 = 900.0;
+/// Below this width the Open Recent submenu replaces the File menu.
+pub const MENU_REPLACE_BELOW: f32 = 490.0;
+
+/// Window width in logical pixels, as last reported by the window.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Viewport {
+    pub width: f32,
+}
+
+impl Viewport {
+    pub const fn new(width: f32) -> Self {
+        Self { width }
+    }
+}
+
+impl Default for Viewport {
+    /// The `iced` default window width, used until the window reports its size.
+    fn default() -> Self {
+        Self::new(1024.0)
+    }
+}
+
+/// How gutters may be arranged at a width.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Breakpoint {
+    /// One gutter at most, overlaying the preview.
+    Compact,
+    /// One docked gutter at most.
+    Medium,
+    /// Two docked gutters when the preview still fits.
+    Wide,
+}
+
+impl Breakpoint {
+    pub fn from_width(width: f32) -> Self {
+        if width < OVERLAY_BELOW {
+            Self::Compact
+        } else if width < TWO_GUTTERS_FROM {
+            Self::Medium
+        } else {
+            Self::Wide
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolbarDensity {
+    /// One row, with a fixed-width search field.
+    Full,
+    /// Search on a second row; actions stay in the first.
+    TwoRow,
+    /// Search and Open With share the second row.
+    Stacked,
+}
+
+impl ToolbarDensity {
+    pub fn from_width(width: f32) -> Self {
+        if width < TOOLBAR_STACKED_BELOW {
+            Self::Stacked
+        } else if width < TOOLBAR_TWO_ROW_BELOW {
+            Self::TwoRow
+        } else {
+            Self::Full
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuLayout {
+    /// The Open Recent submenu opens beside the File menu.
+    Cascade,
+    /// The Open Recent submenu replaces the File menu.
+    Replace,
+}
+
+impl MenuLayout {
+    pub fn from_width(width: f32) -> Self {
+        if width < MENU_REPLACE_BELOW {
+            Self::Replace
+        } else {
+            Self::Cascade
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thresholds_are_lower_inclusive() {
+        assert_eq!(Breakpoint::from_width(719.0), Breakpoint::Compact);
+        assert_eq!(Breakpoint::from_width(720.0), Breakpoint::Medium);
+        assert_eq!(Breakpoint::from_width(1119.0), Breakpoint::Medium);
+        assert_eq!(Breakpoint::from_width(1120.0), Breakpoint::Wide);
+        assert_eq!(ToolbarDensity::from_width(559.0), ToolbarDensity::Stacked);
+        assert_eq!(ToolbarDensity::from_width(560.0), ToolbarDensity::TwoRow);
+        assert_eq!(ToolbarDensity::from_width(899.0), ToolbarDensity::TwoRow);
+        assert_eq!(ToolbarDensity::from_width(900.0), ToolbarDensity::Full);
+        assert_eq!(MenuLayout::from_width(489.0), MenuLayout::Replace);
+        assert_eq!(MenuLayout::from_width(490.0), MenuLayout::Cascade);
+    }
+
+    #[test]
+    fn default_viewport_is_the_window_default() {
+        assert_eq!(Viewport::default().width, 1024.0);
+    }
+}

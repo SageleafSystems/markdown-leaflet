@@ -2130,6 +2130,7 @@ dependencies = [
  "iced",
  "muda",
  "open",
+ "png",
  "rfd",
  "serde",
  "thiserror 2.0.21",

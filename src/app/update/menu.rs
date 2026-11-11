@@ -44,8 +44,7 @@ impl State {
                         Task::none()
                     }
                     MenuAction::ShowFiles => {
-                        self.gutters.sidebar_visible = true;
-                        self.gutters.active = GutterSide::Left;
+                        self.gutters.reveal(GutterSide::Left);
                         Task::none()
                     }
                     MenuAction::ShowOutline => {

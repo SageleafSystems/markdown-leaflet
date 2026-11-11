@@ -27,8 +27,7 @@ impl State {
             Message::SearchChanged(new_query) => {
                 if let Mode::Folder { query, .. } = &mut self.mode {
                     *query = new_query;
-                    self.gutters.sidebar_visible = true;
-                    self.gutters.active = GutterSide::Left;
+                    self.gutters.reveal(GutterSide::Left);
                     self.nav.cursor = None;
                     self.nav.invalidate_pending();
                 }

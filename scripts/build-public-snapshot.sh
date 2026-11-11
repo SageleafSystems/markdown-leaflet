@@ -49,6 +49,13 @@ public_files=(
   .github/workflows/ci.yml
   .gitignore
   AGENTS.md
+  assets/brand/README.md
+  assets/brand/markdown-preview-icon.png
+  assets/brand/markdown-preview-icon.svg
+  assets/brand/markdown-preview-icon.vectorcraft
+  assets/brand/markdown-preview-logo.png
+  assets/brand/markdown-preview-logo.svg
+  assets/brand/markdown-preview-logo.vectorcraft
   CONTRIBUTING.md
   Cargo.lock
   Cargo.toml
