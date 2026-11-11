@@ -11,8 +11,19 @@ Run this on a real Linux desktop and a real macOS desktop before describing eith
 7. Restart once in light appearance and once in dark appearance. Check text contrast, focus visibility, and icon legibility.
 8. Try Open With using an editor installed on that machine. Check Share copies the raw Markdown source. Verify the documented shortcuts, including quit.
    In a document with repeated words in headings, paragraphs, styled text, lists, tables, and code, press Ctrl/⌘F. Confirm the count and highlight, Enter and Ctrl/⌘G advance, Ctrl/⌘Shift+G goes back, navigation wraps, Escape closes Find, and Ctrl/⌘Shift+F focuses folder search. Switch files and edit the selected file externally; confirm Find results reset or update as appropriate.
-9. Open App → About and Help → Keyboard Shortcuts; dismiss each with Close and Escape. Use File to open a file and folder, revisit a recent location, and close the current location. Use View to show each panel. Check the native menu on macOS and the menu above the toolbar on Linux.
+9. Open App → About and confirm the new app icon is clear against both light and dark dialog surfaces. Open Help → Keyboard Shortcuts; dismiss each with Close and Escape. On Linux, check that the app icon appears in the window or taskbar while running. Use File to open a file and folder, revisit a recent location, and close the current location. Use View to show each panel. Check the native menu on macOS and the menu above the toolbar on Linux. The macOS Dock icon needs a packaged `.app` and is tracked separately in the roadmap.
 10. With a disposable config, set `appearance = "light"` and override `file_icon` in `[theme.light]`. Use View → Reload Theme and check the icon color. Introduce an invalid color in `[theme.dark]`; reload should report an error and retain the last valid appearance. Fix it and reload. Switch among System, Light, and Dark; confirm the selection survives restart and the saved TOML preserves other settings and comments.
+
+### Breakpoint sweep
+
+Open a folder with both gutters open (Files and Outline). Drag the window edge slowly from about 1400 px down to 400 px and back, then confirm at 1400, 1120, 1119, 900, 720, 719, 560, 489 and 400 px:
+
+- 1120 and above: both gutters dock while the preview keeps 420 px; below that only the active gutter shows. At 719 and below Files becomes a one-row chip strip above the preview (it scrolls sideways, follows the toolbar search, and the toolbar Files button hides and shows it) and the right gutter overlays the preview beneath the strip. Selecting a chip opens the file; arrow keys still move the selection. A selected chip far along a long list is not scrolled into view.
+- Toolbar: one row at 900 and above (fixed-width search); search on a second row from 560 to 899; search and Open With on the second row below 560.
+- On Linux, File → Open Recent opens beside the menu at 490 and above and replaces it below.
+- The toolbar toggle states and View menu checkmarks match the gutters actually on screen. With both open at 1400 and Outline active, "Hide file list" hides Files on the first click.
+- Set the left gutter to 480 px and shrink to 800 px: the gutter narrows to keep the preview at 420 px, then returns to 480 px at 1400 px.
+- Resize the window while dragging a divider; the divider never lets the preview fall below 420 px.
 
 ### Gutter resize check
 
@@ -25,6 +36,10 @@ Use a disposable document with both gutters open. At approximately 1400, 1120, 9
 5. Recheck the toolbar wrapping at 900 and 560 px, gutter tabs and reveal buttons, search, and preview navigation.
 
 Capture one screenshot with a sample document that contains no private data, and add it to the README when both platforms have been checked. Report any unverified step rather than silently treating it as passed.
+
+## App icon iteration
+
+On macOS 26.6 with Rust 1.93.0, `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` passed (33 tests, including embedded PNG decoding). `bash -n scripts/build-public-snapshot.sh` and `git diff --check` passed. The app was not launched on a desktop in this session; visually check the About icon in light and dark appearance on macOS and Linux, and the running window or taskbar icon on Linux using step 9. The macOS Dock icon awaits the packaged `.app` work in the roadmap.
 
 ## Document Find iteration
 

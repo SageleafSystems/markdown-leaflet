@@ -2,7 +2,7 @@
 use crate::app::{Dialog, Message, State, chrome_size};
 use crate::ui::theme;
 use iced::Element;
-use iced::widget::{button, column, container, text};
+use iced::widget::{button, column, container, svg, text};
 
 impl State {
     pub(crate) fn dialog_view(&self, dialog: Dialog) -> Element<'_, Message> {
@@ -31,7 +31,17 @@ impl State {
                 ],
             ),
         };
-        let mut content = column![text(title).size(chrome_size(19.0))].spacing(12);
+        let mut content = column![].spacing(12);
+        if matches!(dialog, Dialog::About) {
+            content = content.push(
+                svg(svg::Handle::from_memory(
+                    include_bytes!("../../../assets/brand/markdown-preview-icon.svg").as_slice(),
+                ))
+                .width(72)
+                .height(72),
+            );
+        }
+        content = content.push(text(title).size(chrome_size(19.0)));
         for line in lines {
             content = content.push(text(line).size(chrome_size(13.0)));
         }

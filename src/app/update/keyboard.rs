@@ -56,8 +56,7 @@ impl State {
                             && modifiers.shift()
                             && matches!(self.mode, Mode::Folder { .. }) =>
                     {
-                        self.gutters.sidebar_visible = true;
-                        self.gutters.active = GutterSide::Left;
+                        self.gutters.reveal(GutterSide::Left);
                         iced::widget::operation::focus(SEARCH_INPUT)
                     }
                     iced::keyboard::Key::Character("f" | "F")

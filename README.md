@@ -1,8 +1,10 @@
 # Markdown Preview
 
+<img src="assets/brand/markdown-preview-logo.svg" alt="Markdown Preview logo" width="640">
+
 A native desktop viewer for reading Markdown files and browsing folders of Markdown. Open a file, follow its heading outline, or search a folder without moving into an editor.
 
-The app can be built from source on Linux and macOS. There are no downloadable binaries yet, and Windows has not been verified. The project is preparing for a public GitHub release; licensing is being decided before publication.
+The app can be built from source on Linux and macOS. There are no downloadable binaries yet, and Windows has not been verified. The project is preparing for a public GitHub release.
 
 This application is inspired by the most excellent Markdown Preview for MacOS https://github.com/pluk-inc/markdown-preview.
 
@@ -79,6 +81,8 @@ The app menu includes About and Quit; File has open, recent, and close actions; 
 CI is configured to check formatting, Clippy, tests, and source builds on Linux and macOS; it has not run on GitHub yet. Visual flows still need a real display check before the first release. The app reads local Markdown files and opens links through the OS; it does not edit documents. Folder search currently scans the in-memory file list for each query, which may slow down in very large trees.
 
 See [ROADMAP.md](docs/ROADMAP.md) for planned validation and improvements. [Architecture](docs/ARCHITECTURE.md) explains the code. [Desktop release check](docs/MANUAL_TEST.md) lists the display checks still needed. [Contributing](CONTRIBUTING.md) has the development workflow. Security reports should follow [SECURITY.md](SECURITY.md).
+
+The [logo and app icon](assets/brand/README.md) are available as SVG and PNG, with editable VectorCraft source files.
 
 ## License
 

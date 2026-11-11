@@ -9,6 +9,7 @@ mod files;
 mod find;
 mod gutters;
 mod keyboard;
+mod layout;
 mod menu;
 mod navigation;
 
@@ -52,9 +53,8 @@ impl State {
             Message::LinkClicked(..) => self.update_files(message),
             Message::ReloadPoll => self.update_files(message),
             Message::KeyPressed(..) => self.update_keyboard(message),
-            Message::ToggleSidebar => self.update_gutters(message),
+            Message::TogglePanel(..) => self.update_gutters(message),
             Message::SelectRightTab(..) => self.update_gutters(message),
-            Message::ToggleRightGutter(..) => self.update_gutters(message),
             Message::OpenWith(..) => self.update_files(message),
             Message::DismissError => self.update_files(message),
             Message::CopySource => self.update_files(message),
@@ -64,6 +64,7 @@ impl State {
             Message::ResizeZoneEntered(..) => self.update_gutters(message),
             Message::ResizeZoneExited(..) => self.update_gutters(message),
             Message::ResizeFadeTick => self.update_gutters(message),
+            Message::WindowResized(..) => self.update_layout(message),
         }
     }
 }

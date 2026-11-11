@@ -16,13 +16,14 @@ impl State {
     pub(crate) fn sidebar_well<'a>(
         &self,
         content: impl Into<Element<'a, Message>>,
+        width: f32,
     ) -> Element<'a, Message> {
         let appearance = self.appearance;
         let resize_opacity = self.gutters.cue_opacity(GutterSide::Left);
         container(card_with_resize_edge(
             content,
             appearance,
-            self.gutters.sidebar_width,
+            width,
             resize_opacity,
             Alignment::End,
         ))
@@ -37,22 +38,9 @@ impl State {
         .into()
     }
 
-    /// The full-height target between the sidebar well and content. Its grip
+    /// The full-height target between a gutter card and the content. Its grip
     /// appears while hovered or dragged, and global events continue the drag.
-    pub(crate) fn sidebar_drag_handle(
-        &self,
-        width: f32,
-        both_visible: bool,
-    ) -> Element<'_, Message> {
-        self.drag_handle(GutterSide::Left, width, both_visible)
-    }
-
-    pub(crate) fn drag_handle(
-        &self,
-        side: GutterSide,
-        window_width: f32,
-        both_visible: bool,
-    ) -> Element<'_, Message> {
+    pub(crate) fn drag_handle(&self, side: GutterSide) -> Element<'_, Message> {
         let appearance = self.appearance;
         let opacity = self.gutters.cue_opacity(side);
         let line = container(Space::new().width(2).height(Fill))
@@ -80,10 +68,7 @@ impl State {
             .interaction(iced::mouse::Interaction::ResizingHorizontally)
             .on_enter(Message::ResizeZoneEntered(side))
             .on_exit(Message::ResizeZoneExited(side));
-        PressArea::new(area, move |x| {
-            Message::ResizeDragStart(side, x, window_width, both_visible)
-        })
-        .into()
+        PressArea::new(area, move |x| Message::ResizeDragStart(side, x)).into()
     }
 
     pub(crate) fn gutter_tabs<'a>(&self) -> Element<'a, Message> {

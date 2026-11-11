@@ -9,9 +9,13 @@ This is a working list. Feedback from people using the first source release will
 - Confirm the license, code and icon ownership, and a private security reporting route.
 - Review the exact public snapshot and create a fresh one-commit history.
 
+## Platform packaging
+
+- Release a Linux AppImage with a desktop launcher and the new app icon; test launching and opening Markdown files on a clean Linux desktop.
+- Package a macOS `.app` with an `.icns` icon and verify its Dock, Finder, and menu bar appearance.
+
 ## Possible next improvements
 
 - Make folder scanning and search responsive with large directory trees.
 - Show clearer feedback for unreadable folders and failed recent-item persistence.
 - Add keyboard help and improve accessibility of navigation controls.
-- Explore packaged releases after source builds are proven on both platforms.

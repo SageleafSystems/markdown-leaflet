@@ -8,6 +8,7 @@ use crate::domain::recent;
 use crate::domain::recent::{RecentItem, RecentKind};
 use crate::domain::workspace::{SelectionIssue, Workspace};
 use crate::gutter::{GutterSide, GutterState};
+use crate::layout::{self, LayoutPlan, Viewport};
 use crate::platform::opener::{Opener, SystemOpener};
 use crate::ui::theme::{Appearance, AppearanceKind};
 use std::collections::BTreeSet;
@@ -45,6 +46,7 @@ pub(crate) struct State {
     pub(crate) opener: Box<dyn Opener>,
     pub(crate) appearance: Appearance,
     pub(crate) gutters: GutterState,
+    pub(crate) viewport: Viewport,
     pub(crate) nav: NavState,
     pub(crate) recents: Vec<RecentItem>,
     pub(crate) menus: MenuState,
@@ -139,6 +141,7 @@ impl State {
             opener: Box::new(SystemOpener),
             appearance,
             gutters: GutterState::default(),
+            viewport: Viewport::default(),
             nav: NavState::default(),
             recents: recent::load(),
             menus: MenuState::default(),
@@ -154,6 +157,24 @@ impl State {
             }
         }
         state
+    }
+
+    /// A `State` with no disk access, for tests.
+    #[cfg(test)]
+    pub(crate) fn blank() -> Self {
+        Self {
+            mode: Mode::Welcome,
+            find: FindState::default(),
+            error: None,
+            config: Config::default(),
+            opener: Box::new(SystemOpener),
+            appearance: Appearance::DARK,
+            gutters: GutterState::default(),
+            viewport: Viewport::default(),
+            nav: NavState::default(),
+            recents: Vec::new(),
+            menus: MenuState::default(),
+        }
     }
 
     pub(crate) fn remember(&mut self, kind: RecentKind, path: PathBuf, selected: Option<PathBuf>) {
@@ -239,12 +260,16 @@ impl State {
             query: String::new(),
             selected,
         };
-        self.gutters.sidebar_visible = true;
-        self.gutters.active = GutterSide::Left;
+        self.gutters.reveal(GutterSide::Left);
         self.nav.cursor = selected_path;
         self.nav.invalidate_pending();
         self.nav.scan_in_flight = false;
         self.error = restore_error;
+    }
+
+    /// Where each panel sits at the current window width.
+    pub(crate) fn layout_plan(&self) -> LayoutPlan {
+        layout::plan(self.viewport, self.gutters.intent())
     }
 
     pub(crate) fn title(&self) -> String {

@@ -8,40 +8,28 @@ use iced::Task;
 impl State {
     pub(crate) fn update_gutters(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::ToggleSidebar => {
-                let active =
-                    self.gutters.sidebar_visible && self.gutters.active == GutterSide::Left;
-                self.gutters.sidebar_visible = !active;
-                if self.gutters.sidebar_visible {
-                    self.gutters.active = GutterSide::Left;
+            Message::TogglePanel(side) => {
+                if self.layout_plan().shows(side) {
+                    match side {
+                        GutterSide::Left => self.gutters.sidebar_visible = false,
+                        GutterSide::Right => self.gutters.inspector_visible = false,
+                    }
+                } else {
+                    self.gutters.reveal(side);
                 }
                 Task::none()
             }
             Message::SelectRightTab(tab) => {
                 self.gutters.right_tab = tab;
-                self.gutters.inspector_visible = true;
-                self.gutters.active = GutterSide::Right;
+                self.gutters.reveal(GutterSide::Right);
                 Task::none()
             }
-            Message::ToggleRightGutter(showing) => {
-                self.gutters.inspector_visible = !showing;
-                self.gutters.active = GutterSide::Right;
-                Task::none()
-            }
-            Message::ResizeDragStart(side, origin_x, window_width, both_visible) => {
-                let initial_width = match side {
-                    GutterSide::Left => self.gutters.sidebar_width,
-                    GutterSide::Right => self.gutters.right_width,
-                };
-                let other = both_visible.then_some(match side {
-                    GutterSide::Left => self.gutters.right_width,
-                    GutterSide::Right => self.gutters.sidebar_width,
-                });
+            Message::ResizeDragStart(side, origin_x) => {
                 self.gutters.drag = Some(ResizeDrag {
                     side,
                     origin_x,
-                    initial_width,
-                    max_width: resize::feasible_max(window_width, other),
+                    initial_width: self.gutters.width(side),
+                    max_width: self.layout_plan().drag_max(side),
                 });
                 self.gutters.set_cue(side, true);
                 Task::none()
@@ -60,25 +48,14 @@ impl State {
                         direction,
                         drag.max_width,
                     );
-                    match drag.side {
-                        GutterSide::Left => self.gutters.sidebar_width = width,
-                        GutterSide::Right => self.gutters.right_width = width,
-                    }
+                    self.gutters.set_width(drag.side, width);
                 }
                 Task::none()
             }
             Message::SidebarDragEnd => {
                 if let Some(drag) = self.gutters.drag.take() {
-                    match drag.side {
-                        GutterSide::Left => {
-                            self.gutters.sidebar_width =
-                                resize::settle(self.gutters.sidebar_width, drag.max_width)
-                        }
-                        GutterSide::Right => {
-                            self.gutters.right_width =
-                                resize::settle(self.gutters.right_width, drag.max_width)
-                        }
-                    }
+                    let settled = resize::settle(self.gutters.width(drag.side), drag.max_width);
+                    self.gutters.set_width(drag.side, settled);
                 }
                 for side in [GutterSide::Left, GutterSide::Right] {
                     self.gutters
@@ -107,5 +84,65 @@ impl State {
             }
             _ => unreachable!("gutters messages are routed by State::update"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::Viewport;
+
+    fn state(width: f32, active: GutterSide) -> State {
+        let mut state = State::blank();
+        state.viewport = Viewport::new(width);
+        state.gutters.sidebar_visible = true;
+        state.gutters.inspector_visible = true;
+        state.gutters.active = active;
+        state
+    }
+
+    #[test]
+    fn hiding_files_in_a_wide_window_works_when_the_right_gutter_is_active() {
+        let mut state = state(1400.0, GutterSide::Right);
+        let _ = state.update_gutters(Message::TogglePanel(GutterSide::Left));
+        assert!(!state.gutters.sidebar_visible);
+        assert!(state.gutters.inspector_visible);
+    }
+
+    #[test]
+    fn toggling_a_panel_hidden_by_the_medium_layout_reveals_it() {
+        let mut state = state(900.0, GutterSide::Right);
+        let _ = state.update_gutters(Message::TogglePanel(GutterSide::Left));
+        assert!(state.gutters.sidebar_visible);
+        assert_eq!(state.gutters.active, GutterSide::Left);
+        assert!(state.layout_plan().shows(GutterSide::Left));
+        assert!(!state.layout_plan().shows(GutterSide::Right));
+    }
+
+    #[test]
+    fn toggling_the_shown_panel_hides_it() {
+        let mut state = state(900.0, GutterSide::Right);
+        let _ = state.update_gutters(Message::TogglePanel(GutterSide::Right));
+        assert!(!state.gutters.inspector_visible);
+        assert!(state.layout_plan().shows(GutterSide::Left));
+    }
+
+    #[test]
+    fn files_in_a_compact_window_toggle_as_a_strip_beside_the_right_overlay() {
+        let mut state = state(600.0, GutterSide::Right);
+        let plan = state.layout_plan();
+        assert!(plan.shows(GutterSide::Left) && plan.shows(GutterSide::Right));
+        let _ = state.update_gutters(Message::TogglePanel(GutterSide::Left));
+        assert!(!state.layout_plan().shows(GutterSide::Left));
+        assert!(state.layout_plan().shows(GutterSide::Right));
+        let _ = state.update_gutters(Message::TogglePanel(GutterSide::Left));
+        assert!(state.layout_plan().shows(GutterSide::Left));
+    }
+
+    #[test]
+    fn drag_budget_comes_from_the_stored_viewport() {
+        let mut state = state(1120.0, GutterSide::Left);
+        let _ = state.update_gutters(Message::ResizeDragStart(GutterSide::Right, 500.0));
+        assert_eq!(state.gutters.drag.map(|d| d.max_width), Some(380.0));
     }
 }

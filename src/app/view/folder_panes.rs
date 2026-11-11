@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+use crate::app::view::toolbar::tip;
 use crate::app::view::{gutter_card, inspector_panel, outline_sidebar, render_markdown};
 use crate::app::{FIND_INPUT, Message, SEARCH_INPUT, State, chrome_size};
 use crate::domain::document::Document;
 use crate::domain::folder::{FolderNode, is_highlighted, matching_files, parent_key};
-use crate::gutter::RightTab;
-use crate::gutter::{GutterSide, resize};
+use crate::gutter::{GutterSide, RightTab};
+use crate::layout::Placement;
+use crate::ui::ellipsis_text::{ElidedTooltip, EllipsisText};
 use crate::ui::icons::svg_icon;
 use crate::ui::theme::Appearance;
 use crate::ui::{icons, theme};
@@ -15,6 +17,20 @@ use iced::{Alignment, Element, Fill};
 use std::path::{Path, PathBuf};
 
 impl State {
+    /// A nav label that ends in an ellipsis when it does not fit, and shows in full on hover.
+    fn elided_label(
+        &self,
+        label: String,
+        size: f32,
+        color: Option<iced::Color>,
+    ) -> Element<'static, Message> {
+        let mut text = EllipsisText::new(label.clone()).size(chrome_size(size));
+        if let Some(color) = color {
+            text = text.color(color);
+        }
+        ElidedTooltip::new(text, tip(label, self.appearance)).into()
+    }
+
     pub(crate) fn folder_file_row(
         &self,
         root: &Path,
@@ -29,15 +45,17 @@ impl State {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        let mut label = column![text(name).size(chrome_size(13.0))].spacing(2);
+        let mut label = column![self.elided_label(name, 13.0, None)]
+            .spacing(2)
+            .width(Fill);
         if show_location {
             let parent = parent_key(root, path);
             if !parent.as_os_str().is_empty() {
-                label = label.push(
-                    text(parent.display().to_string())
-                        .size(chrome_size(11.0))
-                        .color(colors.text_muted),
-                );
+                label = label.push(self.elided_label(
+                    parent.display().to_string(),
+                    11.0,
+                    Some(colors.text_muted),
+                ));
             }
         }
         button(
@@ -58,7 +76,7 @@ impl State {
             .align_y(Alignment::Center),
         )
         .style(theme::sidebar_row(self.appearance, selected))
-        .padding([7, 8])
+        .padding([4, 8])
         .width(Fill)
         .on_press(Message::FileSelected(path.to_path_buf()))
         .into()
@@ -96,7 +114,7 @@ impl State {
                             },
                             16.0
                         ),
-                        text(name.clone()).size(chrome_size(13.0)),
+                        self.elided_label(name.clone(), 13.0, None),
                     ]
                     .spacing(8)
                     .align_y(Alignment::Center),
@@ -105,7 +123,7 @@ impl State {
                     self.appearance,
                     self.nav.cursor.as_deref() == Some(child_path.as_path()),
                 ))
-                .padding([7, 8])
+                .padding([4, 8])
                 .width(Fill)
                 .on_press(Message::ToggleFolder(child_path.clone())),
             );
@@ -177,18 +195,8 @@ impl State {
         files: &'a [PathBuf],
         query: &'a str,
         selected: Option<&'a Document>,
-        width: f32,
     ) -> Element<'a, Message> {
-        let narrow = width < resize::OVERLAY_THRESHOLD;
-        let medium = !self.gutters.both_fit(width);
-        let show_left = self.gutters.sidebar_visible
-            && (!medium
-                || self.gutters.active == GutterSide::Left
-                || !self.gutters.inspector_visible);
-        let show_right = self.gutters.inspector_visible
-            && (!medium
-                || self.gutters.active == GutterSide::Right
-                || !self.gutters.sidebar_visible);
+        let plan = self.layout_plan();
         let left = self.file_list(root, files, query, selected);
         let right: Element<'_, Message> = if self.gutters.right_tab == RightTab::Outline {
             selected.map_or_else(
@@ -260,71 +268,109 @@ impl State {
             )
             .into(),
         };
-        if narrow {
-            let panel = if show_right {
-                Some(gutter_card(
-                    right,
-                    self.appearance,
-                    self.gutters.right_width.min((width - 20.0).max(0.0)),
-                    0.0,
-                    false,
-                ))
-            } else if show_left {
-                Some(gutter_card(
-                    left,
-                    self.appearance,
-                    self.gutters.sidebar_width.min((width - 20.0).max(0.0)),
-                    0.0,
-                    false,
-                ))
-            } else {
-                None
+        let overlay = [GutterSide::Right, GutterSide::Left]
+            .into_iter()
+            .find(|side| plan.placement(*side) == Placement::Overlay);
+        let body: Element<'a, Message> = if let Some(side) = overlay {
+            let (content, alignment) = match side {
+                GutterSide::Left => (left, Alignment::Start),
+                GutterSide::Right => (right.into(), Alignment::End),
             };
-            if let Some(panel) = panel {
-                Stack::new()
-                    .push(detail)
-                    .push(
-                        container(panel)
-                            .width(Fill)
-                            .height(Fill)
-                            .align_x(if show_right {
-                                Alignment::End
-                            } else {
-                                Alignment::Start
-                            }),
-                    )
-                    .width(Fill)
-                    .height(Fill)
-                    .into()
-            } else {
-                detail
-            }
+            let panel = gutter_card(content, self.appearance, plan.width(side), 0.0, false);
+            Stack::new()
+                .push(detail)
+                .push(container(panel).width(Fill).height(Fill).align_x(alignment))
+                .width(Fill)
+                .height(Fill)
+                .into()
         } else {
             let mut panels = row![];
-            if show_left {
-                panels = panels.push(self.sidebar_well(left));
-                panels = panels.push(self.sidebar_drag_handle(width, show_right));
+            if plan.left == Placement::Docked {
+                panels = panels.push(self.sidebar_well(left, plan.left_width));
+                panels = panels.push(self.drag_handle(GutterSide::Left));
             }
             panels = panels.push(container(detail).width(Fill));
-            if show_right {
-                panels = panels.push(self.drag_handle(GutterSide::Right, width, show_left));
+            if plan.right == Placement::Docked {
+                panels = panels.push(self.drag_handle(GutterSide::Right));
                 panels = panels.push(gutter_card(
                     right,
                     self.appearance,
-                    self.gutters.right_width,
+                    plan.right_width,
                     self.gutters.cue_opacity(GutterSide::Right),
                     true,
                 ));
             }
             panels.into()
+        };
+        if plan.left == Placement::Strip {
+            column![self.mini_nav(root, files, query, selected), body].into()
+        } else {
+            body
         }
+    }
+
+    /// Files as one horizontally scrolling row of chips, shown above the
+    /// preview in compact windows. It follows the toolbar search filter.
+    pub(crate) fn mini_nav<'a>(
+        &'a self,
+        root: &'a Path,
+        files: &'a [PathBuf],
+        query: &'a str,
+        selected: Option<&'a Document>,
+    ) -> Element<'a, Message> {
+        let appearance = self.appearance;
+        let matches = matching_files(root, files, query);
+        let content: Element<'a, Message> = if matches.is_empty() {
+            text(if files.is_empty() {
+                "No Markdown files"
+            } else {
+                "No matches"
+            })
+            .size(chrome_size(12.0))
+            .color(theme::colors(appearance).text_muted)
+            .into()
+        } else {
+            let mut chips = row![].spacing(4).align_y(Alignment::Center);
+            for path in matches {
+                let active = is_highlighted(
+                    self.nav.cursor.as_deref(),
+                    selected.map(|doc| doc.path.as_path()),
+                    path,
+                );
+                let label = path
+                    .strip_prefix(root)
+                    .unwrap_or(path)
+                    .display()
+                    .to_string();
+                chips = chips.push(
+                    button(text(label).size(chrome_size(12.0)))
+                        .padding([5, 10])
+                        .style(theme::sidebar_row(appearance, active))
+                        .on_press(Message::FileSelected(path.clone())),
+                );
+            }
+            scrollable(chips)
+                .direction(scrollable::Direction::Horizontal(
+                    scrollable::Scrollbar::new().width(4).scroller_width(4),
+                ))
+                .into()
+        };
+        column![
+            container(content)
+                .width(Fill)
+                .padding([6, 12])
+                .style(move |_| theme::mini_nav_panel(appearance)),
+            container(Space::new().height(1).width(Fill))
+                .style(move |_| theme::footer_divider(appearance)),
+        ]
+        .into()
     }
 }
 
 pub(crate) fn search_bar(
     query: &str,
     appearance: Appearance,
-    compact: bool,
+    fixed_width: bool,
 ) -> Element<'_, Message> {
     container(
         row![
@@ -339,7 +385,7 @@ pub(crate) fn search_bar(
         .spacing(8)
         .align_y(Alignment::Center),
     )
-    .width(if compact {
+    .width(if fixed_width {
         iced::Length::Fixed(220.0)
     } else {
         Fill
