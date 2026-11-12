@@ -9,10 +9,13 @@ impl State {
     pub(crate) fn update_gutters(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::TogglePanel(side) => {
-                if self.layout_plan().shows(side) {
-                    match side {
-                        GutterSide::Left => self.gutters.sidebar_visible = false,
-                        GutterSide::Right => self.gutters.inspector_visible = false,
+                let plan = self.layout_plan();
+                if plan.shows(side) {
+                    self.gutters.close(side);
+                    // The other gutter may be open but squeezed out of the window. Closing
+                    // the one in view must not make it pop up in its place.
+                    if !plan.shows(side.other()) {
+                        self.gutters.close(side.other());
                     }
                 } else {
                     self.gutters.reveal(side);
@@ -120,10 +123,22 @@ mod tests {
     }
 
     #[test]
-    fn toggling_the_shown_panel_hides_it() {
-        let mut state = state(900.0, GutterSide::Right);
+    fn closing_the_shown_panel_does_not_pop_open_the_one_squeezed_out() {
+        for shown in [GutterSide::Left, GutterSide::Right] {
+            let mut state = state(900.0, shown);
+            let _ = state.update_gutters(Message::TogglePanel(shown));
+            let plan = state.layout_plan();
+            assert!(
+                !plan.shows(GutterSide::Left) && !plan.shows(GutterSide::Right),
+                "closing {shown:?} should leave nothing showing"
+            );
+        }
+    }
+
+    #[test]
+    fn closing_a_panel_keeps_a_second_one_that_is_still_shown() {
+        let mut state = state(1400.0, GutterSide::Right);
         let _ = state.update_gutters(Message::TogglePanel(GutterSide::Right));
-        assert!(!state.gutters.inspector_visible);
         assert!(state.layout_plan().shows(GutterSide::Left));
     }
 

@@ -2,11 +2,13 @@
 use crate::actions::MenuAction;
 #[cfg(not(target_os = "macos"))]
 use crate::app::AppMenu;
+use crate::domain::document::{Document, DocumentError};
 use crate::domain::editors::EditorOption;
 use crate::domain::recent::RecentItem;
 use crate::gutter::{GutterSide, RightTab};
 use iced::widget::markdown;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 #[cfg(target_os = "macos")]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +29,33 @@ impl std::fmt::Display for OpenTarget {
     }
 }
 
+/// A document read and parsed off the UI thread. `Message` must be `Clone`, so the result sits
+/// behind a shared slot that the handler takes it from once.
+#[derive(Debug, Clone)]
+pub(crate) struct LoadedDocument(Arc<Mutex<Option<Result<Document, DocumentError>>>>);
+
+impl LoadedDocument {
+    /// Reads and parses `path` on a blocking thread.
+    pub(crate) async fn load(path: PathBuf) -> Self {
+        let result = tokio::task::spawn_blocking({
+            let path = path.clone();
+            move || Document::open(path)
+        })
+        .await
+        .unwrap_or_else(|error| {
+            Err(DocumentError {
+                path,
+                source: std::io::Error::other(error),
+            })
+        });
+        Self(Arc::new(Mutex::new(Some(result))))
+    }
+
+    pub(crate) fn take(&self) -> Option<Result<Document, DocumentError>> {
+        self.0.lock().ok()?.take()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
     #[cfg(target_os = "macos")]
@@ -39,6 +68,10 @@ pub(crate) enum Message {
     FolderPoll,
     FolderScanned(PathBuf, Vec<PathBuf>),
     FileSelected(PathBuf),
+    /// A document requested by `FileSelected` finished loading; the number is its request.
+    DocumentLoaded(u64, LoadedDocument),
+    /// The open document was re-read after changing on disk.
+    DocumentReloaded(LoadedDocument),
     NavCommit(u64, PathBuf),
     ToggleFolder(PathBuf),
     SearchChanged(String),

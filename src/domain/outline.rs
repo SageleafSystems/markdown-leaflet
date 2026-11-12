@@ -2,6 +2,7 @@
 use iced::widget::markdown;
 
 /// A heading in the rendered document, numbered in visual order.
+#[derive(Debug)]
 pub struct OutlineEntry {
     pub level: u8,
     pub title: String,

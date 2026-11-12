@@ -13,7 +13,7 @@ use crate::ui::{icons, theme};
 use iced::widget::{
     Column, Space, Stack, button, center, column, container, row, scrollable, text, text_input,
 };
-use iced::{Alignment, Element, Fill};
+use iced::{Alignment, Element, Fill, Length};
 use std::path::{Path, PathBuf};
 
 impl State {
@@ -58,9 +58,8 @@ impl State {
                 ));
             }
         }
-        button(
+        let button = press_to_open(
             row![
-                Space::new().width(depth as f32 * 14.0),
                 svg_icon(
                     icons::FILE,
                     if selected {
@@ -74,12 +73,13 @@ impl State {
             ]
             .spacing(8)
             .align_y(Alignment::Center),
-        )
-        .style(theme::sidebar_row(self.appearance, selected))
-        .padding([4, 8])
-        .width(Fill)
-        .on_press(Message::FileSelected(path.to_path_buf()))
-        .into()
+            [4, 8],
+            Fill,
+            theme::sidebar_row(self.appearance, selected),
+            path,
+        );
+        // The indent sits outside the button so the highlight starts at the row's own content.
+        row![Space::new().width(depth as f32 * 14.0), button].into()
     }
 
     pub(crate) fn folder_tree_rows(
@@ -100,33 +100,31 @@ impl State {
             } else {
                 icons::CHEVRON_RIGHT
             };
-            rows = rows.push(
-                button(
-                    row![
-                        Space::new().width(depth as f32 * 14.0),
-                        svg_icon(chevron, colors.text_muted, 12.0),
-                        svg_icon(
-                            icons::FOLDER,
-                            if self.nav.cursor.as_deref() == Some(child_path.as_path()) {
-                                colors.on_accent
-                            } else {
-                                colors.folder_icon
-                            },
-                            16.0
-                        ),
-                        self.elided_label(name.clone(), 13.0, None),
-                    ]
-                    .spacing(8)
-                    .align_y(Alignment::Center),
-                )
-                .style(theme::sidebar_row(
-                    self.appearance,
-                    self.nav.cursor.as_deref() == Some(child_path.as_path()),
-                ))
-                .padding([4, 8])
-                .width(Fill)
-                .on_press(Message::ToggleFolder(child_path.clone())),
-            );
+            let folder_button = button(
+                row![
+                    svg_icon(chevron, colors.text_muted, 12.0),
+                    svg_icon(
+                        icons::FOLDER,
+                        if self.nav.cursor.as_deref() == Some(child_path.as_path()) {
+                            colors.on_accent
+                        } else {
+                            colors.folder_icon
+                        },
+                        16.0
+                    ),
+                    self.elided_label(name.clone(), 13.0, None),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
+            .style(theme::sidebar_row(
+                self.appearance,
+                self.nav.cursor.as_deref() == Some(child_path.as_path()),
+            ))
+            .padding([4, 8])
+            .width(Fill)
+            .on_press(Message::ToggleFolder(child_path.clone()));
+            rows = rows.push(row![Space::new().width(depth as f32 * 14.0), folder_button]);
             if expanded {
                 rows =
                     rows.push(self.folder_tree_rows(root, child, &child_path, depth + 1, selected));
@@ -276,7 +274,7 @@ impl State {
                 GutterSide::Left => (left, Alignment::Start),
                 GutterSide::Right => (right.into(), Alignment::End),
             };
-            let panel = gutter_card(content, self.appearance, plan.width(side), 0.0, false);
+            let panel = gutter_card(content, self.appearance, plan.width(side), false);
             Stack::new()
                 .push(detail)
                 .push(container(panel).width(Fill).height(Fill).align_x(alignment))
@@ -292,13 +290,7 @@ impl State {
             panels = panels.push(container(detail).width(Fill));
             if plan.right == Placement::Docked {
                 panels = panels.push(self.drag_handle(GutterSide::Right));
-                panels = panels.push(gutter_card(
-                    right,
-                    self.appearance,
-                    plan.right_width,
-                    self.gutters.cue_opacity(GutterSide::Right),
-                    true,
-                ));
+                panels = panels.push(gutter_card(right, self.appearance, plan.right_width, true));
             }
             panels.into()
         };
@@ -342,12 +334,13 @@ impl State {
                     .unwrap_or(path)
                     .display()
                     .to_string();
-                chips = chips.push(
-                    button(text(label).size(chrome_size(12.0)))
-                        .padding([5, 10])
-                        .style(theme::sidebar_row(appearance, active))
-                        .on_press(Message::FileSelected(path.clone())),
-                );
+                chips = chips.push(press_to_open(
+                    text(label).size(chrome_size(12.0)),
+                    [5, 10],
+                    Length::Shrink,
+                    theme::sidebar_row(appearance, active),
+                    path,
+                ));
             }
             scrollable(chips)
                 .direction(scrollable::Direction::Horizontal(
@@ -392,5 +385,27 @@ pub(crate) fn search_bar(
     })
     .padding([6, 12])
     .style(move |_| theme::search_pill(appearance))
+    .into()
+}
+
+/// A sidebar row that opens `path` on mouse-down instead of on release, so the file renders
+/// without waiting for the click to finish. The inner `mouse_area` publishes and captures the
+/// press, so the button keeps its hover styling but never reaches its own release action.
+fn press_to_open<'a>(
+    content: impl Into<Element<'a, Message>>,
+    padding: [u16; 2],
+    width: Length,
+    style: impl Fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style + 'a,
+    path: &Path,
+) -> Element<'a, Message> {
+    let message = Message::FileSelected(path.to_path_buf());
+    button(
+        iced::widget::mouse_area(container(content).padding(padding).width(width))
+            .on_press(message.clone()),
+    )
+    .padding(0)
+    .width(width)
+    .style(style)
+    .on_press(message)
     .into()
 }

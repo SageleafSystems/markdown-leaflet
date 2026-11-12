@@ -27,6 +27,7 @@ pub fn human_size(bytes: u64) -> String {
     }
 }
 
+#[derive(Debug)]
 pub struct Document {
     pub path: PathBuf,
     pub items: Vec<markdown::Item>,
@@ -76,28 +77,13 @@ impl Document {
         })
     }
 
-    /// Re-reads the file from disk if its mtime has advanced since it was
-    /// last loaded. Used by the live-reload poll; silently does nothing if
-    /// the file is missing or briefly unreadable (e.g. mid-write by an
-    /// editor), since the next tick will just try again.
-    pub fn reload_if_changed(&mut self) -> bool {
-        let Ok(modified) = std::fs::metadata(&self.path).and_then(|m| m.modified()) else {
-            return false;
-        };
-        if self.mtime == Some(modified) {
-            return false;
-        }
-        let Ok(text) = std::fs::read_to_string(&self.path) else {
-            return false;
-        };
-        self.items = markdown::parse(&text).collect();
-        self.outline = extract_outline(&self.items);
-        self.size = std::fs::metadata(&self.path)
-            .map(|m| m.len())
-            .unwrap_or(self.size);
-        self.raw = text;
-        self.mtime = Some(modified);
-        true
+    /// Whether the file's mtime has moved since it was last loaded, for the live-reload poll.
+    /// A missing or briefly unreadable file (e.g. mid-write by an editor) counts as unchanged;
+    /// the next tick will just try again.
+    pub fn is_stale(&self) -> bool {
+        std::fs::metadata(&self.path)
+            .and_then(|m| m.modified())
+            .is_ok_and(|modified| self.mtime != Some(modified))
     }
 }
 

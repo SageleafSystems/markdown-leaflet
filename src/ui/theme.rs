@@ -240,10 +240,13 @@ pub fn sidebar_card(appearance: Appearance) -> container::Style {
 }
 
 /// A translucent orange cue fades while a gutter handle is hovered or dragged.
+/// Peak alpha of the resize cue: present enough to find, quiet enough not to compete with content.
+const RESIZE_CUE_ALPHA: f32 = 0.3;
+
 pub fn resize_color(appearance: Appearance, opacity: f32) -> Color {
     let color = colors(appearance).resize;
     Color {
-        a: 0.48 * opacity,
+        a: RESIZE_CUE_ALPHA * opacity,
         ..color
     }
 }
@@ -251,21 +254,6 @@ pub fn resize_color(appearance: Appearance, opacity: f32) -> Color {
 pub fn resize_handle(appearance: Appearance, opacity: f32) -> container::Style {
     container::Style {
         background: (opacity > 0.0).then(|| Background::Color(resize_color(appearance, opacity))),
-        ..container::Style::default()
-    }
-}
-
-pub fn resize_grip_box(appearance: Appearance, opacity: f32) -> container::Style {
-    container::Style {
-        background: Some(Background::Color(Color {
-            a: opacity,
-            ..colors(appearance).background
-        })),
-        border: Border {
-            color: resize_color(appearance, opacity),
-            width: 1.0,
-            radius: 6.0.into(),
-        },
         ..container::Style::default()
     }
 }
@@ -472,8 +460,11 @@ pub fn sidebar_row(
 ) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     let c = colors(appearance);
     move |_theme, status| {
+        // Pressed keeps a fill so the highlight never drops out between hover and selection.
         let background = if selected {
             c.accent
+        } else if matches!(status, button::Status::Pressed) {
+            c.border
         } else if matches!(status, button::Status::Hovered) {
             c.surface_alt
         } else {

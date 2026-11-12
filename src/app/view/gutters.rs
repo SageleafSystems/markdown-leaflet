@@ -5,7 +5,7 @@ use crate::ui::icons::svg_icon;
 use crate::ui::press_area::PressArea;
 use crate::ui::theme::Appearance;
 use crate::ui::{icons, theme};
-use iced::widget::{Space, Stack, button, center, container, mouse_area, row, text};
+use iced::widget::{Space, button, container, mouse_area, row, text};
 use iced::{Alignment, Element, Fill, Padding};
 
 impl State {
@@ -19,51 +19,29 @@ impl State {
         width: f32,
     ) -> Element<'a, Message> {
         let appearance = self.appearance;
-        let resize_opacity = self.gutters.cue_opacity(GutterSide::Left);
-        container(card_with_resize_edge(
-            content,
-            appearance,
-            width,
-            resize_opacity,
-            Alignment::End,
-        ))
-        .padding(
-            Padding::default()
-                .top(SIDEBAR_WELL_MARGIN)
-                .left(SIDEBAR_WELL_MARGIN)
-                .bottom(SIDEBAR_WELL_MARGIN),
-        )
-        .height(Fill)
-        .style(move |_| theme::sidebar_well(appearance))
-        .into()
+        container(card(content, appearance, width))
+            .padding(
+                Padding::default()
+                    .top(SIDEBAR_WELL_MARGIN)
+                    .left(SIDEBAR_WELL_MARGIN)
+                    .bottom(SIDEBAR_WELL_MARGIN),
+            )
+            .height(Fill)
+            .style(move |_| theme::sidebar_well(appearance))
+            .into()
     }
 
-    /// The full-height target between a gutter card and the content. Its grip
-    /// appears while hovered or dragged, and global events continue the drag.
+    /// The full-height target between a gutter card and the content. Hovering or
+    /// dragging it fades in one full-height line; global events continue the drag.
     pub(crate) fn drag_handle(&self, side: GutterSide) -> Element<'_, Message> {
         let appearance = self.appearance;
         let opacity = self.gutters.cue_opacity(side);
         let line = container(Space::new().width(2).height(Fill))
             .style(move |_| theme::resize_handle(appearance, opacity));
-        let box_grip = container(svg_icon::<Message>(
-            icons::RESIZE_GRIP,
-            theme::resize_color(appearance, opacity),
-            14.0,
-        ))
-        .width(18)
-        .height(44)
-        .align_x(Alignment::Center)
-        .align_y(Alignment::Center)
-        .style(move |_| theme::resize_grip_box(appearance, opacity));
-        let mut visual = Stack::new().push(
-            container(line)
-                .width(Fill)
-                .height(Fill)
-                .align_x(Alignment::Center),
-        );
-        if opacity > 0.0 {
-            visual = visual.push(center(box_grip).width(Fill).height(Fill));
-        }
+        let visual = container(line)
+            .width(Fill)
+            .height(Fill)
+            .align_x(Alignment::Center);
         let area = mouse_area(container(visual).width(SIDEBAR_HANDLE_WIDTH).height(Fill))
             .interaction(iced::mouse::Interaction::ResizingHorizontally)
             .on_enter(Message::ResizeZoneEntered(side))
@@ -114,20 +92,9 @@ pub(crate) fn gutter_card<'a>(
     content: impl Into<Element<'a, Message>>,
     appearance: Appearance,
     width: f32,
-    resize_opacity: f32,
     flush_left: bool,
 ) -> Element<'a, Message> {
-    let body: Element<'a, Message> = if flush_left {
-        card_with_resize_edge(content, appearance, width, resize_opacity, Alignment::Start)
-    } else {
-        container(content)
-            .width(width)
-            .height(Fill)
-            .padding(12)
-            .style(move |_| theme::sidebar_card(appearance))
-            .into()
-    };
-    container(body)
+    container(card(content, appearance, width))
         .padding(if flush_left {
             Padding::default()
                 .top(SIDEBAR_WELL_MARGIN)
@@ -141,32 +108,17 @@ pub(crate) fn gutter_card<'a>(
         .into()
 }
 
-/// Paints the cue over the card's own border, so it does not add a second edge
-/// or consume preview width. A half-pixel inset covers the inner border pixel
-/// at fractional display scales; the vertical inset keeps rounded corners intact.
-pub(crate) fn card_with_resize_edge<'a>(
+/// A gutter's rounded, bordered card. The resize line lives in the divider
+/// beside it, not on the card's own border.
+fn card<'a>(
     content: impl Into<Element<'a, Message>>,
     appearance: Appearance,
     width: f32,
-    opacity: f32,
-    edge: Alignment,
 ) -> Element<'a, Message> {
-    let card = container(content)
+    container(content)
         .width(width)
         .height(Fill)
         .padding(12)
-        .style(move |_| theme::sidebar_card(appearance));
-    let cue = container(
-        container(Space::new().width(1).height(Fill))
-            .style(move |_| theme::resize_handle(appearance, opacity)),
-    )
-    .width(Fill)
-    .height(Fill)
-    .padding(match edge {
-        Alignment::Start => Padding::default().top(10).bottom(10).left(0.5),
-        Alignment::End => Padding::default().top(10).bottom(10).right(0.5),
-        Alignment::Center => Padding::default().top(10).bottom(10),
-    })
-    .align_x(edge);
-    Stack::new().push(card).push(cue).into()
+        .style(move |_| theme::sidebar_card(appearance))
+        .into()
 }

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Width arithmetic for gutters: limits, chrome overhead, and what still fits.
 
-use super::breakpoint::TWO_GUTTERS_FROM;
-
 pub const MIN_WIDTH: f32 = 180.0;
 pub const MAX_WIDTH: f32 = 480.0;
 pub const MIN_PREVIEW_WIDTH: f32 = 420.0;
@@ -17,10 +15,10 @@ pub fn gutter_overhead() -> f32 {
     WELL_MARGIN + TARGET_WIDTH
 }
 
-/// Whether two docked gutters leave the preview its minimum width.
-pub fn both_fit(window: f32, left: f32, right: f32) -> bool {
-    window >= TWO_GUTTERS_FROM
-        && window >= left + right + 2.0 * gutter_overhead() + MIN_PREVIEW_WIDTH
+/// Whether two docked gutters leave the preview its minimum width, in a window
+/// that allows two gutters at all.
+pub fn both_fit(two_gutters_allowed: bool, window: f32, left: f32, right: f32) -> bool {
+    two_gutters_allowed && window >= left + right + 2.0 * gutter_overhead() + MIN_PREVIEW_WIDTH
 }
 
 /// The widest a docked gutter may be; `other` is the second docked gutter's width.
@@ -42,8 +40,9 @@ mod tests {
     fn preview_and_two_gutter_budget() {
         let max = feasible_max(1120.0, Some(260.0));
         assert_eq!(max, 380.0);
-        assert!(both_fit(1120.0, 260.0, 380.0));
-        assert!(!both_fit(1120.0, 260.0, 400.0));
+        assert!(both_fit(true, 1120.0, 260.0, 380.0));
+        assert!(!both_fit(true, 1120.0, 260.0, 400.0));
+        assert!(!both_fit(false, 1400.0, 260.0, 220.0));
         assert_eq!(feasible_max(900.0, None), 450.0);
     }
 
