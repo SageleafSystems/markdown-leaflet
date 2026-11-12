@@ -28,7 +28,13 @@ serde = { version = "1.0.229", features = ["derive"] }
 toml = "1.1.8"
 toml_edit = "0.25.2"
 thiserror = "2.0.21"
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["rt", "time"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = "0.17"
+
+# Dependencies (iced layout, text shaping, the markdown parser) are far too slow unoptimized
+# to preview large documents, so optimize them even in dev builds. Our own crate stays fast to
+# rebuild.
+[profile.dev.package."*"]
+opt-level = 3

@@ -72,6 +72,13 @@ impl GutterState {
         self.active = side;
     }
 
+    pub fn close(&mut self, side: GutterSide) {
+        match side {
+            GutterSide::Left => self.sidebar_visible = false,
+            GutterSide::Right => self.inspector_visible = false,
+        }
+    }
+
     pub fn set_width(&mut self, side: GutterSide, width: f32) {
         match side {
             GutterSide::Left => self.sidebar_width = width,

@@ -109,13 +109,19 @@ pub fn plan(viewport: Viewport, intent: PanelIntent) -> LayoutPlan {
     // In a compact window Files becomes a strip that takes no width from the
     // preview, so it no longer competes with the right gutter for the space.
     let compact = breakpoint == Breakpoint::Compact;
-    let (show_left, show_right) =
-        if !compact && left_open && right_open && !budget::both_fit(width, left_width, right_width)
-        {
-            (active == GutterSide::Left, active == GutterSide::Right)
-        } else {
-            (left_open, right_open)
-        };
+    let (show_left, show_right) = if !compact
+        && left_open
+        && right_open
+        && !budget::both_fit(
+            viewport.allows_two_gutters(),
+            width,
+            left_width,
+            right_width,
+        ) {
+        (active == GutterSide::Left, active == GutterSide::Right)
+    } else {
+        (left_open, right_open)
+    };
     let left = match (show_left, breakpoint) {
         (false, _) => Placement::Hidden,
         (true, Breakpoint::Compact) => Placement::Strip,
@@ -172,6 +178,23 @@ mod tests {
             (Placement::Docked, Placement::Docked)
         );
         assert!(plan.both_docked());
+    }
+
+    #[test]
+    fn two_gutters_stay_docked_just_below_the_threshold_after_a_resize() {
+        let held = Viewport::new(1200.0).resized(1100.0);
+        let plan = super::plan(held, intent(true, true, GutterSide::Left));
+        assert!(plan.both_docked());
+        // The stateless viewport at that width has no history, so only one fits.
+        assert!(!at(1100.0, intent(true, true, GutterSide::Left)).both_docked());
+    }
+
+    #[test]
+    fn a_held_viewport_still_protects_the_preview() {
+        let held = Viewport::new(1200.0).resized(1100.0);
+        let mut wide = intent(true, true, GutterSide::Left);
+        wide.right_width = 400.0;
+        assert!(!super::plan(held, wide).both_docked());
     }
 
     #[test]

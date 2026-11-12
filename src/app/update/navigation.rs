@@ -26,8 +26,13 @@ impl State {
             }
             Message::SearchChanged(new_query) => {
                 if let Mode::Folder { query, .. } = &mut self.mode {
+                    // Only the first character reveals Files; later keystrokes must not
+                    // pull it back over a panel the user has since switched to.
+                    let starting = query.trim().is_empty() && !new_query.trim().is_empty();
                     *query = new_query;
-                    self.gutters.reveal(GutterSide::Left);
+                    if starting {
+                        self.gutters.reveal(GutterSide::Left);
+                    }
                     self.nav.cursor = None;
                     self.nav.invalidate_pending();
                 }
@@ -149,5 +154,52 @@ impl State {
         } else {
             Task::none()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::Viewport;
+    use std::path::PathBuf;
+
+    fn folder_state() -> State {
+        let mut state = State::blank();
+        state.viewport = Viewport::new(900.0);
+        state.mode = Mode::Folder {
+            root: PathBuf::from("/notes"),
+            files: Vec::new(),
+            query: String::new(),
+            selected: None,
+        };
+        state.gutters.sidebar_visible = true;
+        state.gutters.inspector_visible = true;
+        state.gutters.active = GutterSide::Right;
+        state
+    }
+
+    #[test]
+    fn the_first_character_reveals_files() {
+        let mut state = folder_state();
+        let _ = state.update_navigation(Message::SearchChanged("a".into()));
+        assert_eq!(state.gutters.active, GutterSide::Left);
+    }
+
+    #[test]
+    fn later_keystrokes_do_not_pull_files_back_over_another_panel() {
+        let mut state = folder_state();
+        let _ = state.update_navigation(Message::SearchChanged("a".into()));
+        state.gutters.reveal(GutterSide::Right);
+        let _ = state.update_navigation(Message::SearchChanged("ab".into()));
+        assert_eq!(state.gutters.active, GutterSide::Right);
+    }
+
+    #[test]
+    fn clearing_the_search_does_not_reveal_files() {
+        let mut state = folder_state();
+        let _ = state.update_navigation(Message::SearchChanged("a".into()));
+        state.gutters.reveal(GutterSide::Right);
+        let _ = state.update_navigation(Message::SearchChanged(String::new()));
+        assert_eq!(state.gutters.active, GutterSide::Right);
     }
 }

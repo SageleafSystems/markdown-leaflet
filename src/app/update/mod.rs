@@ -40,6 +40,8 @@ impl State {
             Message::FolderPoll => self.update_files(message),
             Message::FolderScanned(..) => self.update_files(message),
             Message::FileSelected(..) => self.update_files(message),
+            Message::DocumentLoaded(..) => self.update_files(message),
+            Message::DocumentReloaded(..) => self.update_files(message),
             Message::NavCommit(..) => self.update_navigation(message),
             Message::ToggleFolder(..) => self.update_navigation(message),
             Message::SearchChanged(..) => self.update_navigation(message),

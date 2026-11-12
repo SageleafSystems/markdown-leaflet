@@ -14,6 +14,10 @@ use crate::ui::theme::{Appearance, AppearanceKind};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+// `Mode` is one long-lived value in `State`, never stored in bulk, so the Folder
+// variant's size costs nothing; boxing it would only add an indirection. Windows
+// lays `Document` out just over clippy's 200-byte threshold.
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum Mode {
     Welcome,
     Folder {
@@ -59,6 +63,9 @@ pub(crate) struct NavState {
     /// Identifies the latest pending cursor move, so a superseded delayed open is discarded.
     pub(crate) generation: u64,
     pub(crate) scan_in_flight: bool,
+    /// Identifies the latest file open, so a slower earlier load cannot replace a newer one.
+    pub(crate) load_generation: u64,
+    pub(crate) reload_in_flight: bool,
     pub(crate) expanded: BTreeSet<PathBuf>,
 }
 

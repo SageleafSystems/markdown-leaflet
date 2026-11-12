@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Opening files and folders, rescans, reloads, and external programs.
 
+use crate::app::message::LoadedDocument;
 use crate::app::{ErrorNotice, FindState, Message, Mode, State};
-use crate::domain::document::Document;
 use crate::domain::folder::expand_file_ancestors;
 use crate::domain::recent::{RecentItem, RecentKind};
 use crate::domain::walk::collect_markdown_files;
@@ -112,10 +112,28 @@ impl State {
             Message::FileSelected(path) => {
                 self.nav.cursor = Some(path.clone());
                 self.nav.invalidate_pending();
+                if !matches!(self.mode, Mode::Folder { .. }) {
+                    return Task::none();
+                }
+                self.nav.load_generation = self.nav.load_generation.wrapping_add(1);
+                let generation = self.nav.load_generation;
+                Task::perform(LoadedDocument::load(path), move |loaded| {
+                    Message::DocumentLoaded(generation, loaded)
+                })
+            }
+            Message::DocumentLoaded(generation, loaded) => {
+                if generation != self.nav.load_generation {
+                    return Task::none();
+                }
+                let Some(result) = loaded.take() else {
+                    return Task::none();
+                };
                 let mut recent_folder = None;
+                let mut opened = None;
                 if let Mode::Folder { selected, .. } = &mut self.mode {
-                    match Document::open(path.clone()) {
+                    match result {
                         Ok(doc) => {
+                            opened = Some(doc.path.clone());
                             *selected = Some(doc);
                             self.find = FindState::default();
                             self.error = None;
@@ -124,14 +142,13 @@ impl State {
                             }
                         }
                         Err(err) => {
-                            self.error = Some(ErrorNotice::new(
-                                err,
-                                Some(Message::FileSelected(path.clone())),
-                            ))
+                            let path = err.path.clone();
+                            self.error =
+                                Some(ErrorNotice::new(err, Some(Message::FileSelected(path))))
                         }
                     }
                 }
-                if let Some(root) = recent_folder {
+                if let (Some(root), Some(path)) = (recent_folder, opened) {
                     expand_file_ancestors(&root, &path, &mut self.nav.expanded);
                     self.remember(RecentKind::Folder, root, Some(path));
                 }
@@ -147,12 +164,38 @@ impl State {
                 Task::none()
             }
             Message::ReloadPoll => {
+                if self.nav.reload_in_flight {
+                    return Task::none();
+                }
+                let Mode::Folder {
+                    selected: Some(doc),
+                    ..
+                } = &self.mode
+                else {
+                    return Task::none();
+                };
+                if !doc.is_stale() {
+                    return Task::none();
+                }
+                self.nav.reload_in_flight = true;
+                Task::perform(
+                    LoadedDocument::load(doc.path.clone()),
+                    Message::DocumentReloaded,
+                )
+            }
+            Message::DocumentReloaded(loaded) => {
+                self.nav.reload_in_flight = false;
+                // An unreadable file is retried on the next tick, as when it was mid-write.
+                let Some(Ok(reloaded)) = loaded.take() else {
+                    return Task::none();
+                };
                 if let Mode::Folder {
                     selected: Some(doc),
                     ..
                 } = &mut self.mode
-                    && doc.reload_if_changed()
+                    && doc.path == reloaded.path
                 {
+                    *doc = reloaded;
                     self.refresh_find();
                 }
                 Task::none()

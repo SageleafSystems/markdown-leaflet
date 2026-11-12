@@ -2,14 +2,13 @@
 //! Window geometry: tracks the viewport and keeps in-flight drags within budget.
 
 use crate::app::{Message, State};
-use crate::layout::Viewport;
 use iced::Task;
 
 impl State {
     pub(crate) fn update_layout(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::WindowResized(size) => {
-                self.viewport = Viewport::new(size.width);
+                self.viewport = self.viewport.resized(size.width);
                 if let Some(side) = self.gutters.drag.map(|drag| drag.side) {
                     let max_width = self.layout_plan().drag_max(side);
                     if let Some(drag) = &mut self.gutters.drag {
