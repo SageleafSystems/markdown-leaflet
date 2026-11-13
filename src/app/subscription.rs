@@ -2,6 +2,9 @@
 use crate::app::{FOLDER_POLL_INTERVAL, Message, Mode, RELOAD_POLL_INTERVAL, State};
 use crate::gutter;
 
+/// One frame of drag auto-scroll, about 60 per second.
+const AUTOSCROLL_FRAME: std::time::Duration = std::time::Duration::from_millis(16);
+
 impl State {
     /// Polls for on-disk changes to whichever document is currently shown,
     /// so edits made in another editor show up without reopening the file.
@@ -33,6 +36,16 @@ impl State {
             _ => None,
         });
 
+        let history_buttons = iced::event::listen_with(|event, _status, _window| match event {
+            iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Back)) => {
+                Some(Message::HistoryBack)
+            }
+            iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Forward)) => {
+                Some(Message::HistoryForward)
+            }
+            _ => None,
+        });
+
         // Only live while a drag is in progress. Global move and release
         // events keep tracking after the cursor leaves the divider target.
         let sidebar_drag = if self.gutters.drag.is_some() {
@@ -55,6 +68,12 @@ impl State {
             iced::Subscription::none()
         };
 
+        let autoscroll = if self.selecting && self.autoscroll != 0.0 {
+            iced::time::every(AUTOSCROLL_FRAME).map(|_| Message::AutoScrollTick)
+        } else {
+            iced::Subscription::none()
+        };
+
         let window_resize =
             iced::window::resize_events().map(|(_id, size)| Message::WindowResized(size));
 
@@ -63,8 +82,10 @@ impl State {
             reload_poll,
             folder_poll,
             keyboard,
+            history_buttons,
             sidebar_drag,
             resize_fade,
+            autoscroll,
         ];
         #[cfg(target_os = "macos")]
         return iced::Subscription::batch([

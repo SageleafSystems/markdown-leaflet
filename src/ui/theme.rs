@@ -239,6 +239,17 @@ pub fn sidebar_card(appearance: Appearance) -> container::Style {
     }
 }
 
+/// The highlight painted behind a drag-selected run of rendered text, as a
+/// translucent accent so the text's own color still reads on top of it —
+/// the same idea as the active find match, at lower opacity so it doesn't
+/// compete with it when both land on the same text.
+pub fn selection_background(appearance: Appearance) -> Color {
+    Color {
+        a: 0.35,
+        ..colors(appearance).accent
+    }
+}
+
 /// A translucent orange cue fades while a gutter handle is hovered or dragged.
 /// Peak alpha of the resize cue: present enough to find, quiet enough not to compete with content.
 const RESIZE_CUE_ALPHA: f32 = 0.3;
@@ -362,7 +373,6 @@ pub fn tooltip_panel(appearance: Appearance) -> container::Style {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
 pub fn menu_popup(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
     container::Style {
@@ -384,7 +394,6 @@ pub fn menu_popup(appearance: Appearance) -> container::Style {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
 pub fn menu_item(appearance: Appearance) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     let c = colors(appearance);
     move |_theme, status| {

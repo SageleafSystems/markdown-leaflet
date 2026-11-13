@@ -15,4 +15,22 @@ Gitea issues are the primary way this repo tracks work: features, UX fixes, and 
 - `tea issues edit -L <label>` reports success without applying the label. Add labels through the API using the label's id from `tea labels list`: `tea api -X POST repos/SageleafSystems/markdown-preview-rust/issues/<n>/labels -d '{"labels":[<id>]}'`. Remove one with `tea api -X DELETE …/issues/<n>/labels/<id>`.
 - Branch per issue off `main` (for example `issue-<n>-short-name`), and end the commit message body with `Refs #<n>`. When the work lands, comment with the fixing commit, remove the status label, and close the issue. Verify label and state changes by reading the issue back.
 
+## Commit messages
+
+Use Conventional Commits: a `type(scope): summary` subject in the imperative, under 72 characters. Types are `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, and `chore`; the scope names the area touched (`preview`, `nav`, `gutters`, `menu`, `find`, `theme`, `agents`). The body is a one- or two-sentence summary of what the change does for the user, then a succinct bullet list of the notable changes. Close with `Refs #<n>` when there is an issue, then the co-author trailer.
+
+```text
+feat(preview): select and copy rendered Markdown text
+
+Drag across the rendered preview to highlight text and copy it with
+Ctrl/Cmd+C, the way selecting text on a web page works.
+
+- Add a pure selection model in domain/selection.rs with range tests.
+- Copy with Ctrl/Cmd+C; clear with Escape.
+
+Refs #26
+```
+
+## Code layout
+
 Keep filesystem and folder rules in their existing modules. Add a `Message` in `src/app/message.rs` for new user actions, and handle it in the matching `src/app/update/` module (route it in `update/mod.rs`). Keep `src/app/view/` free of state transitions; keep `src/domain/` free of `iced` widgets. Keep the `iced` views focused on rendering current state.

@@ -99,6 +99,10 @@ pub fn resolve(scopes: &[Scope], chord: &Chord) -> Option<Command>
 | Move through files | `↑` / `↓` | View |
 | Expand / collapse | `→` / `←` | View |
 | Toggle folder | `Tab` | View |
+| Select all preview text | `Ctrl/⌘ A` | View |
+| Copy selected text | `Ctrl/⌘ C`, `Ctrl Insert` | View |
+| Find selected text | `Ctrl/⌘ E` | View |
+| Close context menu | `Escape` | Menu |
 
 `Ctrl+B` does nothing on Linux today, and it is the common sidebar toggle in VS Code and many macOS apps. `Ctrl/⌘ /` and the Alt chords can vary by keyboard layout, so match on the logical key and verify on both desktops.
 

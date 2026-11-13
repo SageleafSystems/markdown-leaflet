@@ -44,7 +44,12 @@ To build without installing, run `cargo build --release --locked`; the binary is
 | Next / previous match      | Ctrl/⌘ G / Ctrl/⌘ Shift G |
 | Focus folder search        | Ctrl/⌘ Shift F            |
 | Move through visible files | ↑ / ↓                     |
+| Select all preview text    | Ctrl/⌘ A                  |
+| Copy selected text         | Ctrl/⌘ C or Ctrl Insert   |
+| Find the selected text     | Ctrl/⌘ E                  |
 | Quit                       | Ctrl/⌘ Q                  |
+
+Drag across the preview to select text, shift+click to extend a selection, double-click for a word, and triple-click for a paragraph. Right-click the preview for copy, select, find, and link actions. On Linux a selection also fills the primary selection, so middle-click pastes it elsewhere.
 
 Folders start collapsed. Folder search matches filenames or relative paths. Selecting a search result expands its ancestor folders. Document Find highlights matches in rendered text and wraps when moving between results; Escape closes its bar. Open documents are checked for edits about every 600 ms, and open folders are rescanned about every 3 seconds. Recent paths are stored locally in the OS configuration directory.
 

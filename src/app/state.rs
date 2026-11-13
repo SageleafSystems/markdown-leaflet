@@ -4,13 +4,19 @@ use crate::app::Message;
 use crate::config::{Config, ConfigError};
 use crate::domain::document::Document;
 use crate::domain::folder::expand_file_ancestors;
+use crate::domain::history::History;
 use crate::domain::recent;
 use crate::domain::recent::{RecentItem, RecentKind};
+use crate::domain::selection::{BlockId, Selection};
 use crate::domain::workspace::{SelectionIssue, Workspace};
 use crate::gutter::{GutterSide, GutterState};
 use crate::layout::{self, LayoutPlan, Viewport};
 use crate::platform::opener::{Opener, SystemOpener};
+use crate::ui::find_viewer;
+use crate::ui::images::ImageStore;
 use crate::ui::theme::{Appearance, AppearanceKind};
+use iced::Point;
+use iced::widget::markdown;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -54,6 +60,20 @@ pub(crate) struct State {
     pub(crate) nav: NavState,
     pub(crate) recents: Vec<RecentItem>,
     pub(crate) menus: MenuState,
+    /// The current drag-selected range over the rendered preview, if any;
+    /// persists after mouse-up so it stays visible and copyable.
+    pub(crate) selection: Option<Selection>,
+    /// Whether the mouse button is currently down over a selectable leaf,
+    /// i.e. whether pointer moves should extend `selection`.
+    pub(crate) selecting: bool,
+    /// Pixels per frame the preview scrolls during a drag near its edge.
+    pub(crate) autoscroll: f32,
+    /// The plain text of every selectable leaf in the current document, by
+    /// `BlockId`, refreshed whenever the document (re)loads; read back by
+    /// `Message::CopySelection`.
+    pub(crate) leaves: Vec<(BlockId, String)>,
+    /// The local images of the open document and their load states.
+    pub(crate) images: ImageStore,
 }
 
 /// Folder-tree cursor, expansion, and rescan bookkeeping.
@@ -67,6 +87,13 @@ pub(crate) struct NavState {
     pub(crate) load_generation: u64,
     pub(crate) reload_in_flight: bool,
     pub(crate) expanded: BTreeSet<PathBuf>,
+    /// Documents visited this session, for Back and Forward.
+    pub(crate) history: History,
+    /// The history index a pending Back/Forward load will land on.
+    pub(crate) history_target: Option<usize>,
+    /// The preview's last read vertical scroll offset, read just before a
+    /// navigation so the document being left can be restored later.
+    pub(crate) scroll_y: f32,
 }
 
 impl NavState {
@@ -84,6 +111,31 @@ pub(crate) struct MenuState {
     pub(crate) active: Option<AppMenu>,
     #[cfg(not(target_os = "macos"))]
     pub(crate) recent_open: bool,
+    pub(crate) context: Option<ContextMenu>,
+    /// The link under a right-click, reported by the preview leaf just before
+    /// the surrounding area opens the menu; consumed by that open.
+    pub(crate) context_link: Option<markdown::Uri>,
+    /// The drawn image under a right-click, reported the same way as `context_link`.
+    pub(crate) context_image: Option<PathBuf>,
+}
+
+/// An open right-click menu: where it was opened and what it offers.
+pub(crate) struct ContextMenu {
+    pub(crate) position: Point,
+    pub(crate) entries: Vec<ContextEntry>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum ContextEntry {
+    /// A row; a `None` message renders it disabled.
+    Item {
+        label: &'static str,
+        /// An `ui::icons` fragment drawn in the leading column.
+        icon: Option<&'static str>,
+        shortcut: Option<&'static str>,
+        message: Option<Message>,
+    },
+    Divider,
 }
 
 #[derive(Default)]
@@ -152,6 +204,11 @@ impl State {
             nav: NavState::default(),
             recents: recent::load(),
             menus: MenuState::default(),
+            selection: None,
+            selecting: false,
+            autoscroll: 0.0,
+            leaves: Vec::new(),
+            images: ImageStore::default(),
         };
 
         // Skip the picker when launched with a path argument.
@@ -181,6 +238,11 @@ impl State {
             nav: NavState::default(),
             recents: Vec::new(),
             menus: MenuState::default(),
+            selection: None,
+            selecting: false,
+            autoscroll: 0.0,
+            leaves: Vec::new(),
+            images: ImageStore::default(),
         }
     }
 
@@ -268,10 +330,17 @@ impl State {
             selected,
         };
         self.gutters.reveal(GutterSide::Left);
+        self.nav.history.clear();
+        self.nav.history_target = None;
+        self.nav.scroll_y = 0.0;
+        if let Some(path) = &selected_path {
+            self.nav.history.visit(path.clone());
+        }
         self.nav.cursor = selected_path;
         self.nav.invalidate_pending();
         self.nav.scan_in_flight = false;
         self.error = restore_error;
+        self.refresh_selection();
     }
 
     /// Where each panel sits at the current window width.
@@ -304,6 +373,20 @@ impl State {
             Mode::Welcome => None,
             Mode::Folder { selected, .. } => selected.as_ref(),
         }
+    }
+
+    /// Clears any selection and recomputes `leaves` from the current
+    /// document, called whenever it's replaced (opened or reloaded) since a
+    /// stale selection or leaf text would no longer line up with it.
+    pub(crate) fn refresh_selection(&mut self) {
+        self.menus.context = None;
+        self.selection = None;
+        self.selecting = false;
+        self.autoscroll = 0.0;
+        self.leaves = self
+            .current_document()
+            .map(|doc| find_viewer::leaf_texts(&doc.items, self.appearance))
+            .unwrap_or_default();
     }
 }
 

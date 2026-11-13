@@ -50,8 +50,7 @@ rounded:
   lg: "8px"
   pill: "999px"
 spacing:
-  2xs: "2px"
-  xs: "6px"
+  xs: "4px"
   sm: "8px"
   md: "12px"
   lg: "16px"
@@ -64,11 +63,11 @@ components:
   icon-button-active:
     backgroundColor: "{colors.accent-dark}"
     rounded: "{rounded.sm}"
-    padding: "6px"
+    padding: "8px"
   search-pill:
     backgroundColor: "{colors.surface-alt-dark}"
     rounded: "{rounded.pill}"
-    padding: "6px 14px"
+    padding: "8px 12px"
 ---
 
 # Design System: Markdown Preview
@@ -131,15 +130,19 @@ App chrome and navigation use `CHROME_FONT_SCALE` (currently `1.12`) in `src/app
 
 ## Layout
 
-The document has a left and a right gutter. The left gutter shows Files; the right gutter has permanent icon-and-label Outline and Details tabs and shows one at a time. A single toolbar button reveals or hides the right gutter without changing its tab. Ctrl+Page Up and Ctrl+Page Down cycle the right tabs and reveal the gutter. Opening a single file shows its parent folder in Files, with that file highlighted. Both gutters are resizable from 180–480px, with 12px internal padding and 10px surrounding wells. The document fills the remaining width with 12px internal padding. Below 1120px, or when the adjusted gutter widths would leave less than 420px for the preview, only the most recently activated gutter appears when both are open. Two docked gutters, once shown, hold down to 1088px before one gives way, so resizing around 1120px does not flicker. Closing the visible gutter in a window that shows only one closes the other too, so a hidden panel never appears in its place. Typing the first character in the toolbar search reveals Files; later keystrokes and clearing the field leave the panels alone. Below 720px the Files gutter, if open, becomes a mini-nav strip above the document: one horizontally scrolling row of file chips (relative path, selected chip in the accent pill) on a `surface-alt` fill with a 1px divider beneath, following the toolbar search filter. The right gutter overlays the document there so it remains reachable without squeezing the preview, and the strip stays above it. A gutter's stored width shrinks to keep 420px for the preview and returns when the window widens. All thresholds are defined once in `src/layout/breakpoint.rs`. Dragging stays continuous and preserves at least 420px for the side-by-side preview. On release, widths within 14px of an eligible 180, 220, 260, 320, 400, or 480px anchor settle there; other widths remain exact. The toolbar is pinned above all content and never scrolls. It uses one row in wide windows. Below 900px, search spans a second row while actions remain visible in the first. Below 560px, Open With joins search on the second row so the icon actions stay visible. The search field fills the width available to it in these compact layouts. Its Open control remains available in every mode. Recent entries in in-window menus use short labels so long paths do not widen the controls; the macOS system menu retains full path context. A subtle footer surface with a thin top divider shows file and heading counts on the left, and the app name and version on the right.
+### Spacing scale
+
+The base spacing unit is 8px (`layout/spacing.rs`: `UNIT`), with 4px (`HALF`) as the finest step; every new gap, margin, or inset is a multiple of 4px and named from that module or a constant built on it, never a bare pixel literal. Structural gaps are one unit: the well around a gutter card and the space between the preview's scrollbar and a docked right card are both 8px, so they always match. The preview text inset is 12px (1.5 units) and the space beside the scrollbar 16px (2 units). Controls share named sizes in `layout/spacing.rs`: icon buttons, pills, search, and gutter tabs pad 8px × 12px; sibling controls and icon-to-label gaps are 8px, tightly related controls 4px, and groups of related content 16px; gutter cards pad 12px. Menus and lists are the exception: their rows are deliberately dense, so each keeps its own named set (`spacing::menu`, `spacing::list`) and does not follow the grid. Menu rows are 1px apart with 6px × 8px padding in a panel padded 5px; file and folder rows are 2px apart with 4px × 8px padding and a 14px indent per level; outline rows pad 7px × 8px with a 12px indent per level. Take a menu or list size from its set, never from a literal.
+
+The document has a left and a right gutter. The left gutter shows Files; the right gutter has permanent icon-and-label Outline and Details tabs and shows one at a time. A single toolbar button reveals or hides the right gutter without changing its tab. Ctrl+Page Up and Ctrl+Page Down cycle the right tabs and reveal the gutter. Opening a single file shows its parent folder in Files, with that file highlighted. Both gutters are resizable from 180–480px, with 12px internal padding and 8px surrounding wells. The document fills the remaining width with 12px internal padding. Below 1120px, or when the adjusted gutter widths would leave less than 420px for the preview, only the most recently activated gutter appears when both are open. Two docked gutters, once shown, hold down to 1088px before one gives way, so resizing around 1120px does not flicker. Closing the visible gutter in a window that shows only one closes the other too, so a hidden panel never appears in its place. Typing the first character in the toolbar search reveals Files; later keystrokes and clearing the field leave the panels alone. Below 720px the Files gutter, if open, becomes a mini-nav strip above the document: one horizontally scrolling row of file chips (relative path, selected chip in the accent pill) on a `surface-alt` fill with a 1px divider beneath, following the toolbar search filter. The right gutter overlays the document there so it remains reachable without squeezing the preview, and the strip stays above it. A gutter's stored width shrinks to keep 420px for the preview and returns when the window widens. All thresholds are defined once in `src/layout/breakpoint.rs`. Dragging stays continuous and preserves at least 420px for the side-by-side preview. On release, widths within 14px of an eligible 180, 220, 260, 320, 400, or 480px anchor settle there; other widths remain exact. The toolbar is pinned above all content and never scrolls. It uses one row in wide windows. Below 900px, search spans a second row while actions remain visible in the first. Below 560px, Open With joins search on the second row so the icon actions stay visible. The search field fills the width available to it in these compact layouts. Its Open control remains available in every mode. Recent entries in in-window menus use short labels so long paths do not widen the controls; the macOS system menu retains full path context. A subtle footer surface with a thin top divider shows file and heading counts on the left, and the app name and version on the right.
 
 On macOS, the application menu bar groups About and Quit under the app name, opening and recent locations under File, panels and appearance under View, and shortcuts under Help. On Linux, compact File, View, and Help titles sit above the toolbar and open 230px floating command menus with separators, checkmarks, and shortcuts. Once a menu is open, hovering another title switches to it. Hovering Open Recent opens its submenu, which sits beside File or replaces it in windows narrower than 490px. Recent names stay on one line inside the panel. The toolbar Open control opens the same File menu. Clicking outside or pressing Escape closes the menu. Reload Theme reads the configured palette from disk; appearance choices are saved in the TOML config.
 
 ### Tooltips
-Toolbar icon buttons show a hover tooltip below the control: a 6px-radius chip with a 1px `border`, `surface-alt` fill, `text` color, 4px × 8px padding, a 6px gap from the button, and a soft shadow so it reads over any content. Text is 11px × chrome scale, one line.
+Toolbar icon buttons show a hover tooltip below the control: a 6px-radius chip with a 1px `border`, `surface-alt` fill, `text` color, 4px × 8px padding, an 8px gap from the button, and a soft shadow so it reads over any content. Text is 11px × chrome scale, one line.
 
 ### Sidebar Well
-The left gutter sits in a 10px `background`-colored gap along the window's left edge, top, and bottom — a "well" — rather than flush against them. A 20px full-height resize target sits directly against its right card edge. The target is invisible at rest but always uses the horizontal resize cursor and accepts a press. Hover or drag reveals one full-height 2px orange line, centered in the target and spanning the whole gutter rather than the card's own border; the cursor change and that line are the only cues. The line uses a 130ms ease-in opacity fade in both directions and remains visible through an active drag even after the pointer leaves the target. The card keeps its normal border throughout. The right gutter uses the same line and rounded card in a 10px well, with its resize target on the left edge. Both appearances use identical geometry.
+The left gutter sits in a 8px `background`-colored gap along the window's left edge, top, and bottom — a "well" — rather than flush against them. An 8px full-height resize target is laid over the card's own right edge, on its inner padding, so it takes no layout width and never covers content. The target is invisible at rest but always uses the horizontal resize cursor and accepts a press. Hover or drag reveals one full-height 2px orange line, drawn on the card's outer edge and spanning the whole gutter; the cursor change and that line are the only cues. The line uses a 130ms ease-in opacity fade in both directions and remains visible through an active drag even after the pointer leaves the target. The card keeps its normal border throughout. The right gutter uses the same line and rounded card in an 8px well, with its resize target over the card's left edge. Both appearances use identical geometry.
 
 ## Elevation & Depth
 
@@ -173,14 +176,14 @@ Small, consistent corner radii: 6px on buttons and selectable rows, 7px on the "
 - **Folder list:** nested folders form an indented tree and start collapsed; the indent sits outside the highlight, which starts at the row's own icon. Each folder uses SVG disclosure and folder icons. Names and relative paths that do not fit the gutter end in an ellipsis instead of wrapping, and re-fit as the gutter is resized. Arrow Up/Down highlights visible folder and file rows; Arrow Right expands a folder, Arrow Left collapses it or moves to its parent, and Tab toggles a highlighted folder. Keyboard file movement waits 160ms before opening a preview. Search results show a muted relative parent path under each filename; selecting a result opens its ancestor folders. Empty folders and searches with no matches explain the state in place of a blank list.
 
 ### Search Pill
-- **Style:** `surface-alt` background, 1px `border`, 999px (full pill) radius, 6px/14px padding. A magnifying-glass icon (`text-muted`) sits inline at 14px, and the nested text input is rendered transparent so the pill reads as one shape, not an input-inside-a-box.
+- **Style:** `surface-alt` background, 1px `border`, 999px (full pill) radius, 8px/12px padding. A magnifying-glass icon (`text-muted`) sits inline at 14px, and the nested text input is rendered transparent so the pill reads as one shape, not an input-inside-a-box.
 
 ### "Open With" Control
-- **Style:** pencil icon (`text-muted`, 14px) beside a bordered `pick_list`, 7px radius, 1px `border` (accent-green on hover/open), 6px/10px padding, 13px text. Shows the "Open With" placeholder, never a remembered previous choice — there's no single "current editor" to reflect.
+- **Style:** pencil icon (`text-muted`, 14px) beside a bordered `pick_list`, 7px radius, 1px `border` (accent-green on hover/open), 8px/12px padding, 13px text. Shows the "Open With" placeholder, never a remembered previous choice — there's no single "current editor" to reflect.
 - **Menu:** `surface` background, 8px radius, 1px `border`, the one shadow in the system (see Elevation & Depth). Selected-row highlight is solid accent green with `on-accent` text, matching sidebar rows.
 
 ### Inspector Panel
-- **Shape:** 220px default card width, resizable from 180–480px, 10px radius, 1px border, 12px internal padding, 10px outer well, 14px row spacing.
+- **Shape:** 220px default card width, resizable from 180–480px, 10px radius, 1px border, 12px internal padding, 8px outer well, 16px row spacing.
 - **Content:** an 11px `text-muted` "DOCUMENT DETAILS" section label, then label/value pairs (Name, Location, Size, Modified, Headings, Words) — each an 11px muted label over a 13px value line.
 
 ### Error Banner
@@ -199,3 +202,11 @@ Small, consistent corner radii: 6px on buttons and selectable rows, 7px on the "
 - **Don't** add shadows to panels (toolbar, sidebars, inspector). Boundaries are borders; floating menus are the sanctioned exception.
 - **Don't** use emoji or Unicode glyphs as icons — every glyph in the toolbar, sidebar, and lists is a drawn SVG from `src/ui/icons.rs`.
 - **Don't** draw custom traffic lights or a unified title bar. The app styles everything *below* the OS-drawn window chrome, not the chrome itself.
+
+## Rendered Markdown
+
+Headings, list bullets, and ordered-list numbers use the theme `accent`; body text, links, and code keep their own colors. Line height follows the golden ratio and tracks the width of the text column: body leading is `1 + fill/φ`, where `fill` is the column width over φ⁷ em (about 60–70 characters), clamped between 1.25 and φ (1.618). Headings and code lines use that leading scaled toward 1 by φ. Back and Forward chevrons follow the sidebar toggle in the toolbar and dim, with no press action, when there is nowhere to go. Links to a Markdown file inside the open folder replace the current document; other links open in the system handler.
+
+The preview pane has no padding at all. Its scrollbar sits on the pane's edge against the window edge, or 8 px (`RIGHT_GAP`, the same as the well) from a docked right gutter's card, rather than floating inside the pane, and the scrolled text runs under the toolbar and down to the window's bottom, so it is cut off at those edges with no gap. Only the scrolled content is inset, by 12 px on the left (`PREVIEW_INSET`) and 16 px on the right beside the scrollbar. The find bar uses the same left inset.
+
+Images are drawn at their natural size and shrink, keeping their aspect ratio, to the width of the text column; they never scale up. Raster images get the same corner radius as the spacing unit's half; SVGs are drawn as they are. While an image decodes, a muted "Loading image…" box in the code-block surface holds its place. An image that cannot be shown (missing, outside the open folder, remote, unsupported, too large, or corrupt) becomes that same surface with its alt text and a muted one-line reason; a working image shows no caption. The alt text stays selectable and searchable either way.

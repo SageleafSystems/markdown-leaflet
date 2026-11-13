@@ -4,6 +4,7 @@
 use crate::app::{Message, State};
 use crate::ui::find_viewer::FindViewer;
 use crate::ui::locate_heading::{DOC_SCROLL, LocateHeading};
+use crate::ui::selectable_text::Drag;
 use crate::ui::theme;
 use iced::widget::markdown;
 use iced::{Element, Task};
@@ -58,7 +59,14 @@ impl State {
                 theme::palette(self.appearance),
             ));
             for (index, item) in doc.items.iter().enumerate() {
-                let viewer = FindViewer::new(&self.find.query, None, self.appearance);
+                let viewer = FindViewer::new(
+                    &self.find.query,
+                    None,
+                    self.appearance,
+                    index,
+                    None,
+                    Drag::default(),
+                );
                 let _: Element<'_, Message> = markdown::view_with([item], settings, &viewer);
                 matches.extend(std::iter::repeat_n(index, viewer.count()));
             }

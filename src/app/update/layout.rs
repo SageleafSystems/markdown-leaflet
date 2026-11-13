@@ -8,7 +8,8 @@ impl State {
     pub(crate) fn update_layout(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::WindowResized(size) => {
-                self.viewport = self.viewport.resized(size.width);
+                self.viewport = self.viewport.resized(size.width).with_height(size.height);
+                self.menus.context = None;
                 if let Some(side) = self.gutters.drag.map(|drag| drag.side) {
                     let max_width = self.layout_plan().drag_max(side);
                     if let Some(drag) = &mut self.gutters.drag {
@@ -44,6 +45,6 @@ mod tests {
             max_width: 480.0,
         });
         let _ = state.update_layout(Message::WindowResized(iced::Size::new(800.0, 600.0)));
-        assert_eq!(state.gutters.drag.map(|d| d.max_width), Some(350.0));
+        assert_eq!(state.gutters.drag.map(|d| d.max_width), Some(372.0));
     }
 }

@@ -4,6 +4,7 @@
 use crate::app::message::LoadedDocument;
 use crate::app::{ErrorNotice, FindState, Message, Mode, State};
 use crate::domain::folder::expand_file_ancestors;
+use crate::domain::links::local_markdown_target;
 use crate::domain::recent::{RecentItem, RecentKind};
 use crate::domain::walk::collect_markdown_files;
 use crate::domain::workspace::{Workspace, include_selected};
@@ -11,6 +12,17 @@ use crate::platform::dialogs::{pick_file, pick_folder};
 use iced::Task;
 
 impl State {
+    /// The Markdown file a clicked link names, when it lives in the open
+    /// folder and should replace the current document instead of leaving
+    /// the app.
+    fn local_markdown_link(&self, uri: &str) -> Option<std::path::PathBuf> {
+        let Mode::Folder { root, selected, .. } = &self.mode else {
+            return None;
+        };
+        let doc_dir = selected.as_ref()?.path.parent()?;
+        local_markdown_target(uri, doc_dir, root)
+    }
+
     pub(crate) fn update_files(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::OpenRecent(item) => {
@@ -87,6 +99,9 @@ impl State {
                 if removed_selection {
                     *selected = None;
                     self.find = FindState::default();
+                    self.selection = None;
+                    self.selecting = false;
+                    self.leaves.clear();
                     self.error = Some(ErrorNotice::new(
                         "The selected file was removed from this folder. Choose another file from the sidebar.",
                         None,
@@ -115,11 +130,8 @@ impl State {
                 if !matches!(self.mode, Mode::Folder { .. }) {
                     return Task::none();
                 }
-                self.nav.load_generation = self.nav.load_generation.wrapping_add(1);
-                let generation = self.nav.load_generation;
-                Task::perform(LoadedDocument::load(path), move |loaded| {
-                    Message::DocumentLoaded(generation, loaded)
-                })
+                self.nav.history_target = None;
+                self.load_after_reading_scroll(path)
             }
             Message::DocumentLoaded(generation, loaded) => {
                 if generation != self.nav.load_generation {
@@ -130,6 +142,8 @@ impl State {
                 };
                 let mut recent_folder = None;
                 let mut opened = None;
+                let mut scroll = Task::none();
+                let mut images = Task::none();
                 if let Mode::Folder { selected, .. } = &mut self.mode {
                     match result {
                         Ok(doc) => {
@@ -140,8 +154,14 @@ impl State {
                             if let Mode::Folder { root, .. } = &self.mode {
                                 recent_folder = Some(root.clone());
                             }
+                            self.refresh_selection();
+                            if let Some(path) = &opened {
+                                scroll = self.finish_load(path.clone());
+                            }
+                            images = self.load_images();
                         }
                         Err(err) => {
+                            self.fail_load();
                             let path = err.path.clone();
                             self.error =
                                 Some(ErrorNotice::new(err, Some(Message::FileSelected(path))))
@@ -152,9 +172,12 @@ impl State {
                     expand_file_ancestors(&root, &path, &mut self.nav.expanded);
                     self.remember(RecentKind::Folder, root, Some(path));
                 }
-                Task::none()
+                Task::batch([scroll, images])
             }
             Message::LinkClicked(uri) => {
+                if let Some(path) = self.local_markdown_link(&uri) {
+                    return self.update(Message::FileSelected(path));
+                }
                 if let Err(err) = self.opener.open_link(&uri) {
                     self.error = Some(ErrorNotice::new(
                         format!("Couldn't open link {uri}: {err}"),
@@ -197,8 +220,9 @@ impl State {
                 {
                     *doc = reloaded;
                     self.refresh_find();
+                    self.refresh_selection();
                 }
-                Task::none()
+                self.load_images()
             }
             Message::OpenWith(editor) => {
                 if let Some(doc) = self.current_document() {
@@ -221,6 +245,7 @@ impl State {
                 self.error = None;
                 Task::none()
             }
+            Message::CopyLink(uri) => iced::clipboard::write(uri),
             Message::CopySource => {
                 if let Some(doc) = self.current_document() {
                     return iced::clipboard::write(doc.raw.clone());

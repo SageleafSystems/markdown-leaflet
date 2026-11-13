@@ -2,6 +2,7 @@
 use crate::app::{Message, chrome_size};
 use crate::domain::document::{Document, human_size};
 use crate::domain::outline::OutlineEntry;
+use crate::layout::spacing;
 use crate::ui::theme;
 use crate::ui::theme::Appearance;
 use iced::widget::{Space, button, column, row, scrollable, text};
@@ -21,7 +22,7 @@ pub(crate) fn outline_sidebar(
                 .size(chrome_size(13.0))
                 .color(colors.text_muted),
         ]
-        .spacing(12)
+        .spacing(spacing::units(1.5))
         .into();
     }
 
@@ -31,14 +32,14 @@ pub(crate) fn outline_sidebar(
                 .size(chrome_size(11.0))
                 .color(colors.text_muted)
         ]
-        .spacing(2),
+        .spacing(spacing::list::ROW_GAP),
         |col, entry| {
-            let indent = (entry.level.saturating_sub(1)) as f32 * 12.0;
+            let indent = (entry.level.saturating_sub(1)) as f32 * spacing::list::HEADING_INDENT;
             col.push(row![
                 Space::new().width(indent),
                 button(text(entry.title.clone()).size(chrome_size(13.0)))
                     .style(theme::sidebar_row(appearance, false))
-                    .padding([7, 8])
+                    .padding(spacing::list::HEADING_ROW_PAD)
                     .width(Fill)
                     .on_press(Message::JumpToHeading(entry.index)),
             ])
@@ -75,7 +76,7 @@ pub(crate) fn inspector_panel(doc: &Document, appearance: Appearance) -> Element
             text(label).size(chrome_size(11.0)).color(colors.text_muted),
             text(value).size(chrome_size(13.0)),
         ]
-        .spacing(2)
+        .spacing(spacing::GAP_TIGHT)
         .into()
     }
 
@@ -94,6 +95,6 @@ pub(crate) fn inspector_panel(doc: &Document, appearance: Appearance) -> Element
         row_label("Headings", headings.to_string(), &colors),
         row_label("Words", words.to_string(), &colors),
     ]
-    .spacing(14)
+    .spacing(spacing::GAP_SECTION)
     .into()
 }

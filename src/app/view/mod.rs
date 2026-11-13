@@ -3,28 +3,33 @@
 
 use crate::app::{Message, Mode, State, chrome_size};
 use crate::domain::folder::matching_files;
-use crate::ui::icons::svg_icon;
-use crate::ui::{icons, theme};
+use crate::layout::spacing;
+use crate::ui::theme;
 #[cfg(not(target_os = "macos"))]
 use iced::Padding;
 #[cfg(not(target_os = "macos"))]
 use iced::widget::mouse_area;
-use iced::widget::{Space, Stack, button, center, column, container, row, text};
+use iced::widget::{Space, Stack, button, center, column, container, row, svg, text};
 use iced::{Alignment, Element, Fill};
 
+mod context_menu;
 mod dialog;
 mod document;
 mod folder_panes;
 mod gutters;
 #[cfg(not(target_os = "macos"))]
 mod menu;
+mod menu_list;
 mod panels;
 mod toolbar;
 
-pub(crate) use document::render_markdown;
+pub(crate) use document::{PREVIEW_INSET, render_markdown};
 pub(crate) use folder_panes::search_bar;
 pub(crate) use gutters::gutter_card;
 pub(crate) use panels::{inspector_panel, outline_sidebar};
+
+/// Width of the logo on the welcome screen; its height keeps the artwork's 1100 × 300 ratio.
+const WELCOME_LOGO_WIDTH: f32 = 320.0;
 
 impl State {
     pub(crate) fn view(&self) -> Element<'_, Message> {
@@ -33,7 +38,12 @@ impl State {
         let body: Element<'_, Message> = match &self.mode {
             Mode::Welcome => {
                 let mut welcome = column![
-                    svg_icon(icons::FILE, theme::colors(self.appearance).file_icon, 40.0),
+                    svg(svg::Handle::from_memory(
+                        include_bytes!("../../../assets/brand/markdown-preview-logo.svg")
+                            .as_slice(),
+                    ))
+                    .width(WELCOME_LOGO_WIDTH)
+                    .height(WELCOME_LOGO_WIDTH * 300.0 / 1100.0),
                     text("Open a Markdown file or folder to get started.").size(chrome_size(18.0)),
                     row![
                         button(text("Open File…").size(chrome_size(13.0)))
@@ -41,12 +51,12 @@ impl State {
                         button(text("Open Folder…").size(chrome_size(13.0)))
                             .on_press(Message::OpenFolderClicked),
                     ]
-                    .spacing(12),
+                    .spacing(spacing::units(1.5)),
                     text("Ctrl/⌘O file · Ctrl/⌘Shift+O folder · Ctrl/⌘F find")
                         .size(chrome_size(11.0))
                         .color(theme::colors(self.appearance).text_muted),
                 ]
-                .spacing(16)
+                .spacing(spacing::GAP_SECTION)
                 .align_x(Alignment::Center);
                 if !self.recents.is_empty() {
                     welcome = welcome.push(
@@ -63,7 +73,7 @@ impl State {
                                         .size(chrome_size(11.0))
                                         .color(theme::colors(self.appearance).text_muted),
                                 ]
-                                .spacing(2),
+                                .spacing(spacing::GAP_TIGHT),
                             )
                             .width(420)
                             .on_press(Message::OpenRecent(item.clone())),
@@ -138,9 +148,9 @@ impl State {
                 footer_label(status).width(Fill),
                 footer_label(format!("Markdown Preview · v{}", env!("CARGO_PKG_VERSION"))),
             ]
-            .spacing(12)
+            .spacing(spacing::units(1.5))
             .align_y(Alignment::Center)
-            .padding([5, 16]),
+            .padding(spacing::FOOTER_PAD),
         ])
         .width(Fill)
         .style(move |_| theme::footer_panel(self.appearance));
@@ -158,38 +168,39 @@ impl State {
             )),
             ..container::Style::default()
         });
+        // The root is always a `Stack` with `main` first, so opening a menu or dialog adds layers
+        // without changing the tree's shape; otherwise iced rebuilds it and the preview's scroll
+        // offset is lost.
+        let root = Stack::new().push(main);
         #[cfg(not(target_os = "macos"))]
-        let main: Element<'_, Message> = if self.menus.active.is_some() {
-            Stack::new()
-                .push(main)
-                .push(
-                    container(
-                        mouse_area(container(Space::new()).width(Fill).height(Fill))
-                            .on_press(Message::DismissMenu),
-                    )
-                    .width(Fill)
-                    .height(Fill)
-                    .padding(Padding {
-                        top: menu::MENU_BAR_HEIGHT,
-                        right: 0.0,
-                        bottom: 0.0,
-                        left: 0.0,
-                    }),
+        let root = if self.menus.active.is_some() {
+            root.push(
+                container(
+                    mouse_area(container(Space::new()).width(Fill).height(Fill))
+                        .on_press(Message::DismissMenu),
                 )
-                .push(self.menu_popup())
-                .into()
+                .width(Fill)
+                .height(Fill)
+                .padding(Padding {
+                    top: menu::MENU_BAR_HEIGHT,
+                    right: 0.0,
+                    bottom: 0.0,
+                    left: 0.0,
+                }),
+            )
+            .push(self.menu_popup())
         } else {
-            main.into()
+            root
         };
-        #[cfg(target_os = "macos")]
-        let main: Element<'_, Message> = main.into();
+        let root = match &self.menus.context {
+            Some(menu) => self.with_context_menu(root, menu),
+            None => root,
+        };
         if let Some(dialog) = self.menus.dialog {
-            Stack::new()
-                .push(main)
-                .push(center(self.dialog_view(dialog)).width(Fill).height(Fill))
-                .into()
+            root.push(center(self.dialog_view(dialog)).width(Fill).height(Fill))
         } else {
-            main
+            root
         }
+        .into()
     }
 }

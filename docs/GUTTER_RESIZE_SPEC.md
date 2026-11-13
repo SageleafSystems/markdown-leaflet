@@ -1,6 +1,6 @@
 # Gutter resize interaction: implementation spec
 
-Status: implemented. Issue #6 later removed the centered grip box and the card-edge cue and dimmed the line to 30%; `DESIGN.md` describes the current visuals, and the grip and edge-cue details below are historical. The baseline below describes behavior before this iteration; verification results are recorded in `docs/MANUAL_TEST.md`.
+Status: implemented. Issue #25 later moved the resize target from a 20 px column beside each card to a 10 px strip overlaid inside the card's inner edge, costing no layout width; the 20 px figures below are historical. Issue #6 later removed the centered grip box and the card-edge cue and dimmed the line to 30%; `DESIGN.md` describes the current visuals, and the grip and edge-cue details below are historical. The baseline below describes behavior before this iteration; verification results are recorded in `docs/MANUAL_TEST.md`.
 
 ## Goal
 

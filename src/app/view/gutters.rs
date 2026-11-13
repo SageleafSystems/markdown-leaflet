@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::app::{Message, SIDEBAR_HANDLE_WIDTH, SIDEBAR_WELL_MARGIN, State, chrome_size};
 use crate::gutter::{GutterSide, RightTab};
+use crate::layout::spacing;
 use crate::ui::icons::svg_icon;
 use crate::ui::press_area::PressArea;
 use crate::ui::theme::Appearance;
 use crate::ui::{icons, theme};
-use iced::widget::{Space, button, container, mouse_area, row, text};
+use iced::widget::{Space, Stack, button, container, mouse_area, row, text};
 use iced::{Alignment, Element, Fill, Padding};
 
 impl State {
@@ -31,22 +32,41 @@ impl State {
             .into()
     }
 
-    /// The full-height target between a gutter card and the content. Hovering or
-    /// dragging it fades in one full-height line; global events continue the drag.
-    pub(crate) fn drag_handle(&self, side: GutterSide) -> Element<'_, Message> {
+    /// Overlays `well` with its resize strip on the edge that faces the preview.
+    pub(crate) fn with_resize_strip<'a>(
+        &self,
+        well: impl Into<Element<'a, Message>>,
+        side: GutterSide,
+    ) -> Element<'a, Message> {
+        Stack::new().push(well).push(self.resize_strip(side)).into()
+    }
+
+    /// The full-height resize target laid over a gutter card's inner edge, on the side facing the
+    /// preview. It costs no layout width and sits on the card's padding, clear of its content.
+    /// Hovering or dragging it fades in one full-height line along the card's edge; global events
+    /// continue the drag.
+    fn resize_strip<'a>(&self, side: GutterSide) -> Element<'a, Message> {
         let appearance = self.appearance;
         let opacity = self.gutters.cue_opacity(side);
+        // The strip hugs the edge that faces the preview.
+        let edge = match side {
+            GutterSide::Left => Alignment::End,
+            GutterSide::Right => Alignment::Start,
+        };
         let line = container(Space::new().width(2).height(Fill))
             .style(move |_| theme::resize_handle(appearance, opacity));
-        let visual = container(line)
-            .width(Fill)
-            .height(Fill)
-            .align_x(Alignment::Center);
+        let visual = container(line).width(Fill).height(Fill).align_x(edge);
         let area = mouse_area(container(visual).width(SIDEBAR_HANDLE_WIDTH).height(Fill))
             .interaction(iced::mouse::Interaction::ResizingHorizontally)
             .on_enter(Message::ResizeZoneEntered(side))
             .on_exit(Message::ResizeZoneExited(side));
-        PressArea::new(area, move |x| Message::ResizeDragStart(side, x)).into()
+        container(PressArea::new(area, move |x| {
+            Message::ResizeDragStart(side, x)
+        }))
+        .width(Fill)
+        .height(Fill)
+        .align_x(edge)
+        .into()
     }
 
     pub(crate) fn gutter_tabs<'a>(&self) -> Element<'a, Message> {
@@ -62,10 +82,10 @@ impl State {
                     svg_icon(icon, color, 14.0),
                     text(label).size(chrome_size(12.0))
                 ]
-                .spacing(6)
+                .spacing(spacing::GAP)
                 .align_y(Alignment::Center),
             )
-            .padding([7, 10])
+            .padding([spacing::CONTROL_PAD_V, spacing::CONTROL_PAD_H])
             .style(theme::sidebar_row(appearance, active))
             .on_press(message)
         };
@@ -118,7 +138,7 @@ fn card<'a>(
     container(content)
         .width(width)
         .height(Fill)
-        .padding(12)
+        .padding(spacing::CARD_PAD)
         .style(move |_| theme::sidebar_card(appearance))
         .into()
 }

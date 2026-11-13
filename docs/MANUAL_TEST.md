@@ -13,6 +13,7 @@ Run this on a real Linux desktop and a real macOS desktop before describing eith
    In a document with repeated words in headings, paragraphs, styled text, lists, tables, and code, press Ctrl/⌘F. Confirm the count and highlight, Enter and Ctrl/⌘G advance, Ctrl/⌘Shift+G goes back, navigation wraps, Escape closes Find, and Ctrl/⌘Shift+F focuses folder search. Switch files and edit the selected file externally; confirm Find results reset or update as appropriate.
 9. Open App → About and confirm the new app icon is clear against both light and dark dialog surfaces. Open Help → Keyboard Shortcuts; dismiss each with Close and Escape. On Linux, check that the app icon appears in the window or taskbar while running. Use File to open a file and folder, revisit a recent location, and close the current location. Use View to show each panel. Check the native menu on macOS and the menu above the toolbar on Linux. The macOS Dock icon needs a packaged `.app` and is tracked separately in the roadmap.
 10. With a disposable config, set `appearance = "light"` and override `file_icon` in `[theme.light]`. Use View → Reload Theme and check the icon color. Introduce an invalid color in `[theme.dark]`; reload should report an error and retain the last valid appearance. Fix it and reload. Switch among System, Light, and Dark; confirm the selection survives restart and the saved TOML preserves other settings and comments.
+11. Selection and context menu. In a document with headings, styled text, a link, a list, a table, and a code block: drag across a paragraph into the next block and confirm the highlight follows; Ctrl/⌘C and paste elsewhere match it. Click once, then shift+click below and above the first click. Double-click a word and triple-click a paragraph. Click blank space beside the text to clear, and press Escape to clear. Press Ctrl/⌘A, then type in the find box and confirm Ctrl/⌘A there selects only the box's text. Drag past the bottom and top edges of the preview and confirm it scrolls and keeps extending. Select a word and press Ctrl/⌘E; Find opens with that word. Right-click text, a link, and blank space: check enabled and disabled items, Open Link, Copy Link Address, and Copy Markdown Source; right-click near each window edge and confirm the menu stays on screen; dismiss by click-away, right-click, and Escape. On Linux, select text and middle-click paste into another app. Click a link without dragging and confirm it still opens.
 
 ### Breakpoint sweep
 
@@ -31,11 +32,19 @@ Open a folder with both gutters open (Files and Outline). Drag the window edge s
 
 Use a disposable document with both gutters open. At approximately 1400, 1120, 900, 720, and 600 px window widths, check the visible gutters and preview. Also set widths so both gutters nearly consume the 420 px preview minimum.
 
-1. In both light and dark appearances, confirm the 20 px target has no visible orange cue at rest. Hover anywhere in the target. Confirm the resize cursor across the whole target and that a single dim 2 px orange line, running the full height of the gutter, fades in with a fast ease-in. There is no grip box, and the card's own border does not change color. The line should fade out on exit unless a drag is active, and after releasing outside the zone.
+1. In both light and dark appearances, confirm the 8 px target, which lies inside the card against its edge facing the preview, has no visible orange cue at rest. Hover anywhere in it. Confirm the resize cursor across the whole target and that a single dim 2 px orange line, running the full height of the gutter, fades in with a fast ease-in. There is no grip box, and the card's own border does not change color. The line should fade out on exit unless a drag is active, and after releasing outside the zone.
 2. Press near either edge of each target without moving. Confirm no width jump. Drag both ways, leave the target while holding the button, and release outside it. Confirm continuous resizing, no loss of orange feedback during the drag, and a cleared active cue on release.
 3. Release the left width near 252 px and the right near 228 px. Confirm they settle to 260 and 220 px. Release at 350 px and confirm it stays there. Check minimum and maximum widths.
 4. At 1120 px with both gutters visible, drag one toward the preview until it stops at 420 px of preview. Release near an anchor that would cross this limit; confirm it is rejected and both gutters stay visible. At 900 px, confirm the single visible gutter follows the same preview limit. Below 720 px, confirm the overlay has no resize target and its stored width returns when the window widens.
 5. Recheck the toolbar wrapping at 900 and 560 px, gutter tabs and reveal buttons, search, and preview navigation.
+
+### Images check
+
+For a richer page, run `cargo run --locked -- .` and open `docs/fixtures/images/demo.md` from the sidebar: it mixes headings, a quote, lists, code and a table with the brand logo and icon PNGs, the small, gradient and wide fixtures, an SVG, images inside a list and a quote, and three failure cases. Open it from the repository folder, not on its own, so the brand images are inside the open root.
+
+For the welcome screen, launch with no arguments and confirm the horizontal logo shows above the prompt in light and dark appearance, at its 320 px width, and that the prompt and buttons stay centered below it.
+
+Run `cargo run --locked -- docs/fixtures/images/images.md` and check each section of the fixture against its heading: the 640×320 gradient at natural size; the small checkerboard not upscaled; the wide gradient shrunk to the column and re-fitting when the window or gutters resize; the SVG banner; images inside a list and a quote; and the four failure cases, each with its alt text and a reason line. In light and dark appearance, confirm the loading and failure boxes match code blocks. Edit and save `img/gradient.png` while the document is open and confirm it refreshes on the next document reload (edit the Markdown file too, since only the document's own changes trigger a reload). Use Find on `gradient` and confirm the match counter does not jump as images load. Select across an image and copy; the alt text is included. Right-click a drawn image and confirm the menu offers Open Image (opens it in the default viewer), Copy Image Path (paste it somewhere to check), and Copy Markdown Source; right-clicking text, a failure box, or empty space still shows the ordinary preview menu.
 
 Capture one screenshot with a sample document that contains no private data, and add it to the README when both platforms have been checked. Report any unverified step rather than silently treating it as passed.
 
@@ -51,6 +60,28 @@ Implementation checks run on Fedora 44 (Linux 7.2.15, Rust 1.99.1). The user rep
 
 On Fedora 44 with Rust 1.99.1, `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` passed (13 tests). A sandboxed Wayland launch could not connect to a compositor, so the visual checks in steps 9–10 remain pending on a real desktop. The macOS menu and appearance also require a macOS desktop check.
 
+## Selection and context menu iteration
+
+On Fedora 44 (Linux 7.2.15) with Rust 1.99.1, `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` passed (84 tests). `scripts/check-platforms.sh` linted the Linux target; the macOS and Windows targets are not installed here, so the menu refactor that un-gated macOS code is unlinted for those targets. The app launched under Xvfb without panicking, but Xvfb rendered no `iced` surface and the sandbox cannot synthesize pointer input, so every check in step 11 remains pending on a real desktop.
+
 ## Verification status for the gutter resize iteration
 
 For the gutter resize iteration, Fedora 44 (Linux 7.2.15) with Rust 1.99.1: `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` passed (9 tests). The app launched on the host Wayland desktop with a disposable folder and `nested/sample.md`. A human hover check confirmed the grip and line fade correctly, but showed a gray card-border pixel beside the orange edge cue at the display's fractional scale. The cue was moved over the existing card border and inset by half a logical pixel to cover that pixel. The updated build launched, but the final edge appearance was not rechecked. Drag, snap, responsive widths, light/dark appearance, and macOS checks remain pending. The sandboxed launch could not connect to the compositor; a prior virtual X attempt could not render an `iced` surface (`wgpu` reported `Invalid surface`).
+
+## Preview padding iteration (#25)
+
+Checks pass on macOS (fmt, clippy, tests); the app launched without panicking but the layout was not inspected. On a real desktop, with both gutters open and again with both hidden, confirm: the scrollbar sits against the window edge with the right gutter hidden, and exactly as far from the right card as the card is from the window edge (8 px) when it is open; the text starts 12 px from the left card or window edge, and the resize strip lies inside each card (hovering just outside the card does not show the resize cursor); scrolling text is cut off directly at the toolbar's lower edge and the window's bottom edge with no gap; the find bar lines up with the text; and nothing overlaps the scrollbar at 1400, 900 and 600 px.
+
+## Local images iteration
+
+On macOS 26.6 (Darwin 25.6) with the pinned toolchain, `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` passed. The app launched on `docs/fixtures/images/images.md` and ran 8 s without panicking, but no one has looked at the rendered window, so every check in the Images check section is pending on a real desktop, on both platforms.
+
+## Spacing grid iteration (#31)
+
+Controls, panels, the dialog, and the footer now take their spacing from `layout/spacing.rs` (4px grid); menus and lists keep their own named sets. Checks pass on macOS (fmt, clippy, tests) and `scripts/check-platforms.sh` lints macOS, Linux, and Windows; the layout was not inspected by eye. On macOS and Linux, in light and dark, at 1400, 900, 600, and 500 px, confirm:
+
+1. Toolbar icon buttons, Open With, Open, and the search pill share one height and align on a single baseline. The toolbar is about 4 px taller than before. It stays on one row at 900 and above, puts search on a second row from 560 to 899, and adds Open With to that row below 560, with nothing clipped.
+2. Hover each toolbar icon and confirm its tooltip sits 8 px below the button.
+3. The Files, Outline, and Details tabs and the Details rows (16 px apart) look evenly spaced; gutter cards pad 12 px.
+4. Menus (Linux menu bar, right-click menus, Open With list) look the same as before: tight rows, nothing shifted. The file tree, search results, outline, and the narrow-window chip strip are likewise unchanged.
+5. The About and Keyboard Shortcuts dialogs, the welcome screen, and the footer line up and nothing wraps differently.

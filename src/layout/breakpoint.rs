@@ -18,10 +18,11 @@ pub const TOOLBAR_TWO_ROW_BELOW: f32 = 900.0;
 /// Below this width the Open Recent submenu replaces the File menu.
 pub const MENU_REPLACE_BELOW: f32 = 490.0;
 
-/// Window width in logical pixels, as last reported by the window.
+/// Window size in logical pixels, as last reported by the window.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Viewport {
     pub width: f32,
+    pub height: f32,
     two_gutters: bool,
 }
 
@@ -30,6 +31,7 @@ impl Viewport {
     pub const fn new(width: f32) -> Self {
         Self {
             width,
+            height: DEFAULT_HEIGHT,
             two_gutters: width >= TWO_GUTTERS_FROM,
         }
     }
@@ -42,7 +44,13 @@ impl Viewport {
         Self {
             width,
             two_gutters: width >= TWO_GUTTERS_FROM || held,
+            height: self.height,
         }
+    }
+
+    /// This viewport with the window height set; width rules are unaffected.
+    pub fn with_height(self, height: f32) -> Self {
+        Self { height, ..self }
     }
 
     /// Whether the window is wide enough to dock two gutters at once.
@@ -50,6 +58,9 @@ impl Viewport {
         self.two_gutters
     }
 }
+
+/// The `iced` default window height, used until the window reports its size.
+const DEFAULT_HEIGHT: f32 = 768.0;
 
 impl Default for Viewport {
     /// The `iced` default window width, used until the window reports its size.
