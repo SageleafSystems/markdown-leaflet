@@ -5,7 +5,10 @@ use crate::app::AppMenu;
 use crate::domain::document::{Document, DocumentError};
 use crate::domain::editors::EditorOption;
 use crate::domain::recent::RecentItem;
+use crate::domain::selection::BlockId;
 use crate::gutter::{GutterSide, RightTab};
+use crate::ui::images::{ImageMenu, Loaded};
+use crate::ui::selectable_text::SelectionEvent;
 use iced::widget::markdown;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -56,6 +59,12 @@ impl LoadedDocument {
     }
 }
 
+/// What was right-clicked, which decides the entries of the context menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ContextTarget {
+    Preview,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
     #[cfg(target_os = "macos")]
@@ -83,12 +92,54 @@ pub(crate) enum Message {
     JumpToHeading(usize),
     HeadingLocated(Option<f32>),
     LinkClicked(markdown::Uri),
+    /// An image was right-clicked; its menu opens at the position.
+    ContextImagePressed(PathBuf),
+    /// Open an image file with the system's default program.
+    OpenImage(PathBuf),
+    CopyImagePath(PathBuf),
+    /// A local image finished decoding (or failed); the time identifies the file version it read.
+    ImageLoaded(
+        PathBuf,
+        Option<std::time::SystemTime>,
+        Result<Loaded, String>,
+    ),
+    /// Back in the session history.
+    HistoryBack,
+    /// Forward in the session history.
+    HistoryForward,
+    /// The preview's scroll offset, read just before a navigation.
+    ScrollRead(Option<f32>),
     ReloadPoll,
     KeyPressed(iced::keyboard::Key, iced::keyboard::Modifiers, bool),
     TogglePanel(GutterSide),
     SelectRightTab(RightTab),
     OpenWith(EditorOption),
     CopySource,
+    SelectionStarted(BlockId, usize),
+    SelectionExtended(BlockId, usize),
+    /// Shift+click: move the selection's head, keeping its anchor.
+    SelectionExtendedTo(BlockId, usize),
+    /// Double- or triple-click selected this byte range of one leaf.
+    SelectionRange(BlockId, usize, usize),
+    SelectionEnded,
+    SelectionCleared,
+    /// Signed pixels per frame to scroll while a drag holds the pointer near
+    /// or past the preview's top or bottom edge; 0 stops.
+    SelectionAutoScroll(f32),
+    AutoScrollTick,
+    CopySelection,
+    SelectAll,
+    FindSelection,
+    CopyLink(markdown::Uri),
+    /// A preview leaf was right-clicked over this link; the menu opens next.
+    ContextLinkPressed(markdown::Uri),
+    OpenContextMenu(ContextTarget, iced::Point),
+    /// An entry of the open context menu was chosen, by index.
+    ContextMenuPick(usize),
+    DismissContextMenu,
+    /// A press on the menu panel itself (a disabled row or padding): swallowed so the
+    /// click-away layer underneath does not close the menu.
+    ContextMenuInert,
     ResizeDragStart(GutterSide, f32),
     WindowResized(iced::Size),
     SidebarDragged(f32),
@@ -116,5 +167,24 @@ pub(crate) enum Message {
 impl From<markdown::Uri> for Message {
     fn from(uri: markdown::Uri) -> Self {
         Self::LinkClicked(uri)
+    }
+}
+
+impl From<ImageMenu> for Message {
+    fn from(menu: ImageMenu) -> Self {
+        Self::ContextImagePressed(menu.path)
+    }
+}
+
+impl From<SelectionEvent> for Message {
+    fn from(event: SelectionEvent) -> Self {
+        match event {
+            SelectionEvent::Start(block, offset) => Self::SelectionStarted(block, offset),
+            SelectionEvent::Extend(block, offset) => Self::SelectionExtended(block, offset),
+            SelectionEvent::ExtendTo(block, offset) => Self::SelectionExtendedTo(block, offset),
+            SelectionEvent::Range(block, start, end) => Self::SelectionRange(block, start, end),
+            SelectionEvent::End => Self::SelectionEnded,
+            SelectionEvent::ContextLink(uri) => Self::ContextLinkPressed(uri),
+        }
     }
 }

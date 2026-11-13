@@ -88,6 +88,22 @@ impl LayoutPlan {
         self.left == Placement::Docked && self.right == Placement::Docked
     }
 
+    /// Width of the preview's text column: the window less every docked
+    /// gutter and the preview's own padding. Strips and overlays take none.
+    pub fn text_measure(&self) -> f32 {
+        let docked: f32 = [GutterSide::Left, GutterSide::Right]
+            .into_iter()
+            .filter(|side| self.placement(*side) == Placement::Docked)
+            .map(|side| self.width(side) + budget::gutter_overhead())
+            .sum();
+        let gap = if self.right == Placement::Docked {
+            budget::RIGHT_GAP
+        } else {
+            0.0
+        };
+        (self.viewport.width - docked - budget::PREVIEW_PADDING - gap).max(0.0)
+    }
+
     /// The widest `side` may be dragged while the preview keeps its minimum.
     pub fn drag_max(&self, side: GutterSide) -> f32 {
         let other = self.both_docked().then(|| self.width(side.other()));
@@ -171,6 +187,20 @@ mod tests {
     }
 
     #[test]
+    fn text_measure_excludes_docked_gutters_only() {
+        let both = at(1400.0, intent(true, true, GutterSide::Right));
+        assert_eq!(
+            both.text_measure(),
+            1400.0 - 260.0 - 220.0 - 16.0 - 28.0 - 8.0
+        );
+        let none = at(1400.0, intent(false, false, GutterSide::Left));
+        assert_eq!(none.text_measure(), 1372.0);
+        let strip = at(600.0, intent(true, false, GutterSide::Left));
+        assert_eq!(strip.left, Placement::Strip);
+        assert_eq!(strip.text_measure(), 572.0);
+    }
+
+    #[test]
     fn wide_windows_dock_both_gutters() {
         let plan = at(1400.0, intent(true, true, GutterSide::Right));
         assert_eq!(
@@ -193,7 +223,7 @@ mod tests {
     fn a_held_viewport_still_protects_the_preview() {
         let held = Viewport::new(1200.0).resized(1100.0);
         let mut wide = intent(true, true, GutterSide::Left);
-        wide.right_width = 400.0;
+        wide.right_width = 420.0;
         assert!(!super::plan(held, wide).both_docked());
     }
 
@@ -257,7 +287,7 @@ mod tests {
     #[test]
     fn wide_gutters_that_would_crush_the_preview_fall_back_to_one() {
         let mut wide = intent(true, true, GutterSide::Left);
-        wide.right_width = 400.0;
+        wide.right_width = 440.0;
         let plan = at(1120.0, wide);
         assert_eq!(
             (plan.left, plan.right),
@@ -270,16 +300,16 @@ mod tests {
         let mut big = intent(true, false, GutterSide::Left);
         big.left_width = 480.0;
         let narrow = at(800.0, big);
-        assert_eq!(narrow.left_width, 350.0); // 800 - 420 preview - 30 chrome
+        assert_eq!(narrow.left_width, 372.0); // 800 - 420 preview - 8 chrome
         assert_eq!(at(1400.0, big).left_width, 480.0);
     }
 
     #[test]
     fn drag_max_accounts_for_a_second_docked_gutter() {
         let plan = at(1120.0, intent(true, true, GutterSide::Left));
-        assert_eq!(plan.drag_max(GutterSide::Right), 380.0); // 1120 - 420 preview - 60 chrome - 260 left
+        assert_eq!(plan.drag_max(GutterSide::Right), 424.0); // 1120 - 420 preview - 16 chrome - 260 left
         let single = at(900.0, intent(true, true, GutterSide::Left));
-        assert_eq!(single.drag_max(GutterSide::Left), 450.0);
+        assert_eq!(single.drag_max(GutterSide::Left), 472.0);
     }
 
     /// Every docked gutter leaves the preview its minimum width.
@@ -315,7 +345,11 @@ mod tests {
                             .sum();
                         // Gutters never fall below MIN_WIDTH, so the guarantee only
                         // holds once the window can fit one at its minimum.
-                        if width >= budget::MIN_PREVIEW_WIDTH + 30.0 + budget::MIN_WIDTH {
+                        if width
+                            >= budget::MIN_PREVIEW_WIDTH
+                                + budget::gutter_overhead()
+                                + budget::MIN_WIDTH
+                        {
                             assert!(
                                 width - used >= budget::MIN_PREVIEW_WIDTH,
                                 "width {width}, plan {plan:?}"

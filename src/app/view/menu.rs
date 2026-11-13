@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::actions::MenuAction;
+use crate::app::view::menu_list::{
+    MENU_WIDTH, menu_divider, menu_panel, menu_row, menu_row_with_hover,
+};
 use crate::app::{AppMenu, Message, Mode, State, chrome_size};
 use crate::config::AppearanceChoice;
 use crate::gutter::{GutterSide, RightTab};
 use crate::layout::breakpoint::MenuLayout;
+use crate::layout::spacing;
 use crate::ui::theme;
-use crate::ui::theme::Appearance;
 use iced::widget::{Space, button, column, container, mouse_area, row, text};
 use iced::{Alignment, Element, Fill, Padding};
 
@@ -17,7 +20,9 @@ impl State {
     #[cfg(not(target_os = "macos"))]
     pub(crate) fn menu_bar(&self) -> Element<'_, Message> {
         let appearance = self.appearance;
-        let mut bar = row![].spacing(2).align_y(Alignment::Center);
+        let mut bar = row![]
+            .spacing(spacing::menu::BAR_GAP)
+            .align_y(Alignment::Center);
         for (label, menu) in [
             ("File", AppMenu::File),
             ("View", AppMenu::View),
@@ -26,7 +31,7 @@ impl State {
             let active = self.menus.active == Some(menu);
             let trigger: iced::widget::Button<'_, Message> =
                 button(text(label).size(chrome_size(12.0)))
-                    .padding([5, 10])
+                    .padding(spacing::menu::TRIGGER_PAD)
                     .style(move |t, s| theme::menu_bar_button(appearance, active)(t, s))
                     .on_press(Message::ToggleMenu(menu));
             let trigger: Element<'_, Message> = if self.menus.active.is_some() {
@@ -40,7 +45,7 @@ impl State {
         }
         container(bar)
             .width(Fill)
-            .padding([6, 12])
+            .padding(spacing::menu::BAR_PAD)
             .style(move |_| theme::toolbar_panel(appearance))
             .into()
     }
@@ -53,7 +58,7 @@ impl State {
             return Space::new().into();
         };
         let appearance = self.appearance;
-        let mut items = column![].spacing(1);
+        let mut items = column![].spacing(spacing::menu::ROW_GAP);
         match menu {
             AppMenu::File => {
                 items = items
@@ -113,7 +118,7 @@ impl State {
                             "Show Files",
                             None,
                             plan.shows(GutterSide::Left),
-                            Message::MenuAction(MenuAction::ShowFiles),
+                            Some(Message::MenuAction(MenuAction::ShowFiles)),
                             appearance,
                         ))
                         .push(menu_row(
@@ -121,7 +126,7 @@ impl State {
                             None,
                             plan.shows(GutterSide::Right)
                                 && self.gutters.right_tab == RightTab::Outline,
-                            Message::MenuAction(MenuAction::ShowOutline),
+                            Some(Message::MenuAction(MenuAction::ShowOutline)),
                             appearance,
                         ))
                         .push(menu_row(
@@ -129,7 +134,7 @@ impl State {
                             None,
                             plan.shows(GutterSide::Right)
                                 && self.gutters.right_tab == RightTab::Details,
-                            Message::MenuAction(MenuAction::ShowDetails),
+                            Some(Message::MenuAction(MenuAction::ShowDetails)),
                             appearance,
                         ))
                         .push(menu_divider(appearance));
@@ -145,7 +150,7 @@ impl State {
                         label,
                         None,
                         self.config.theme.appearance == choice,
-                        Message::MenuAction(MenuAction::Appearance(choice)),
+                        Some(Message::MenuAction(MenuAction::Appearance(choice))),
                         appearance,
                     ));
                 }
@@ -153,7 +158,7 @@ impl State {
                     "Reload Theme",
                     None,
                     false,
-                    Message::MenuAction(MenuAction::ReloadTheme),
+                    Some(Message::MenuAction(MenuAction::ReloadTheme)),
                     appearance,
                 ));
             }
@@ -163,7 +168,7 @@ impl State {
                         "Keyboard Shortcuts",
                         None,
                         false,
-                        Message::MenuAction(MenuAction::Shortcuts),
+                        Some(Message::MenuAction(MenuAction::Shortcuts)),
                         appearance,
                     ))
                     .push(menu_divider(appearance))
@@ -171,23 +176,20 @@ impl State {
                         "About Markdown Preview",
                         None,
                         false,
-                        Message::MenuAction(MenuAction::About),
+                        Some(Message::MenuAction(MenuAction::About)),
                         appearance,
                     ));
             }
         }
-        let panel = container(items)
-            .width(iced::Length::Fixed(230.0))
-            .padding(5)
-            .style(move |_| theme::menu_popup(appearance));
+        let panel = menu_panel(items, appearance);
         let popup: Element<'_, Message> = if menu == AppMenu::File && self.menus.recent_open {
-            let mut recent = column![].spacing(1);
+            let mut recent = column![].spacing(spacing::menu::ROW_GAP);
             if replace_file_menu {
                 recent = recent.push(menu_row(
                     "‹  File",
                     None,
                     false,
-                    Message::CloseRecentMenu,
+                    Some(Message::CloseRecentMenu),
                     appearance,
                 ));
             }
@@ -197,14 +199,11 @@ impl State {
                     &label,
                     None,
                     false,
-                    Message::MenuAction(MenuAction::Recent(item.clone())),
+                    Some(Message::MenuAction(MenuAction::Recent(item.clone()))),
                     appearance,
                 ));
             }
-            let recent_panel = container(recent)
-                .width(iced::Length::Fixed(230.0))
-                .padding(5)
-                .style(move |_| theme::menu_popup(appearance));
+            let recent_panel = menu_panel(recent, appearance);
             if replace_file_menu {
                 recent_panel.into()
             } else {
@@ -219,9 +218,9 @@ impl State {
             AppMenu::Help => 108.0,
         };
         let popup_width = if menu == AppMenu::File && self.menus.recent_open && !replace_file_menu {
-            464.0
+            MENU_WIDTH * 2.0 + 4.0
         } else {
-            230.0
+            MENU_WIDTH
         };
         container(popup)
             .padding(Padding {
@@ -232,59 +231,4 @@ impl State {
             })
             .into()
     }
-}
-
-pub(crate) fn menu_row_with_hover<'a>(
-    label: &str,
-    shortcut: Option<&str>,
-    checked: bool,
-    message: Message,
-    on_hover: Message,
-    appearance: Appearance,
-) -> Element<'a, Message> {
-    mouse_area(menu_row(label, shortcut, checked, message, appearance))
-        .on_enter(on_hover)
-        .into()
-}
-
-pub(crate) fn menu_row<'a>(
-    label: &str,
-    shortcut: Option<&str>,
-    checked: bool,
-    message: Message,
-    appearance: Appearance,
-) -> Element<'a, Message> {
-    let mut content = row![
-        text(if checked { "✓" } else { " " })
-            .size(chrome_size(12.0))
-            .width(18),
-        text(label.to_owned())
-            .size(chrome_size(12.0))
-            .wrapping(text::Wrapping::None)
-            .width(Fill),
-    ]
-    .align_y(Alignment::Center);
-    if let Some(shortcut) = shortcut {
-        content = content.push(
-            text(shortcut.to_owned())
-                .size(chrome_size(10.0))
-                .color(theme::colors(appearance).text_muted),
-        );
-    }
-    button(content)
-        .width(Fill)
-        .padding([6, 8])
-        .style(move |t, s| theme::menu_item(appearance)(t, s))
-        .on_press(message)
-        .into()
-}
-
-pub(crate) fn menu_divider(appearance: Appearance) -> Element<'static, Message> {
-    container(
-        container(Space::new().height(1).width(Fill))
-            .style(move |_| theme::footer_divider(appearance)),
-    )
-    .width(Fill)
-    .padding([4, 8])
-    .into()
 }

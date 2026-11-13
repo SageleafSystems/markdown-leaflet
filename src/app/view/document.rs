@@ -1,19 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use crate::app::{FindState, Message};
+use crate::app::{ContextTarget, FindState, Message};
+use crate::domain::selection::Selection;
+use crate::layout::{budget, spacing, typography};
+use crate::ui::context_area::ContextArea;
 use crate::ui::find_viewer::FindViewer;
+use crate::ui::images::ImageStore;
 use crate::ui::locate_heading::DOC_SCROLL;
+use crate::ui::selectable_text::Drag;
+use crate::ui::selection_area::SelectionArea;
 use crate::ui::theme;
 use crate::ui::theme::Appearance;
 use iced::widget::{Column, column, container, markdown, scrollable};
 use iced::{Element, Fill, Padding};
 
+/// Space between the window or a gutter card and the preview's text, in pixels.
+pub(crate) const PREVIEW_INSET: f32 = budget::TEXT_INSET;
+
 pub(crate) fn render_markdown<'a>(
     items: &'a [markdown::Item],
     appearance: Appearance,
     find: &'a FindState,
+    selection: Option<Selection>,
+    drag: Drag,
+    measure: f32,
+    images: &'a ImageStore,
 ) -> Element<'a, Message> {
     let settings =
         markdown::Settings::with_style(markdown::Style::from_palette(theme::palette(appearance)));
+    let body_ratio = typography::body_ratio(settings.text_size.0, measure);
     let mut content: Column<'_, Message> = column![].spacing(settings.spacing);
     let mut heading_index = 0;
     for (item_index, item) in items.iter().enumerate() {
@@ -29,7 +43,12 @@ pub(crate) fn render_markdown<'a>(
             if find.visible { &find.query } else { "" },
             active,
             appearance,
-        );
+            item_index,
+            selection,
+            drag,
+        )
+        .with_body_ratio(body_ratio)
+        .with_images(images);
         let rendered: Element<'_, Message> = markdown::view_with([item], settings, &viewer);
         if matches!(item, markdown::Item::Heading(..)) {
             let top_padding = if item_index > 0 {
@@ -50,9 +69,23 @@ pub(crate) fn render_markdown<'a>(
             content = content.push(container(rendered).id(format!("document-find-{item_index}")));
         }
     }
-    scrollable(container(content).padding(16))
-        .id(DOC_SCROLL)
-        .width(Fill)
-        .height(Fill)
-        .into()
+    let preview = scrollable(container(content).padding(Padding {
+        top: spacing::units(2.0),
+        right: budget::SCROLLBAR_CLEARANCE,
+        bottom: spacing::units(2.0),
+        left: PREVIEW_INSET,
+    }))
+    .id(DOC_SCROLL)
+    .width(Fill)
+    .height(Fill);
+    let preview = SelectionArea::new(
+        preview,
+        drag.selecting,
+        Message::SelectionCleared,
+        Message::SelectionAutoScroll,
+    );
+    ContextArea::new(preview, |at| {
+        Message::OpenContextMenu(ContextTarget::Preview, at)
+    })
+    .into()
 }

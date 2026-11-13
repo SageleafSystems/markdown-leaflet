@@ -6,6 +6,8 @@
 pub mod breakpoint;
 pub mod budget;
 pub mod plan;
+pub mod spacing;
+pub mod typography;
 
 pub use breakpoint::{ToolbarDensity, Viewport};
 pub use plan::{GutterSide, LayoutPlan, PanelIntent, Placement, plan};

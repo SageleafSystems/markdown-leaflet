@@ -38,6 +38,8 @@ impl State {
                     MenuAction::Recent(item) => self.update(Message::OpenRecent(item)),
                     MenuAction::CloseCurrent => {
                         self.mode = Mode::Welcome;
+                        self.nav.history.clear();
+                        self.nav.history_target = None;
                         self.find = FindState::default();
                         self.nav.cursor = None;
                         self.nav.invalidate_pending();

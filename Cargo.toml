@@ -20,7 +20,8 @@ all = { level = "warn", priority = -1 }
 dark-light = { version = "3.0.0", default-features = false }
 dirs = "7.0.0"
 fuzzy-matcher = "0.3.7"
-iced = { version = "0.14.0", features = ["advanced", "markdown", "highlighter", "tokio", "svg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+iced = { version = "0.14.0", features = ["advanced", "markdown", "highlighter", "tokio", "svg", "image-without-codecs"] }
 open = "5.4.4"
 png = "0.17.16"
 rfd = "0.17.2"

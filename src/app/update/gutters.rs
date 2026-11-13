@@ -158,6 +158,6 @@ mod tests {
     fn drag_budget_comes_from_the_stored_viewport() {
         let mut state = state(1120.0, GutterSide::Left);
         let _ = state.update_gutters(Message::ResizeDragStart(GutterSide::Right, 500.0));
-        assert_eq!(state.gutters.drag.map(|d| d.max_width), Some(380.0));
+        assert_eq!(state.gutters.drag.map(|d| d.max_width), Some(424.0));
     }
 }

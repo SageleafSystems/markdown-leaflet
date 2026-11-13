@@ -5,13 +5,17 @@
 use crate::app::{Message, State};
 use iced::Task;
 
+mod context_menu;
 mod files;
 mod find;
 mod gutters;
+mod history;
+mod images;
 mod keyboard;
 mod layout;
 mod menu;
 mod navigation;
+mod selection;
 
 impl State {
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
@@ -53,6 +57,13 @@ impl State {
             Message::JumpToHeading(..) => self.update_find(message),
             Message::HeadingLocated(..) => self.update_find(message),
             Message::LinkClicked(..) => self.update_files(message),
+            Message::ImageLoaded(..) => self.update_images(message),
+            Message::OpenImage(..) => self.update_images(message),
+            Message::CopyImagePath(..) => self.update_images(message),
+            Message::ContextImagePressed(..) => self.update_context_menu(message),
+            Message::HistoryBack => self.update_history(message),
+            Message::HistoryForward => self.update_history(message),
+            Message::ScrollRead(..) => self.update_history(message),
             Message::ReloadPoll => self.update_files(message),
             Message::KeyPressed(..) => self.update_keyboard(message),
             Message::TogglePanel(..) => self.update_gutters(message),
@@ -67,6 +78,24 @@ impl State {
             Message::ResizeZoneExited(..) => self.update_gutters(message),
             Message::ResizeFadeTick => self.update_gutters(message),
             Message::WindowResized(..) => self.update_layout(message),
+            Message::SelectionStarted(..) => self.update_selection(message),
+            Message::SelectionExtended(..) => self.update_selection(message),
+            Message::SelectionEnded => self.update_selection(message),
+            Message::SelectionCleared => self.update_selection(message),
+            Message::CopySelection => self.update_selection(message),
+            Message::SelectAll => self.update_selection(message),
+            Message::SelectionExtendedTo(..) => self.update_selection(message),
+            Message::SelectionRange(..) => self.update_selection(message),
+            Message::SelectionAutoScroll(..) => self.update_selection(message),
+            Message::AutoScrollTick => self.update_selection(message),
+            Message::FindSelection => self.update_selection(message),
+            Message::CopyLink(..) => self.update_files(message),
+            Message::ContextLinkPressed(..) => self.update_context_menu(message),
+            Message::OpenContextMenu(..) => self.update_context_menu(message),
+            Message::ContextMenuPick(..) => self.update_context_menu(message),
+            Message::DismissContextMenu | Message::ContextMenuInert => {
+                self.update_context_menu(message)
+            }
         }
     }
 }

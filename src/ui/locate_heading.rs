@@ -55,3 +55,40 @@ impl iced::advanced::widget::Operation<Option<f32>> for LocateHeading {
         iced::advanced::widget::operation::Outcome::Some(self.position)
     }
 }
+
+/// Reads the preview's current vertical scroll offset.
+pub struct ReadScroll {
+    offset: Option<f32>,
+}
+
+impl ReadScroll {
+    pub fn new() -> Self {
+        Self { offset: None }
+    }
+}
+
+impl iced::advanced::widget::Operation<Option<f32>> for ReadScroll {
+    fn traverse(
+        &mut self,
+        operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<Option<f32>>),
+    ) {
+        operate(self);
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&iced::advanced::widget::Id>,
+        _bounds: iced::Rectangle,
+        _content_bounds: iced::Rectangle,
+        translation: iced::Vector,
+        _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        if id == Some(&iced::advanced::widget::Id::new(DOC_SCROLL)) {
+            self.offset = Some(translation.y);
+        }
+    }
+
+    fn finish(&self) -> iced::advanced::widget::operation::Outcome<Option<f32>> {
+        iced::advanced::widget::operation::Outcome::Some(self.offset)
+    }
+}

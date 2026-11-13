@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::app::{Dialog, Message, State, chrome_size};
+use crate::layout::spacing;
 use crate::ui::theme;
 use iced::Element;
 use iced::widget::{button, column, container, svg, text};
@@ -25,13 +26,18 @@ impl State {
                     "Ctrl/⌘G  Next match".to_string(),
                     "Ctrl/⌘Shift+G  Previous match".to_string(),
                     "Ctrl/⌘Shift+F  Search files".to_string(),
+                    "Ctrl/⌘A  Select all preview text".to_string(),
+                    "Ctrl/⌘C  Copy selected text".to_string(),
+                    "Ctrl/⌘E  Find selected text".to_string(),
+                    "Shift+click  Extend the selection".to_string(),
                     "Ctrl+Page Up/Down  Switch right panel".to_string(),
                     "Arrow keys  Navigate files and folders".to_string(),
+                    "Alt+←/→, ⌘[ ⌘], mouse Back/Forward  History".to_string(),
                     "Ctrl/⌘Q  Quit".to_string(),
                 ],
             ),
         };
-        let mut content = column![].spacing(12);
+        let mut content = column![].spacing(spacing::units(1.5));
         if matches!(dialog, Dialog::About) {
             content = content.push(
                 svg(svg::Handle::from_memory(
@@ -48,7 +54,7 @@ impl State {
         content = content.push(button("Close").on_press(Message::DismissDialog));
         container(content)
             .width(iced::Length::Fixed(390.0))
-            .padding(24)
+            .padding(spacing::units(3.0))
             .style(move |_| theme::dialog_panel(appearance))
             .into()
     }

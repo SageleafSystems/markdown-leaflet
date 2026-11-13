@@ -39,11 +39,31 @@ pub const FILE: &str = r#"<path d="M14 2.5H7a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h10a2
 /// Folder and disclosure glyphs for the file tree.
 pub const FOLDER: &str =
     r#"<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>"#;
+pub const CHEVRON_LEFT: &str = r#"<polyline points="15 6 9 12 15 18"/>"#;
 pub const CHEVRON_RIGHT: &str = r#"<polyline points="9 6 15 12 9 18"/>"#;
 pub const CHEVRON_DOWN: &str = r#"<polyline points="6 9 12 15 18 9"/>"#;
 pub const CHEVRON_UP: &str = r#"<polyline points="6 15 12 9 18 15"/>"#;
 pub const CLOSE: &str =
     r#"<line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/>"#;
+
+/// Two overlapping sheets, for Copy.
+pub const COPY: &str =
+    r#"<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>"#;
+
+/// A dashed frame with a check corner, for Select All.
+pub const SELECT_ALL: &str = r#"<rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 3"/><polyline points="8.5 12.5 11 15 15.5 9.5"/>"#;
+
+/// Box with an arrow leaving its corner, for Open Link.
+pub const EXTERNAL: &str = r#"<path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>"#;
+
+/// Two chain links, for Copy Link Address.
+pub const LINK: &str = r#"<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>"#;
+
+/// Picture frame with a sun and hills, for Open Image.
+pub const IMAGE: &str = r#"<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><polyline points="21 16 15.5 11 6 20"/>"#;
+
+/// Angle brackets, for Copy Markdown Source.
+pub const CODE: &str = r#"<polyline points="8 7 3 12 8 17"/><polyline points="16 7 21 12 16 17"/>"#;
 
 /// Builds a themed, fixed-size icon element from one of the fragments above.
 pub fn svg_icon<'a, Message: 'a>(fragment: &str, color: Color, size: f32) -> Element<'a, Message> {
