@@ -42,84 +42,22 @@ if [[ -n $(git -C "$source_dir" status --porcelain=v1 --untracked-files=all) ]];
   exit 1
 fi
 
-# This allowlist is the publication boundary. Review additions before including them.
-public_files=(
-  .editorconfig
-  .github/dependabot.yml
-  .github/workflows/ci.yml
-  .gitignore
-  AGENTS.md
-  assets/brand/README.md
-  assets/brand/markdown-preview-icon.png
-  assets/brand/markdown-preview-icon.svg
-  assets/brand/markdown-preview-icon.vectorcraft
-  assets/brand/markdown-preview-logo.png
-  assets/brand/markdown-preview-logo.svg
-  assets/brand/markdown-preview-logo.vectorcraft
-  CONTRIBUTING.md
-  Cargo.lock
-  Cargo.toml
-  deny.toml
-  rust-toolchain.toml
-  LICENSE
-  docs/DESIGN.md
-  README.md
-  docs/ROADMAP.md
-  SECURITY.md
-  docs/ARCHITECTURE.md
-  docs/MANUAL_TEST.md
-  src/app/message.rs
-  src/app/mod.rs
-  src/app/state.rs
-  src/app/view/dialog.rs
-  src/app/view/document.rs
-  src/app/view/folder_panes.rs
-  src/app/view/gutters.rs
-  src/app/view/menu.rs
-  src/app/view/mod.rs
-  src/app/view/panels.rs
-  src/app/view/toolbar.rs
-  src/app/subscription.rs
-  src/app/update/files.rs
-  src/app/update/find.rs
-  src/app/update/gutters.rs
-  src/app/update/keyboard.rs
-  src/app/update/menu.rs
-  src/app/update/mod.rs
-  src/app/update/navigation.rs
-  src/actions.rs
-  src/config/mod.rs
-  src/config/palette.rs
-  src/domain/document.rs
-  src/domain/editors.rs
-  src/domain/find.rs
-  src/domain/folder.rs
-  src/gutter/mod.rs
-  src/gutter/resize.rs
-  src/ui/icons.rs
-  src/main.rs
-  src/platform/dialogs.rs
-  src/platform/mod.rs
-  src/platform/native_menu.rs
-  src/platform/opener.rs
-  src/domain/outline.rs
-  src/ui/press_area.rs
-  src/domain/recent.rs
-  src/ui/find_viewer.rs
-  src/ui/locate_heading.rs
-  src/ui/mod.rs
-  src/ui/theme.rs
-  src/domain/mod.rs
-  src/domain/walk.rs
-  src/domain/workspace.rs
-)
+# Everything tracked is published except what matches this denylist: maintainer notes, plans and
+# specs, agent settings, and this script. A new tracked file ships by default, so review
+# `git ls-files` for anything private before publishing; add a pattern here to keep it out.
+excluded='^(LEDGER\.md|scripts/build-public-snapshot\.sh)$|^\.claude/|^docs/internal/|^docs/prototype/|^docs/New Folder/|^docs/(REFACTOR_PLAN|KEYBINDINGS_PLAN|GUTTER_RESIZE_SPEC)\.md$|^docs/(nav-history|new-item-naming)\.spec\.md$'
 
-for file in "${public_files[@]}"; do
-  if ! git -C "$source_dir" cat-file -e "HEAD:$file"; then
-    printf 'Allowlisted file is missing from HEAD: %s\n' "$file" >&2
-    exit 1
+public_files=()
+while IFS= read -r -d '' file; do
+  if [[ ! $file =~ $excluded ]]; then
+    public_files+=("$file")
   fi
-done
+done < <(git -C "$source_dir" ls-files -z)
+
+if [[ ${#public_files[@]} -eq 0 ]]; then
+  printf 'No files to publish.\n' >&2
+  exit 1
+fi
 
 staging=$(mktemp -d "$parent/.markdown-preview-snapshot.XXXXXXXX")
 trap 'if [[ -d "$staging" ]]; then rm -rf -- "$staging"; fi' EXIT
@@ -127,7 +65,8 @@ trap 'if [[ -d "$staging" ]]; then rm -rf -- "$staging"; fi' EXIT
 git -C "$source_dir" archive --format=tar HEAD "${public_files[@]}" | tar -xf - -C "$staging"
 git -C "$staging" init -q -b main
 git -C "$staging" add -- "${public_files[@]}"
-git -C "$staging" diff --cached --check
+# Assets and the generated changelog are verbatim; check whitespace in the rest.
+git -C "$staging" diff --cached --check -- . ':(exclude)assets' ':(exclude)CHANGELOG.md'
 git -C "$staging" commit -q -m 'feat: initial markdown preview source snapshot'
 mv -- "$staging" "$destination"
 

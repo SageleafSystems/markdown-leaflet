@@ -16,25 +16,24 @@ impl State {
                     return Task::none();
                 }
                 self.nav.pending_delete = Some(path);
-                self.menus.dialog = Some(Dialog::ConfirmDelete);
+                self.open_dialog(Dialog::ConfirmDelete);
                 Task::none()
             }
             Message::CancelDelete => {
                 self.nav.pending_delete = None;
-                self.menus.dialog = None;
-                Task::none()
+                self.close_dialog()
             }
             Message::ConfirmDelete => {
-                self.menus.dialog = None;
+                let restore = self.close_dialog();
                 let Some(path) = self.nav.pending_delete.take() else {
-                    return Task::none();
+                    return restore;
                 };
                 // The folder may have changed since the dialog opened.
                 if let Some(reason) = create::folder_blocker(&path) {
                     self.error = Some(ErrorNotice::new(reason, None));
-                    return Task::none();
+                    return restore;
                 }
-                match self.opener.trash(&path) {
+                let work = match self.opener.trash(&path) {
                     Ok(()) => self.forget_path(&path),
                     Err(error) => {
                         self.error = Some(ErrorNotice::new(
@@ -43,7 +42,8 @@ impl State {
                         ));
                         Task::none()
                     }
-                }
+                };
+                Task::batch([restore, work])
             }
             _ => unreachable!("delete messages are routed by State::update"),
         }
@@ -114,9 +114,7 @@ mod tests {
     }
 
     fn state_with(name: &str) -> (State, PathBuf, PathBuf) {
-        let root = std::env::temp_dir().join(format!("mdp-delete-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::testutil::scratch_dir(&format!("delete-{name}"));
         let file = root.join("a.md");
         std::fs::write(&file, "# a").unwrap();
         let mut state = State::blank();

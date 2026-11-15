@@ -46,6 +46,9 @@ pub const HISTORY: &str =
 /// A capital T on a baseline, for the preview font menu.
 pub const FONT: &str = r#"<polyline points="5 8 5 5 19 5 19 8"/><line x1="12" y1="5" x2="12" y2="19"/><line x1="9" y1="19" x2="15" y2="19"/>"#;
 
+/// A page outline with a bar and a viewport box beside it, for the minimap toggle.
+pub const MINIMAP: &str = r##"<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="15" y1="4" x2="15" y2="20"/><line x1="6" y1="9" x2="12" y2="9"/><line x1="6" y1="13" x2="11" y2="13"/><rect x="17" y="8" width="2" height="5" fill="#000" stroke="none"/>"##;
+
 /// A circle half filled, for the theme cycle button.
 pub const THEME: &str =
     r##"<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="#000"/>"##;

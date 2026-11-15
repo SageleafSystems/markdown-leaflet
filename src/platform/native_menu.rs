@@ -143,6 +143,11 @@ pub fn install(recents: &[RecentItem]) {
             "Show Details",
             Command::ShowDetails,
         ))?;
+        view.append(&item_for(
+            "toggle_minimap",
+            "Show Minimap",
+            Command::ToggleMinimap,
+        ))?;
         view.append(&PredefinedMenuItem::separator())?;
         let appearance = Submenu::new("Appearance", true);
         appearance.append(&item("appearance_system", "System"))?;
@@ -218,6 +223,7 @@ pub fn next_action(recents: &[RecentItem]) -> Option<MenuAction> {
         "show_files" => MenuAction::ShowFiles,
         "show_outline" => MenuAction::ShowOutline,
         "show_details" => MenuAction::ShowDetails,
+        "toggle_minimap" => MenuAction::ToggleMinimap,
         "appearance_system" => MenuAction::Appearance(AppearanceChoice::System),
         "appearance_light" => MenuAction::Appearance(AppearanceChoice::Light),
         "appearance_dark" => MenuAction::Appearance(AppearanceChoice::Dark),

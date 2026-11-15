@@ -141,6 +141,13 @@ impl State {
                             Some(Message::MenuAction(MenuAction::ShowDetails)),
                             appearance,
                         ))
+                        .push(menu_row(
+                            "Show Minimap",
+                            keymap::label_for(Command::ToggleMinimap, mac).as_deref(),
+                            self.config.preview.minimap,
+                            Some(Message::MenuAction(MenuAction::ToggleMinimap)),
+                            appearance,
+                        ))
                         .push(menu_divider(appearance));
                 }
                 for (label, choice) in [

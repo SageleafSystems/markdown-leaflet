@@ -80,7 +80,7 @@ impl State {
             .style(theme::sidebar_row(appearance, active))
             .on_press(message)
         };
-        row![
+        let tabs = row![
             tab(
                 icons::OUTLINE,
                 "Outline",
@@ -94,8 +94,12 @@ impl State {
                 Message::SelectRightTab(RightTab::Details),
             )
         ]
-        .spacing(4)
-        .into()
+        .spacing(spacing::GAP_TIGHT);
+        // A segmented control: both tabs in one capsule well, the active one filled.
+        container(tabs)
+            .padding(spacing::WELL_PAD)
+            .style(move |_| theme::icon_well(appearance))
+            .into()
     }
 }
 

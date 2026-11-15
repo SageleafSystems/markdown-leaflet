@@ -111,8 +111,7 @@ mod tests {
     use super::*;
 
     fn fixture(label: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("mpr-workspace-test-{label}"));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::testutil::scratch_dir(&format!("workspace-{label}"));
         std::fs::create_dir_all(root.join("node_modules")).unwrap();
         std::fs::write(root.join("a.md"), "# a").unwrap();
         std::fs::write(root.join("node_modules/ignored.md"), "# ignored").unwrap();

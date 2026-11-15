@@ -4,7 +4,7 @@
 use crate::app::message::LoadedDocument;
 use crate::app::{ErrorNotice, FindState, Message, Mode, State};
 use crate::domain::folder::expand_file_ancestors;
-use crate::domain::links::local_markdown_target;
+use crate::domain::links::{local_markdown_target, may_open_externally};
 use crate::domain::recent::{RecentItem, RecentKind};
 use crate::domain::walk::collect_markdown_files;
 use crate::domain::workspace::{Workspace, include_selected};
@@ -21,6 +21,22 @@ impl State {
         };
         let doc_dir = selected.as_ref()?.path.parent()?;
         local_markdown_target(uri, doc_dir, root)
+    }
+
+    /// Whether a clicked link may go to the operating system. In single-file mode the document's
+    /// own folder is the boundary for local links.
+    fn may_open_link(&self, uri: &str) -> bool {
+        let (doc_dir, root) = match &self.mode {
+            Mode::Folder { root, selected, .. } => {
+                let dir = selected
+                    .as_ref()
+                    .and_then(|s| s.path.parent())
+                    .unwrap_or(root);
+                (dir.to_path_buf(), root.clone())
+            }
+            _ => (std::path::PathBuf::new(), std::path::PathBuf::new()),
+        };
+        may_open_externally(uri, &doc_dir, &root)
     }
 
     pub(crate) fn update_files(&mut self, message: Message) -> Task<Message> {
@@ -152,6 +168,7 @@ impl State {
                 let mut opened = None;
                 let mut scroll = Task::none();
                 let mut images = Task::none();
+                let mut remeasure = Task::none();
                 if let Mode::Folder { selected, .. } = &mut self.mode {
                     match result {
                         Ok(doc) => {
@@ -163,10 +180,12 @@ impl State {
                                 recent_folder = Some(root.clone());
                             }
                             self.refresh_selection();
+                            self.clear_minimap();
                             if let Some(path) = &opened {
                                 scroll = self.finish_load(path.clone());
                             }
                             images = self.load_images();
+                            remeasure = self.measure_preview_soon();
                         }
                         Err(err) => {
                             self.fail_load();
@@ -180,11 +199,20 @@ impl State {
                     expand_file_ancestors(&root, &path, &mut self.nav.expanded);
                     self.remember(RecentKind::Folder, root, Some(path));
                 }
-                Task::batch([scroll, images])
+                Task::batch([scroll, images, remeasure])
             }
             Message::LinkClicked(uri) => {
                 if let Some(path) = self.local_markdown_link(&uri) {
                     return self.update(Message::FileSelected(path));
+                }
+                if !self.may_open_link(&uri) {
+                    self.error = Some(ErrorNotice::new(
+                        format!(
+                            "Blocked link {uri}: only web, email and local document links open."
+                        ),
+                        None,
+                    ));
+                    return Task::none();
                 }
                 if let Err(err) = self.opener.open_link(&uri) {
                     self.error = Some(ErrorNotice::new(
@@ -230,7 +258,7 @@ impl State {
                     self.refresh_find();
                     self.refresh_selection();
                 }
-                self.load_images()
+                Task::batch([self.load_images(), self.measure_preview_soon()])
             }
             Message::OpenWith(editor) => {
                 if let Some(doc) = self.current_document() {

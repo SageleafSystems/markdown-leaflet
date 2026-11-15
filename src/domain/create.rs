@@ -116,7 +116,7 @@ impl std::fmt::Display for NameError {
 
 /// The first of `stem`, `stem 2`, `stem 3`… that is free in `dir`, counting `ext` for a file.
 fn free_stem(dir: &Path, stem: &str, ext: Option<&str>) -> String {
-    (1..)
+    (1..=10_000_u32)
         .map(|n| {
             if n == 1 {
                 stem.to_owned()
@@ -131,7 +131,8 @@ fn free_stem(dir: &Path, stem: &str, ext: Option<&str>) -> String {
             };
             dir.join(name).symlink_metadata().is_err()
         })
-        .expect("an unused name exists")
+        // A folder with ten thousand numbered copies is not real; `validate` reports a clash.
+        .unwrap_or_else(|| stem.to_owned())
 }
 
 /// What a new item's field starts with: `Untitled` or `New Folder`, numbered if taken. A file's
@@ -325,10 +326,7 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("mdp-create-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+        crate::testutil::scratch_dir(&format!("create-{name}"))
     }
 
     #[test]

@@ -23,6 +23,9 @@ pub(crate) const PREVIEW_INSET: f32 = budget::TEXT_INSET;
 pub(crate) struct TextSetting {
     pub measure: f32,
     pub font: FontChoice,
+    /// Extra space kept at the text's right edge for something drawn over the scrollable,
+    /// such as the minimap.
+    pub reserve_right: f32,
 }
 
 pub(crate) fn render_markdown<'a>(
@@ -34,7 +37,11 @@ pub(crate) fn render_markdown<'a>(
     text: TextSetting,
     images: &'a ImageStore,
 ) -> Element<'a, Message> {
-    let TextSetting { measure, font } = text;
+    let TextSetting {
+        measure,
+        font,
+        reserve_right,
+    } = text;
     let body_font = fonts::body(font);
     let settings = markdown::Settings::with_style(markdown::Style {
         font: body_font,
@@ -85,11 +92,12 @@ pub(crate) fn render_markdown<'a>(
     }
     let preview = scrollable(container(content).padding(Padding {
         top: spacing::units(2.0),
-        right: budget::SCROLLBAR_CLEARANCE,
+        right: budget::SCROLLBAR_CLEARANCE + reserve_right,
         bottom: spacing::units(2.0),
         left: PREVIEW_INSET,
     }))
     .id(DOC_SCROLL)
+    .on_scroll(Message::PreviewScrolled)
     .width(Fill)
     .height(Fill);
     let preview = SelectionArea::new(

@@ -190,7 +190,7 @@ mod tests {
             right_open,
             active,
             left_width: 260.0,
-            right_width: 320.0,
+            right_width: 360.0,
         }
     }
 
@@ -203,7 +203,7 @@ mod tests {
         let both = at(1400.0, intent(true, true, GutterSide::Right));
         assert_eq!(
             both.text_measure(),
-            1400.0 - 260.0 - 320.0 - 32.0 - 28.0 - 8.0
+            1400.0 - 260.0 - 360.0 - 32.0 - 28.0 - 8.0
         );
         let none = at(1400.0, intent(false, false, GutterSide::Left));
         assert_eq!(none.text_measure(), 1372.0);
@@ -274,7 +274,7 @@ mod tests {
             (both.left, both.right),
             (Placement::Strip, Placement::Overlay)
         );
-        assert_eq!(both.right_width, 320.0);
+        assert_eq!(both.right_width, 360.0);
         let files = at(600.0, intent(true, false, GutterSide::Right));
         assert_eq!(
             (files.left, files.right),

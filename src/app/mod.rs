@@ -86,6 +86,8 @@ fn boot() -> (State, iced::Task<Message>) {
     )
 }
 
+// The icon is a compile-time asset; a decode failure is a build defect, caught by the test below.
+#[allow(clippy::expect_used)]
 fn app_icon() -> iced::window::Icon {
     let png = include_bytes!("../../assets/brand/markdown-preview-icon.png");
     let decoder = png::Decoder::new(std::io::Cursor::new(png));

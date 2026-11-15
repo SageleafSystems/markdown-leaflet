@@ -2,7 +2,7 @@
 //! Local images named by a document: which `![alt](url)` targets can be shown, where they live,
 //! and decoding them within safe limits. Nothing here touches `iced` widgets.
 
-use crate::domain::links::{has_scheme, normalize, percent_decode};
+use crate::domain::links::{has_scheme, is_inside, normalize, percent_decode};
 use iced::widget::markdown;
 use std::path::{Path, PathBuf};
 
@@ -56,7 +56,7 @@ pub fn resolve(uri: &str, doc_dir: &Path, root: &Path) -> Option<PathBuf> {
         return None;
     }
     let path = normalize(&doc_dir.join(percent_decode(local)?));
-    (is_supported(&path) && path.starts_with(normalize(root)) && path.is_file()).then_some(path)
+    (is_supported(&path) && is_inside(&path, root) && path.is_file()).then_some(path)
 }
 
 /// Whether `path` has an extension the preview can draw.
@@ -135,14 +135,7 @@ mod tests {
 
     impl Dir {
         fn new(name: &str) -> Self {
-            let path = std::env::temp_dir().join(format!(
-                "mdp-images-{name}-{}-{:?}",
-                std::process::id(),
-                std::thread::current().id()
-            ));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).unwrap();
-            Self(path)
+            Self(crate::testutil::scratch_dir(&format!("images-{name}")))
         }
     }
 

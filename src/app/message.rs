@@ -68,6 +68,7 @@ pub(crate) enum Message {
     DocumentReloaded(LoadedDocument),
     NavCommit(u64, PathBuf),
     ToggleFolder(PathBuf),
+    NavCursorLocated(Option<f32>),
     SearchChanged(String),
     FindChanged(String),
     FindNext,
@@ -94,6 +95,14 @@ pub(crate) enum Message {
     HistoryForward,
     /// The preview's scroll offset, read just before a navigation.
     ScrollRead(Option<f32>),
+    /// The preview scrolled, resized, or its content changed height.
+    PreviewScrolled(iced::widget::scrollable::Viewport),
+    /// The reader pressed or dragged the minimap at this y, in its own pixels.
+    MinimapSeek(f32),
+    /// Item index, top and height of each rendered block, read for the minimap.
+    BlocksMeasured(crate::ui::measure_blocks::Measurement),
+    /// A debounced re-measure of the preview came due; the number is the latest request.
+    MeasureDue(u64),
     ReloadPoll,
     KeyPressed(iced::keyboard::Key, iced::keyboard::Modifiers, bool),
     TogglePanel(GutterSide),
