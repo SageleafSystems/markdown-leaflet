@@ -15,6 +15,25 @@ type Paragraph = <iced::Renderer as adv_text::Renderer>::Paragraph;
 
 const ELLIPSIS: char = '…';
 
+/// Shortens `text` to at most `max_chars` characters by cutting out its middle and
+/// splicing in an ellipsis, keeping the start and end (where a name's distinguishing
+/// part usually is) rather than iced's default end truncation. Used for fixed-size
+/// chrome, such as a tooltip line, that cannot measure the text it is given the way
+/// [`EllipsisText`] does.
+pub(crate) fn truncate_middle(text: &str, max_chars: usize) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= max_chars || max_chars < 3 {
+        return text.to_string();
+    }
+    let keep = max_chars - 1;
+    let head = keep.div_ceil(2);
+    let tail = keep - head;
+    let mut result: String = chars[..head].iter().collect();
+    result.push(ELLIPSIS);
+    result.extend(&chars[chars.len() - tail..]);
+    result
+}
+
 pub struct EllipsisText {
     content: String,
     format: core_text::Format<iced::Font>,
@@ -306,5 +325,24 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ElidedTooltip<'_,
 impl<'a, Message: 'a> From<ElidedTooltip<'a, Message>> for Element<'a, Message> {
     fn from(tooltip: ElidedTooltip<'a, Message>) -> Self {
         Element::new(tooltip)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn truncate_middle_leaves_short_text_alone() {
+        assert_eq!(truncate_middle("Source Code Pro", 20), "Source Code Pro");
+    }
+
+    #[test]
+    fn truncate_middle_cuts_out_the_center() {
+        let truncated = truncate_middle("Source Sans Three Narrow Condensed", 12);
+        assert_eq!(truncated.chars().count(), 12);
+        assert!(truncated.starts_with("Source"));
+        assert!(truncated.ends_with("ensed"));
+        assert!(truncated.contains(ELLIPSIS));
     }
 }

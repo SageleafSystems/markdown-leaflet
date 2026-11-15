@@ -137,6 +137,9 @@ impl State {
                     *selected = Some(doc);
                     self.find = FindState::default();
                     self.error = None;
+                    self.save_status = None;
+                    self.nav.write_in_flight = false;
+                    self.nav.write_dirty = false;
                     if let Mode::Folder { root, .. } = &self.mode {
                         recent_folder = Some(root.clone());
                     }
@@ -188,7 +191,7 @@ impl State {
 
     /// Checks whether the shown document changed on disk and reloads it in the background.
     fn reload_poll(&mut self) -> Task<Message> {
-        if self.nav.reload_in_flight {
+        if self.nav.reload_in_flight || self.nav.write_in_flight {
             return Task::none();
         }
         let Mode::Folder {

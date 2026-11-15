@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Rendering of the current state; no transitions live here.
 
+use crate::app::view::toolbar::tip;
 use crate::app::{Dialog, Message, Mode, State, chrome_size};
 use crate::domain::folder::matching_files;
 use crate::domain::workspace::OpenRequest;
 use crate::layout::spacing;
+use crate::ui::icons::{self, svg_icon};
 use crate::ui::theme;
 #[cfg(not(target_os = "macos"))]
 use iced::Padding;
 #[cfg(not(target_os = "macos"))]
 use iced::widget::mouse_area;
-use iced::widget::{Space, Stack, button, center, column, container, row, svg, text};
+use iced::widget::{Space, Stack, button, center, column, container, row, svg, text, tooltip};
 use iced::{Alignment, Element, Fill};
 
 mod context_menu;
@@ -24,6 +26,7 @@ mod menu;
 mod menu_list;
 mod new_item;
 mod panels;
+mod recent;
 mod toolbar;
 
 pub(crate) use document::{PREVIEW_INSET, TextSetting, render_markdown};
@@ -113,6 +116,10 @@ impl State {
     /// The footer strip: file and heading counts on the left, the version on the right.
     fn footer(&self) -> Element<'_, Message> {
         let status = match &self.mode {
+            _ if self.save_status.is_some() => self
+                .save_status
+                .as_ref()
+                .map_or_else(String::new, crate::app::SaveStatus::label),
             _ if self.nav.opening.is_some() => {
                 format!(
                     "Opening “{}”…",
@@ -150,11 +157,15 @@ impl State {
                 .size(chrome_size(10.0))
                 .color(theme::colors(self.appearance).text_muted)
         };
+        let mut left = row![footer_label(status).width(Fill)];
+        if let Some(note) = self.frontmatter_status() {
+            left = left.push(note);
+        }
         container(column![
             container(Space::new().height(1).width(Fill))
                 .style(move |_| theme::footer_divider(self.appearance)),
             row![
-                footer_label(status).width(Fill),
+                left.width(Fill),
                 footer_label(format!(
                     "Markdown Leaflet · v{} ({})",
                     env!("CARGO_PKG_VERSION"),
@@ -168,6 +179,27 @@ impl State {
         .width(Fill)
         .style(move |_| theme::footer_panel(self.appearance))
         .into()
+    }
+
+    /// A small warning glyph with a tooltip explaining why, shown in the footer's status area
+    /// when the open document's frontmatter block failed to parse (issue #65). The document
+    /// still renders — this is a note, not an error banner.
+    fn frontmatter_status(&self) -> Option<Element<'_, Message>> {
+        let doc = self.current_document()?;
+        let message = doc.frontmatter_error.as_ref()?;
+        Some(
+            tooltip(
+                svg_icon(icons::WARNING, theme::colors(self.appearance).warning, 12.0),
+                tip(
+                    format!("Frontmatter couldn't be parsed: {message}"),
+                    None,
+                    self.appearance,
+                ),
+                tooltip::Position::Top,
+            )
+            .gap(spacing::TOOLTIP_GAP)
+            .into(),
+        )
     }
 
     pub(crate) fn view(&self) -> Element<'_, Message> {

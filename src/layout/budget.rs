@@ -5,9 +5,17 @@
 use super::spacing::{HALF, UNIT, units};
 use crate::gutter::GutterSide;
 
+/// Generic lower bound exercised by the resize-math tests below (`settle`, `drag_width`,
+/// `effective_width`); every real gutter now has its own floor (`MIN_LEFT_WIDTH`,
+/// `MIN_RIGHT_WIDTH`), since each one's header needs a different minimum to avoid clipping.
+#[cfg(test)]
 pub const MIN_WIDTH: f32 = 180.0;
+/// The left gutter's floor: its header (toggle, Back, Forward, the combined Open button, New,
+/// and the icon-only Files/Recent tabs) needs more room than a bare 180px gives it without
+/// clipping or wrapping.
+pub const MIN_LEFT_WIDTH: f32 = 300.0;
 /// The right gutter's floor: its header (Outline and Details tabs, copy-path and toggle buttons)
-/// has to fit without clipping, which the general [`MIN_WIDTH`] is too narrow for.
+/// has to fit without clipping, which a bare 180px is too narrow for.
 pub const MIN_RIGHT_WIDTH: f32 = 340.0;
 pub const MAX_WIDTH: f32 = 480.0;
 pub const MIN_PREVIEW_WIDTH: f32 = 420.0;
@@ -135,7 +143,7 @@ pub fn feasible_max(window: f32, other: Option<f32>) -> f32 {
 /// The narrowest `side`'s card may be.
 pub fn min_width(side: GutterSide) -> f32 {
     match side {
-        GutterSide::Left => MIN_WIDTH,
+        GutterSide::Left => MIN_LEFT_WIDTH,
         GutterSide::Right => MIN_RIGHT_WIDTH,
     }
 }
@@ -249,6 +257,10 @@ mod tests {
         assert_eq!(
             effective_width(200.0, 480.0, min_width(GutterSide::Right)),
             MIN_RIGHT_WIDTH
+        );
+        assert_eq!(
+            effective_width(200.0, 480.0, min_width(GutterSide::Left)),
+            MIN_LEFT_WIDTH
         );
     }
 }

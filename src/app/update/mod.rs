@@ -20,6 +20,7 @@ mod minimap;
 mod navigation;
 mod new_item;
 mod selection;
+mod tasks;
 
 impl State {
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
@@ -73,9 +74,12 @@ impl State {
             | Message::MeasureDue(..)
             | Message::MinimapSeek(..) => self.update_minimap(message),
             Message::ReloadPoll => self.update_files(message),
+            Message::TaskToggled(..) => self.update_tasks(message),
+            Message::DocumentSaved(..) => self.update_tasks(message),
             Message::KeyPressed(..) => self.update_keyboard(message),
             Message::TogglePanel(..) => self.update_gutters(message),
             Message::SelectRightTab(..) => self.update_gutters(message),
+            Message::SelectLeftTab(..) => self.update_gutters(message),
             Message::OpenWith(..) => self.update_files(message),
             Message::DismissError => self.update_files(message),
             Message::CopySource => self.update_files(message),
@@ -123,6 +127,7 @@ impl State {
             | Message::CopyPath(..) => self.update_files(message),
             Message::OpenNewDropdown(..)
             | Message::OpenRecentDropdown(..)
+            | Message::OpenFileOrFolderDropdown(..)
             | Message::OpenFontDropdown(..)
             | Message::OpenThemeDropdown(..)
             | Message::OpenEditorDropdown(..) => self.update_context_menu(message),

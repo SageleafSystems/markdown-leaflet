@@ -687,30 +687,6 @@ pub fn name_field(appearance: Appearance) -> container::Style {
     }
 }
 
-/// A button that creates something: it lights up in the full accent on hover, unlike the
-/// subtler hover of ordinary buttons.
-pub fn create_button(
-    appearance: Appearance,
-) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
-    let c = colors(appearance);
-    move |_theme, status| {
-        let lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
-        button::Style {
-            background: Some(Background::Color(if lit {
-                c.accent
-            } else {
-                Color::TRANSPARENT
-            })),
-            text_color: if lit { c.on_accent } else { c.text },
-            border: Border {
-                radius: ROW_RADIUS.into(),
-                ..Border::default()
-            },
-            ..button::Style::default()
-        }
-    }
-}
-
 /// A selectable row in a flat list (file list, outline). Selected rows get
 /// a solid accent-green pill; everything else is transparent with a faint
 /// hover highlight.
@@ -736,6 +712,53 @@ pub fn sidebar_row(
             text_color: if selected { c.on_accent } else { c.text },
             border: Border {
                 radius: ROW_RADIUS.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
+/// A [`sidebar_row`]-style tab in a segmented control: the edge facing the capsule well is
+/// rounded to `end_radius` (half the row's height makes it follow the well's own curve, so the
+/// fill reads as continuous with the pill rather than a rounded rectangle dropped inside it);
+/// the edge facing the next tab keeps the tighter [`ROW_RADIUS`], so the two tabs still read as
+/// separate segments.
+pub fn segmented_tab(
+    appearance: Appearance,
+    selected: bool,
+    ends: Ends,
+    end_radius: f32,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    let c = colors(appearance);
+    let (left, right) = match ends {
+        Ends::None => (ROW_RADIUS, ROW_RADIUS),
+        Ends::Left => (end_radius, ROW_RADIUS),
+        Ends::Right => (ROW_RADIUS, end_radius),
+        Ends::Both => (end_radius, end_radius),
+    };
+    move |_theme, status| {
+        // Pressed keeps a fill so the highlight never drops out between hover and selection.
+        let background = if selected {
+            c.accent
+        } else if matches!(status, button::Status::Pressed) {
+            c.border
+        } else if matches!(status, button::Status::Hovered) {
+            c.surface_alt
+        } else {
+            Color::TRANSPARENT
+        };
+
+        button::Style {
+            background: Some(Background::Color(background)),
+            text_color: if selected { c.on_accent } else { c.text },
+            border: Border {
+                radius: iced::border::Radius {
+                    top_left: left,
+                    bottom_left: left,
+                    top_right: right,
+                    bottom_right: right,
+                },
                 ..Border::default()
             },
             ..button::Style::default()

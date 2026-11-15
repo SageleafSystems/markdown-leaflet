@@ -2,18 +2,20 @@
 use crate::actions::MenuAction;
 #[cfg(not(target_os = "macos"))]
 use crate::app::AppMenu;
-use crate::domain::document::{Document, DocumentError};
+use crate::domain::document::{self, Document, DocumentError, SaveError};
 use crate::domain::editors::EditorOption;
 use crate::domain::recent::RecentItem;
 use crate::domain::selection::BlockId;
+use crate::domain::tasks::TaskId;
 use crate::domain::walk::ScanRules;
 use crate::domain::workspace::{OpenError, OpenRequest, Workspace};
-use crate::gutter::{GutterSide, RightTab};
+use crate::gutter::{GutterSide, LeftTab, RightTab};
 use crate::ui::images::{ImageMenu, Loaded};
 use crate::ui::selectable_text::SelectionEvent;
 use iced::widget::markdown;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 /// A document read and parsed off the UI thread. `Message` must be `Clone`, so the result sits
 /// behind a shared slot that the handler takes it from once.
@@ -72,6 +74,39 @@ impl LoadedWorkspace {
         self.0.lock().ok()?.take()
     }
 }
+
+/// A checkbox write finished (or failed) on a blocking thread. Like [`LoadedDocument`], the
+/// result sits behind a shared slot because `Message` must be `Clone`.
+#[derive(Debug, Clone)]
+pub(crate) struct SavedDocument(Arc<Mutex<Option<Result<SystemTime, SaveError>>>>);
+
+impl SavedDocument {
+    /// Writes `raw` to `path` on a blocking thread (see `domain::document::save`).
+    pub(crate) async fn save(
+        path: PathBuf,
+        raw: String,
+        expected_mtime: Option<SystemTime>,
+    ) -> Self {
+        let result =
+            tokio::task::spawn_blocking(move || document::save(&path, &raw, expected_mtime))
+                .await
+                .unwrap_or_else(|error| Err(SaveError::Io(std::io::Error::other(error))));
+        Self::ready(result)
+    }
+
+    /// A result that is already in hand, for tests.
+    pub(crate) fn ready(result: Result<SystemTime, SaveError>) -> Self {
+        Self(Arc::new(Mutex::new(Some(result))))
+    }
+
+    pub(crate) fn take(&self) -> Option<Result<SystemTime, SaveError>> {
+        self.0.lock().ok()?.take()
+    }
+}
+
+/// A checkbox was clicked; `FindViewer` fires this instead of toggling anything itself.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TaskToggleEvent(pub(crate) TaskId);
 
 /// What was right-clicked, which decides the entries of the context menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,9 +175,15 @@ pub(crate) enum Message {
     /// A debounced re-measure of the preview came due; the number is the latest request.
     MeasureDue(u64),
     ReloadPoll,
+    /// A task-list checkbox was clicked.
+    TaskToggled(TaskId),
+    /// A checkbox write finished; the path identifies which document, so a save that outlasts
+    /// a document switch is ignored instead of touching the wrong one.
+    DocumentSaved(PathBuf, SavedDocument),
     KeyPressed(iced::keyboard::Key, iced::keyboard::Modifiers, bool),
     TogglePanel(GutterSide),
     SelectRightTab(RightTab),
+    SelectLeftTab(LeftTab),
     OpenWith(EditorOption),
     CopySource,
     SelectionStarted(BlockId, usize),
@@ -172,6 +213,8 @@ pub(crate) enum Message {
     ContextMenuInert,
     /// The toolbar's Recent button was pressed; the rectangle is the button's bounds.
     OpenRecentDropdown(iced::Rectangle),
+    /// The combined Open button was right-clicked; the rectangle is the button's bounds.
+    OpenFileOrFolderDropdown(iced::Rectangle),
     /// The toolbar's Theme button was right-clicked; the rectangle is the button's bounds.
     OpenThemeDropdown(iced::Rectangle),
     /// The toolbar's Font button was pressed; the rectangle is the button's bounds.
@@ -246,6 +289,12 @@ pub(crate) enum Message {
 impl From<markdown::Uri> for Message {
     fn from(uri: markdown::Uri) -> Self {
         Self::LinkClicked(uri)
+    }
+}
+
+impl From<TaskToggleEvent> for Message {
+    fn from(event: TaskToggleEvent) -> Self {
+        Self::TaskToggled(event.0)
     }
 }
 

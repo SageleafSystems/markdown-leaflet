@@ -30,12 +30,20 @@ pub enum RightTab {
     Details,
 }
 
+/// Which tab the left gutter shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeftTab {
+    Files,
+    Recent,
+}
+
 /// Everything about the two side gutters: visibility, active side, widths,
 /// the drag in progress, and the divider cues.
 #[derive(Debug, Clone)]
 pub struct GutterState {
     pub sidebar_visible: bool,
     pub inspector_visible: bool,
+    pub left_tab: LeftTab,
     pub right_tab: RightTab,
     /// The gutter that wins when both are open but only one fits.
     pub active: GutterSide,
@@ -52,6 +60,7 @@ impl Default for GutterState {
         Self {
             sidebar_visible: true,
             inspector_visible: false,
+            left_tab: LeftTab::Files,
             right_tab: RightTab::Outline,
             active: GutterSide::Left,
             sidebar_width: resize::LEFT_DEFAULT,

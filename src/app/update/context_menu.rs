@@ -58,13 +58,13 @@ impl State {
                 self.menus.context = Some(dropdown(bounds, recent_entries(&self.recents)));
                 Task::none()
             }
+            Message::OpenFileOrFolderDropdown(bounds) => {
+                self.menus.context = Some(dropdown(bounds, open_entries()));
+                Task::none()
+            }
             Message::OpenNewDropdown(bounds) => {
                 if let Some(root) = self.root().map(PathBuf::from) {
-                    // The button sits at the bottom of the nav, so the menu opens upward: `place`
-                    // flips a menu that would run past the window above the point it is given.
-                    let mut menu = dropdown(bounds, new_entries(root));
-                    menu.position.y = bounds.y - anchor_area::DROPDOWN_GAP;
-                    self.menus.context = Some(menu);
+                    self.menus.context = Some(dropdown(bounds, new_entries(root)));
                 }
                 Task::none()
             }
@@ -277,6 +277,28 @@ fn recent_entries(recents: &[RecentItem]) -> Vec<ContextEntry> {
             info: None,
         })
         .collect()
+}
+
+/// The combined Open button's right-click dropdown: the two choices its left-click collapses.
+fn open_entries() -> Vec<ContextEntry> {
+    vec![
+        ContextEntry::Item {
+            label: "Open File…".into(),
+            icon: Some(icons::FILE),
+            shortcut: None,
+            checked: false,
+            message: Some(Message::OpenFileClicked),
+            info: None,
+        },
+        ContextEntry::Item {
+            label: "Open Folder…".into(),
+            icon: Some(icons::FOLDER),
+            shortcut: None,
+            checked: false,
+            message: Some(Message::OpenFolderClicked),
+            info: None,
+        },
+    ]
 }
 
 /// A menu hung beneath the control at `bounds`.

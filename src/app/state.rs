@@ -90,6 +90,34 @@ pub(crate) struct State {
     pub(crate) leaves: Vec<(BlockId, String)>,
     /// The local images of the open document and their load states.
     pub(crate) images: ImageStore,
+    /// The footer's checkbox-save status, if any task-list write is in flight or just finished
+    /// or failed (issue #68). Cleared whenever the open document changes, so a message from a
+    /// previous file never lingers; otherwise only replaced by the next save event, so an error
+    /// stays visible until superseded, per the issue.
+    pub(crate) save_status: Option<SaveStatus>,
+}
+
+/// The footer's checkbox-save status (issue #68), generalized so future document-write features
+/// (issue #69's plugin interactions) can reuse the same slot instead of inventing another one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SaveStatus {
+    Saving,
+    Saved(String),
+    Failed(String),
+    ReadOnly,
+    ExternalChange,
+}
+
+impl SaveStatus {
+    pub(crate) fn label(&self) -> String {
+        match self {
+            Self::Saving => "Saving…".to_string(),
+            Self::Saved(name) => format!("Saved {name}"),
+            Self::Failed(reason) => format!("Save failed: {reason}"),
+            Self::ReadOnly => "File is read-only".to_string(),
+            Self::ExternalChange => "File changed externally".to_string(),
+        }
+    }
 }
 
 /// What the minimap draws: the preview's scroll geometry and its blocks.
@@ -119,6 +147,13 @@ pub(crate) struct NavState {
     /// Identifies the latest file open, so a slower earlier load cannot replace a newer one.
     pub(crate) load_generation: u64,
     pub(crate) reload_in_flight: bool,
+    /// Whether a checkbox-toggle write to the open document is in flight (issue #68); the
+    /// live-reload poll skips a document while this is set, just like `reload_in_flight`.
+    pub(crate) write_in_flight: bool,
+    /// Set when a toggle arrives while `write_in_flight`; the in-flight write's completion
+    /// handler notices this and immediately fires another write with the latest text, so rapid
+    /// toggles are coalesced rather than lost or overwritten.
+    pub(crate) write_dirty: bool,
     pub(crate) expanded: BTreeSet<PathBuf>,
     /// Documents visited this session, for Back and Forward.
     pub(crate) history: History,
@@ -282,6 +317,7 @@ impl State {
             autoscroll: 0.0,
             leaves: Vec::new(),
             images: ImageStore::default(),
+            save_status: None,
         };
 
         // Finder hands over files to open as an Apple Event, which may arrive before the first
@@ -339,6 +375,7 @@ impl State {
             autoscroll: 0.0,
             leaves: Vec::new(),
             images: ImageStore::default(),
+            save_status: None,
         }
     }
 
@@ -473,10 +510,7 @@ impl State {
             Mode::Folder {
                 selected: Some(doc),
                 ..
-            } => format!(
-                "{} — Markdown Leaflet",
-                doc.path.file_name().unwrap_or_default().to_string_lossy()
-            ),
+            } => format!("{} — Markdown Leaflet", doc.display_title()),
             Mode::Folder { root, .. } => format!(
                 "{} — Markdown Leaflet",
                 root.file_name().unwrap_or_default().to_string_lossy()

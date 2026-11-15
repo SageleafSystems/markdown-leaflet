@@ -26,6 +26,9 @@ pub const SEARCH: &str =
 /// Circled "i" for the inspector toggle.
 pub const INFO: &str = r##"<circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16.5"/><circle cx="12" cy="7.6" r="0.9" fill="#000" stroke="none"/>"##;
 
+/// Triangle exclamation, for the footer's frontmatter-parse-error note.
+pub const WARNING: &str = r##"<path d="M12 3.5 21.5 20H2.5Z"/><line x1="12" y1="9.5" x2="12" y2="14.5"/><circle cx="12" cy="17.2" r="0.9" fill="#000" stroke="none"/>"##;
+
 /// Square-with-arrow "share" glyph.
 pub const SHARE: &str = r#"<path d="M5 13v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/><polyline points="8 7 12 3 16 7"/><line x1="12" y1="3" x2="12" y2="15"/>"#;
 
@@ -39,9 +42,14 @@ pub const FILE: &str = r#"<path d="M14 2.5H7a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h10a2
 /// Folder and disclosure glyphs for the file tree.
 pub const FOLDER: &str =
     r#"<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>"#;
-/// Clock face for the recent-items menu.
+/// Clock face for the recent-items menu (Welcome's "Open Recent" dropdown).
 pub const HISTORY: &str =
     r#"<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>"#;
+
+/// Clock face with its sweep drawn as a counter-clockwise arrow, for the Recent tab in the left
+/// gutter: a clock face reads as "time", but the backward arrow is what reads as "recent" rather
+/// than, say, a timer or an alarm.
+pub const RECENT: &str = r#"<circle cx="12" cy="12" r="9"/><path d="M12 6.5a5.5 5.5 0 1 0 4.1 1.85"/><polyline points="17.2 4.8 16.9 8.6 13.1 8"/>"#;
 
 /// A capital T on a baseline, for the preview font menu.
 pub const FONT: &str = r#"<polyline points="5 8 5 5 19 5 19 8"/><line x1="12" y1="5" x2="12" y2="19"/><line x1="9" y1="19" x2="15" y2="19"/>"#;
@@ -62,6 +70,10 @@ pub const CHEVRON_DOWN: &str = r#"<polyline points="6 9 12 15 18 9"/>"#;
 pub const CHEVRON_UP: &str = r#"<polyline points="6 15 12 9 18 15"/>"#;
 pub const CLOSE: &str =
     r#"<line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/>"#;
+
+/// A plus, for the nav header's New button.
+pub const ADD: &str =
+    r#"<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>"#;
 
 /// Two overlapping sheets, for Copy.
 pub const COPY: &str =

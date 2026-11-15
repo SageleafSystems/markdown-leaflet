@@ -62,6 +62,20 @@ impl State {
                 self.reveal_with_slide(GutterSide::Right);
                 Task::none()
             }
+            Message::SelectLeftTab(tab) => {
+                // Unlike the right gutter's tabs, this doubles as the Files/Recent toggle
+                // button: reclicking the active tab closes the gutter instead of being a no-op.
+                let already_showing =
+                    self.layout_plan().shows(GutterSide::Left) && self.gutters.left_tab == tab;
+                self.gutters.left_tab = tab;
+                if already_showing {
+                    self.slide_out(GutterSide::Left);
+                    self.gutters.close(GutterSide::Left);
+                } else {
+                    self.reveal_with_slide(GutterSide::Left);
+                }
+                Task::none()
+            }
             Message::ResizeDragStart(side, origin_x) => {
                 self.gutters.drag = Some(ResizeDrag {
                     side,
@@ -286,6 +300,33 @@ mod tests {
     fn drag_budget_comes_from_the_stored_viewport() {
         let mut state = state(1120.0, GutterSide::Left);
         let _ = state.update_gutters(Message::ResizeDragStart(GutterSide::Right, 500.0));
-        assert_eq!(state.gutters.drag.map(|d| d.max_width), Some(408.0));
+        // 1120 - 420 preview - 32 chrome - 300 left (both default widths still fit at 1120).
+        assert_eq!(state.gutters.drag.map(|d| d.max_width), Some(368.0));
+    }
+
+    #[test]
+    fn selecting_a_left_tab_opens_the_gutter_on_that_tab() {
+        let mut state = state(1400.0, GutterSide::Left);
+        state.gutters.sidebar_visible = false;
+        let _ = state.update_gutters(Message::SelectLeftTab(crate::gutter::LeftTab::Recent));
+        assert!(state.layout_plan().shows(GutterSide::Left));
+        assert_eq!(state.gutters.left_tab, crate::gutter::LeftTab::Recent);
+    }
+
+    #[test]
+    fn selecting_the_already_active_left_tab_closes_the_gutter() {
+        let mut state = state(1400.0, GutterSide::Left);
+        state.gutters.left_tab = crate::gutter::LeftTab::Files;
+        let _ = state.update_gutters(Message::SelectLeftTab(crate::gutter::LeftTab::Files));
+        assert!(!state.layout_plan().shows(GutterSide::Left));
+    }
+
+    #[test]
+    fn switching_left_tab_while_open_switches_without_closing() {
+        let mut state = state(1400.0, GutterSide::Left);
+        state.gutters.left_tab = crate::gutter::LeftTab::Files;
+        let _ = state.update_gutters(Message::SelectLeftTab(crate::gutter::LeftTab::Recent));
+        assert!(state.layout_plan().shows(GutterSide::Left));
+        assert_eq!(state.gutters.left_tab, crate::gutter::LeftTab::Recent);
     }
 }

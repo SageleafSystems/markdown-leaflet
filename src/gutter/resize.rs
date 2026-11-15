@@ -4,7 +4,7 @@
 
 use crate::layout::budget::effective_width;
 
-pub const LEFT_DEFAULT: f32 = 260.0;
+pub const LEFT_DEFAULT: f32 = 300.0;
 pub const RIGHT_DEFAULT: f32 = 360.0;
 const SNAP_RADIUS: f32 = 14.0;
 const ANCHORS: [f32; 7] = [180.0, 220.0, 260.0, 320.0, 360.0, 400.0, 480.0];

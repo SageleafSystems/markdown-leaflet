@@ -2,6 +2,7 @@
 use crate::app::view::toolbar::tip;
 use crate::app::{Message, chrome_size};
 use crate::domain::document::{Document, human_size};
+use crate::domain::frontmatter::FrontmatterValue;
 use crate::domain::outline::OutlineEntry;
 use crate::domain::stats::group_thousands;
 use crate::layout::spacing;
@@ -126,6 +127,13 @@ pub(crate) fn inspector_panel(doc: &Document, appearance: Appearance) -> Element
         appearance,
     );
 
+    let mut body = column![section_label("FILE", appearance), file];
+    if let Some(frontmatter) = doc.frontmatter.as_ref().filter(|fm| !fm.is_empty()) {
+        body = body
+            .push(frontmatter_header(frontmatter.fields.len(), appearance))
+            .push(frontmatter_group(&frontmatter.fields, &colors, appearance));
+    }
+
     let tiles = column![
         row![
             stat_tile("Words", count(stats.words), appearance),
@@ -143,15 +151,141 @@ pub(crate) fn inspector_panel(doc: &Document, appearance: Appearance) -> Element
     .spacing(spacing::GAP_TIGHT);
 
     scrollable(
-        column![
-            section_label("FILE", appearance),
-            file,
-            section_label("CONTENT", appearance),
-            tiles,
-        ]
-        .spacing(spacing::GAP),
+        body.push(section_label("CONTENT", appearance))
+            .push(tiles)
+            .spacing(spacing::GAP),
     )
     .into()
+}
+
+/// The FRONTMATTER section label with a field-count badge, matching the Outline tab's header.
+fn frontmatter_header(field_count: usize, appearance: Appearance) -> Element<'static, Message> {
+    row![
+        section_label("FRONTMATTER", appearance),
+        Space::new().width(Fill),
+        container(
+            text(field_count.to_string())
+                .size(chrome_size(11.0))
+                .color(theme::colors(appearance).text_muted)
+        )
+        .padding([1.0, spacing::HALF + 2.0])
+        .style(move |_| theme::count_badge(appearance)),
+    ]
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// Longer than this, a value gets its own line under the label (`detail_row_stacked`) instead
+/// of sharing a row with it, the way Modified and Full Path already do.
+const STACKED_VALUE_THRESHOLD: usize = 32;
+
+fn scalar_row(label: String, value: String, colors: &theme::Colors) -> Element<'static, Message> {
+    if value.chars().count() > STACKED_VALUE_THRESHOLD {
+        detail_row_stacked(label, value, colors)
+    } else {
+        detail_row(label, value, colors)
+    }
+}
+
+/// Renders a frontmatter block's fields into one `detail_group`, same as the FILE section. A
+/// scalar or a flat list of scalars (joined with `, `) is one row; a map, or a list holding
+/// anything but scalars, becomes a label row (with a field/item count in place of a value, like
+/// a tiny nested FILE group) followed by its own fields or items, each indented one guide line
+/// further than its parent — the same nesting language the Outline tab uses for headings.
+fn frontmatter_group(
+    fields: &[(String, FrontmatterValue)],
+    colors: &theme::Colors,
+    appearance: Appearance,
+) -> Element<'static, Message> {
+    let mut rows = Vec::new();
+    for (key, value) in fields {
+        push_frontmatter_row(key.clone(), value, 0, colors, appearance, &mut rows);
+    }
+    detail_group(rows, appearance)
+}
+
+fn push_frontmatter_row(
+    label: String,
+    value: &FrontmatterValue,
+    depth: usize,
+    colors: &theme::Colors,
+    appearance: Appearance,
+    rows: &mut Vec<Element<'static, Message>>,
+) {
+    match value {
+        FrontmatterValue::Scalar(scalar) => {
+            rows.push(indent(
+                depth,
+                appearance,
+                scalar_row(label, scalar.clone(), colors),
+            ));
+        }
+        FrontmatterValue::List(items)
+            if items
+                .iter()
+                .all(|item| matches!(item, FrontmatterValue::Scalar(_))) =>
+        {
+            let joined = items
+                .iter()
+                .map(|item| match item {
+                    FrontmatterValue::Scalar(scalar) => scalar.as_str(),
+                    FrontmatterValue::List(_) | FrontmatterValue::Map(_) => "",
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            rows.push(indent(depth, appearance, scalar_row(label, joined, colors)));
+        }
+        FrontmatterValue::List(items) => {
+            rows.push(indent(
+                depth,
+                appearance,
+                detail_row(label, format!("[{}]", items.len()), colors),
+            ));
+            for (index, item) in items.iter().enumerate() {
+                push_frontmatter_row(
+                    format!("[{index}]"),
+                    item,
+                    depth + 1,
+                    colors,
+                    appearance,
+                    rows,
+                );
+            }
+        }
+        FrontmatterValue::Map(fields) => {
+            rows.push(indent(
+                depth,
+                appearance,
+                detail_row(label, format!("{{{}}}", fields.len()), colors),
+            ));
+            for (key, value) in fields {
+                push_frontmatter_row(key.clone(), value, depth + 1, colors, appearance, rows);
+            }
+        }
+    }
+}
+
+/// Wraps a row in one thin guide line per nesting level, the same `footer_divider`-styled line
+/// `outline_sidebar` nests headings under.
+fn indent(
+    depth: usize,
+    appearance: Appearance,
+    content: Element<'static, Message>,
+) -> Element<'static, Message> {
+    if depth == 0 {
+        return content;
+    }
+    let mut wrapped = row![];
+    for _ in 0..depth {
+        wrapped = wrapped.push(
+            container(
+                container(Space::new().width(1.0).height(Fill))
+                    .style(move |_| theme::footer_divider(appearance)),
+            )
+            .padding([0.0, spacing::list::HEADING_GUIDE_PAD]),
+        );
+    }
+    wrapped.push(content).into()
 }
 
 /// The full path under its label, with a button that copies it.
@@ -225,10 +359,14 @@ fn detail_group(rows: Vec<Element<'_, Message>>, appearance: Appearance) -> Elem
 }
 
 /// Label on the left, value on the right.
-fn detail_row<'a>(label: &'a str, value: String, colors: &theme::Colors) -> Element<'a, Message> {
+fn detail_row(
+    label: impl Into<String>,
+    value: String,
+    colors: &theme::Colors,
+) -> Element<'static, Message> {
     container(
         row![
-            text(label).size(chrome_size(13.0)),
+            text(label.into()).size(chrome_size(13.0)),
             Space::new().width(Fill),
             text(value).size(chrome_size(13.0)).color(colors.text_muted),
         ]
@@ -240,14 +378,14 @@ fn detail_row<'a>(label: &'a str, value: String, colors: &theme::Colors) -> Elem
 }
 
 /// Label over a right-aligned value, for values that need the row's full width.
-fn detail_row_stacked<'a>(
-    label: &'a str,
+fn detail_row_stacked(
+    label: impl Into<String>,
     value: String,
     colors: &theme::Colors,
-) -> Element<'a, Message> {
+) -> Element<'static, Message> {
     container(
         column![
-            text(label).size(chrome_size(13.0)),
+            text(label.into()).size(chrome_size(13.0)),
             text(value)
                 .size(chrome_size(13.0))
                 .color(colors.text_muted)
