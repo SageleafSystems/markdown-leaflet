@@ -54,12 +54,40 @@ pub const MARKDOWN_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mdx"];
 /// pathological or hostile tree from exhausting the stack.
 const MAX_DEPTH: usize = 64;
 
+/// How long to wait before the next folder rescan, given how long the last one took. A scan of a
+/// small tree is instant and keeps `base`; a huge tree backs off to ten times its scan time (so
+/// scanning uses about a tenth of one core at most), never less than `base` or more than a minute.
+pub fn poll_interval(
+    last_scan: std::time::Duration,
+    base: std::time::Duration,
+) -> std::time::Duration {
+    const CEILING: std::time::Duration = std::time::Duration::from_secs(60);
+    last_scan.saturating_mul(10).clamp(base, CEILING.max(base))
+}
+
+/// The result of scanning a folder.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Scan {
+    /// Markdown files found, sorted.
+    pub files: Vec<PathBuf>,
+    /// Folders that exist but could not be listed (for example, no permission). Their contents
+    /// are missing from `files`.
+    pub unreadable: Vec<PathBuf>,
+}
+
 pub fn collect_markdown_files(root: &Path, rules: &ScanRules) -> Vec<PathBuf> {
-    let mut files = Vec::new();
+    scan_markdown_files(root, rules).files
+}
+
+/// Like [`collect_markdown_files`], but also reports the folders it could not read, so the app
+/// can say that part of the tree is missing instead of silently showing less.
+pub fn scan_markdown_files(root: &Path, rules: &ScanRules) -> Scan {
+    let mut scan = Scan::default();
     let mut visited = HashSet::new();
-    collect_markdown_files_into(root, rules, 0, &mut visited, &mut files);
-    files.sort();
-    files
+    collect_markdown_files_into(root, rules, 0, &mut visited, &mut scan);
+    scan.files.sort();
+    scan.unreadable.sort();
+    scan
 }
 
 /// Walks `dir`, following symlinked folders but never entering the same real folder twice, so a
@@ -69,7 +97,7 @@ fn collect_markdown_files_into(
     rules: &ScanRules,
     depth: usize,
     visited: &mut HashSet<PathBuf>,
-    out: &mut Vec<PathBuf>,
+    scan: &mut Scan,
 ) {
     if depth > MAX_DEPTH {
         return;
@@ -81,6 +109,7 @@ fn collect_markdown_files_into(
         return;
     }
     let Ok(entries) = std::fs::read_dir(dir) else {
+        scan.unreadable.push(dir.to_path_buf());
         return;
     };
     for entry in entries.flatten() {
@@ -90,14 +119,13 @@ fn collect_markdown_files_into(
             if rules.ignores(name) {
                 continue;
             }
-            collect_markdown_files_into(&path, rules, depth + 1, visited, out);
+            collect_markdown_files_into(&path, rules, depth + 1, visited, scan);
         } else if path
             .extension()
             .and_then(|ext| ext.to_str())
-            .map(|ext| MARKDOWN_EXTENSIONS.contains(&ext.to_lowercase().as_str()))
-            .unwrap_or(false)
+            .is_some_and(|ext| MARKDOWN_EXTENSIONS.contains(&ext.to_lowercase().as_str()))
         {
-            out.push(path);
+            scan.files.push(path);
         }
     }
 }
@@ -111,7 +139,7 @@ mod tests {
     /// enough to exercise the default ignore list either way. Each test
     /// gets its own directory (keyed by `label`) so parallel runs don't
     /// collide.
-    fn fixture(label: &str) -> PathBuf {
+    fn fixture(label: &str) -> crate::testutil::ScratchDir {
         let root = crate::testutil::scratch_dir(&format!("walk-{label}"));
         std::fs::create_dir_all(root.join("docs")).unwrap();
         std::fs::create_dir_all(root.join("node_modules")).unwrap();
@@ -147,6 +175,28 @@ mod tests {
         assert!(names.contains(&"readme.md".to_string()));
     }
 
+    #[test]
+    fn the_rescan_interval_backs_off_for_slow_trees_and_never_below_the_base() {
+        use std::time::Duration;
+        let base = Duration::from_secs(3);
+        let ms = Duration::from_millis;
+        assert_eq!(poll_interval(Duration::ZERO, base), base);
+        assert_eq!(poll_interval(ms(20), base), base);
+        assert_eq!(poll_interval(ms(300), base), base);
+        assert_eq!(
+            poll_interval(Duration::from_secs(1), base),
+            Duration::from_secs(10)
+        );
+        assert_eq!(
+            poll_interval(Duration::from_secs(30), base),
+            Duration::from_secs(60)
+        );
+        assert_eq!(poll_interval(Duration::MAX, base), Duration::from_secs(60));
+        // A base above the ceiling is respected.
+        let long = Duration::from_secs(120);
+        assert_eq!(poll_interval(Duration::from_secs(1), long), long);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_symlink_loop_ends_instead_of_recursing_forever() {
@@ -160,13 +210,12 @@ mod tests {
         assert!(names.contains(&"root.md".to_string()));
         assert!(names.contains(&"guide.md".to_string()));
         assert!(files.len() < 10, "loop was followed: {files:?}");
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn a_very_deep_tree_is_cut_off_at_the_depth_cap() {
         let root = fixture("deep");
-        let mut dir = root.clone();
+        let mut dir = root.to_path_buf();
         for _ in 0..(MAX_DEPTH + 5) {
             dir = dir.join("d");
         }
@@ -174,6 +223,48 @@ mod tests {
         std::fs::write(dir.join("deep.md"), "# deep").unwrap();
         let files = collect_markdown_files(&root, &ScanRules::default());
         assert!(files.iter().all(|p| p.file_name().unwrap() != "deep.md"));
-        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Locks `dir` so it cannot be listed. `None` if the permission change has no effect (for
+    /// example when running as root), in which case the caller skips its assertions.
+    #[cfg(unix)]
+    fn lock(dir: &Path) -> Option<()> {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+        std::fs::read_dir(dir).is_err().then_some(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_folder_is_reported_instead_of_silently_skipped() {
+        let root = fixture("unreadable");
+        let locked = root.join("docs");
+        if lock(&locked).is_none() {
+            return;
+        }
+        let scan = scan_markdown_files(&root, &ScanRules::default());
+        assert_eq!(scan.unreadable, vec![locked]);
+        let names: Vec<_> = scan
+            .files
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            ["root.md"],
+            "the locked folder's guide.md is missing"
+        );
+        // The plain listing is unchanged for callers that do not report it.
+        assert_eq!(
+            collect_markdown_files(&root, &ScanRules::default()),
+            scan.files
+        );
+    }
+
+    #[test]
+    fn a_fully_readable_tree_reports_nothing_unreadable() {
+        let root = fixture("readable");
+        let scan = scan_markdown_files(&root, &ScanRules::default());
+        assert!(scan.unreadable.is_empty() && scan.files.len() == 2);
     }
 }

@@ -78,12 +78,13 @@ fn window_settings(icon: iced::window::Icon) -> iced::window::Settings {
 /// Builds the initial state and asks the window for its size, which `iced`
 /// does not report until the first resize.
 fn boot() -> (State, iced::Task<Message>) {
-    (
-        State::new(),
-        iced::window::oldest()
-            .and_then(iced::window::size)
-            .map(Message::WindowResized),
-    )
+    let mut state = State::new();
+    let open = State::startup_request()
+        .map_or_else(iced::Task::none, |request| state.request_open(request));
+    let size = iced::window::oldest()
+        .and_then(iced::window::size)
+        .map(Message::WindowResized);
+    (state, iced::Task::batch([open, size]))
 }
 
 // The icon is a compile-time asset; a decode failure is a build defect, caught by the test below.

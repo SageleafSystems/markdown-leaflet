@@ -157,7 +157,7 @@ fn change_item(
     icon: &'static str,
     shortcut: &'static str,
     message: Message,
-    blocker: &Option<String>,
+    blocker: Option<&String>,
 ) -> ContextEntry {
     ContextEntry::Item {
         label: label.into(),
@@ -165,7 +165,7 @@ fn change_item(
         shortcut: Some(shortcut),
         checked: false,
         message: blocker.is_none().then_some(message),
-        info: blocker.clone().map(Into::into),
+        info: blocker.cloned().map(Into::into),
     }
 }
 
@@ -193,14 +193,14 @@ fn folder_entries(path: PathBuf, blocker: Option<String>) -> Vec<ContextEntry> {
             icons::EDIT,
             "F2",
             Message::RenameItem(path.clone()),
-            &blocker,
+            blocker.as_ref(),
         ),
         change_item(
             "Move to Trash",
             icons::TRASH,
             "Delete",
             Message::DeleteItem(path),
-            &blocker,
+            blocker.as_ref(),
         ),
     ]);
     entries

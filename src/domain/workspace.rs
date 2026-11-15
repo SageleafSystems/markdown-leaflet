@@ -3,16 +3,19 @@
 
 use super::document::{Document, DocumentError};
 use super::recent;
-use super::walk::{ScanRules, collect_markdown_files};
+use super::walk::{Scan, ScanRules, scan_markdown_files};
 use std::path::{Path, PathBuf};
 
 /// A scanned folder and, when one could be restored, the open document.
+#[derive(Debug)]
 pub struct Workspace {
     pub root: PathBuf,
     pub files: Vec<PathBuf>,
     pub selected: Option<Document>,
     /// Why a requested selection could not be restored.
     pub issue: Option<SelectionIssue>,
+    /// Folders in the tree that could not be listed, so their files are missing.
+    pub unreadable: Vec<PathBuf>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -35,6 +38,59 @@ pub enum OpenError {
     Unreadable(#[from] DocumentError),
 }
 
+/// What to open: a file in its folder, or a folder with an optional file to select. Describes the
+/// work without doing it, so the scan and the document read can run off the interface thread and
+/// the same request can be retried.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenRequest {
+    File(PathBuf),
+    Folder {
+        root: PathBuf,
+        selected: Option<PathBuf>,
+    },
+}
+
+impl OpenRequest {
+    /// Opens `path` in its folder. The path is made absolute so a retry does not depend on the
+    /// working directory.
+    pub fn file(path: &Path) -> Self {
+        Self::File(recent::absolute(path))
+    }
+
+    pub fn folder(root: PathBuf, selected: Option<PathBuf>) -> Self {
+        Self::Folder { root, selected }
+    }
+
+    /// The request a recent item stands for.
+    pub fn from_recent(item: &recent::RecentItem) -> Self {
+        match item.kind {
+            recent::RecentKind::File => Self::file(&item.path),
+            recent::RecentKind::Folder => Self::folder(item.path.clone(), item.selected.clone()),
+        }
+    }
+
+    /// The name shown while it is opening.
+    pub fn label(&self) -> String {
+        let path = match self {
+            Self::File(path) | Self::Folder { root: path, .. } => path,
+        };
+        path.file_name()
+            .unwrap_or(path.as_os_str())
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    /// Scans and reads. This is the slow part; call it on a worker.
+    pub fn run(&self, rules: &ScanRules) -> Result<Workspace, OpenError> {
+        match self {
+            Self::File(path) => Workspace::open_file(path.clone(), rules),
+            Self::Folder { root, selected } => {
+                Workspace::open_folder(root.clone(), selected.clone(), rules)
+            }
+        }
+    }
+}
+
 impl Workspace {
     /// A scanned folder with nothing selected.
     pub fn new(root: PathBuf, files: Vec<PathBuf>) -> Self {
@@ -43,6 +99,15 @@ impl Workspace {
             files,
             selected: None,
             issue: None,
+            unreadable: Vec::new(),
+        }
+    }
+
+    /// A scanned folder with nothing selected, keeping what the scan could not read.
+    pub fn from_scan(root: PathBuf, scan: Scan) -> Self {
+        Self {
+            unreadable: scan.unreadable,
+            ..Self::new(root, scan.files)
         }
     }
 
@@ -56,12 +121,14 @@ impl Workspace {
             .parent()
             .map(Path::to_path_buf)
             .ok_or(OpenError::FolderUnavailable(path))?;
-        let files = include_selected(collect_markdown_files(&root, rules), Some(&doc.path));
+        let scan = scan_markdown_files(&root, rules);
+        let files = include_selected(scan.files, Some(&doc.path));
         Ok(Self {
             root,
             files,
             selected: Some(doc),
             issue: None,
+            unreadable: scan.unreadable,
         })
     }
 
@@ -75,7 +142,7 @@ impl Workspace {
             return Err(OpenError::FolderUnavailable(root));
         }
         let root = recent::absolute(&root);
-        let files = collect_markdown_files(&root, rules);
+        let Scan { files, unreadable } = scan_markdown_files(&root, rules);
         let (selected, issue) = match selected {
             Some(path) if files.contains(&path) => match Document::open(path.clone()) {
                 Ok(doc) => (Some(doc), None),
@@ -89,6 +156,7 @@ impl Workspace {
             files,
             selected,
             issue,
+            unreadable,
         })
     }
 }
@@ -110,18 +178,19 @@ pub fn include_selected(mut scanned: Vec<PathBuf>, selected: Option<&Path>) -> V
 mod tests {
     use super::*;
 
-    fn fixture(label: &str) -> PathBuf {
+    fn fixture(label: &str) -> (crate::testutil::ScratchDir, PathBuf) {
         let root = crate::testutil::scratch_dir(&format!("workspace-{label}"));
         std::fs::create_dir_all(root.join("node_modules")).unwrap();
         std::fs::write(root.join("a.md"), "# a").unwrap();
         std::fs::write(root.join("node_modules/ignored.md"), "# ignored").unwrap();
         // Paths are canonicalized on open (/var is /private/var on macOS).
-        std::fs::canonicalize(root).unwrap()
+        let real = std::fs::canonicalize(&*root).unwrap();
+        (root, real)
     }
 
     #[test]
     fn open_file_lists_a_file_the_scan_rules_exclude() {
-        let root = fixture("excluded-file");
+        let (_guard, root) = fixture("excluded-file");
         let path = root.join("node_modules/ignored.md");
         let ws = Workspace::open_file(path.clone(), &ScanRules::default()).unwrap();
         assert_eq!(ws.root, root.join("node_modules"));
@@ -131,21 +200,21 @@ mod tests {
 
     #[test]
     fn open_file_reports_an_unreadable_file() {
-        let root = fixture("missing-file");
+        let (_guard, root) = fixture("missing-file");
         let result = Workspace::open_file(root.join("nope.md"), &ScanRules::default());
         assert!(matches!(result, Err(OpenError::Unreadable(_))));
     }
 
     #[test]
     fn open_folder_requires_a_directory() {
-        let root = fixture("not-a-dir");
+        let (_guard, root) = fixture("not-a-dir");
         let result = Workspace::open_folder(root.join("a.md"), None, &ScanRules::default());
         assert!(matches!(result, Err(OpenError::FolderUnavailable(_))));
     }
 
     #[test]
     fn open_folder_restores_or_explains_the_selection() {
-        let root = fixture("restore");
+        let (_guard, root) = fixture("restore");
         let rules = ScanRules::default();
         let ws = Workspace::open_folder(root.clone(), Some(root.join("a.md")), &rules).unwrap();
         assert_eq!(ws.files, vec![root.join("a.md")]);
@@ -159,12 +228,57 @@ mod tests {
 
     #[test]
     fn include_selected_keeps_an_existing_file_and_drops_a_missing_one() {
-        let root = fixture("include");
+        let (_guard, root) = fixture("include");
         let hidden = root.join("node_modules/ignored.md");
         let kept = include_selected(vec![root.join("a.md")], Some(&hidden));
         assert_eq!(kept, vec![root.join("a.md"), hidden]);
         let gone = root.join("gone.md");
         let unchanged = include_selected(vec![root.join("a.md")], Some(&gone));
         assert_eq!(unchanged, vec![root.join("a.md")]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_folder_keeps_the_folders_it_could_not_read() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_guard, root) = fixture("unreadable");
+        std::fs::create_dir(root.join("private")).unwrap();
+        std::fs::write(root.join("private/p.md"), "# p").unwrap();
+        let locked = root.join("private");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read_dir(&locked).is_ok() {
+            return; // permissions are not enforced (running as root)
+        }
+        let ws = Workspace::open_folder(root.clone(), None, &ScanRules::default()).unwrap();
+        assert_eq!(ws.unreadable, vec![locked]);
+        assert_eq!(ws.files, vec![root.join("a.md")]);
+    }
+
+    #[test]
+    fn an_open_request_names_itself_and_runs_to_the_same_workspace_as_a_direct_open() {
+        let (_guard, root) = fixture("request");
+        let rules = ScanRules::default();
+        let folder = OpenRequest::folder(root.clone(), None);
+        assert_eq!(folder.label(), root.file_name().unwrap().to_string_lossy());
+        let ws = folder.run(&rules).unwrap();
+        assert_eq!(ws.files, vec![root.join("a.md")]);
+        let file = OpenRequest::file(&root.join("a.md"));
+        assert_eq!(file.label(), "a.md");
+        let ws = file.run(&rules).unwrap();
+        assert_eq!(ws.selected.unwrap().path, root.join("a.md"));
+        assert!(
+            OpenRequest::folder(root.join("gone"), None)
+                .run(&rules)
+                .is_err()
+        );
+        let item = recent::RecentItem {
+            kind: recent::RecentKind::Folder,
+            path: root.clone(),
+            selected: Some(root.join("a.md")),
+        };
+        assert_eq!(
+            OpenRequest::from_recent(&item),
+            OpenRequest::folder(root.clone(), Some(root.join("a.md")))
+        );
     }
 }

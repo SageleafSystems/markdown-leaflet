@@ -11,6 +11,7 @@ impl State {
         match dialog {
             Dialog::NewItem => return self.new_item_dialog(),
             Dialog::ConfirmDelete => return self.confirm_delete_dialog(),
+            Dialog::ExternalLink => return self.external_link_dialog(),
             Dialog::About | Dialog::Shortcuts => {}
         }
         let appearance = self.appearance;
@@ -28,7 +29,9 @@ impl State {
         let (title, width): (&str, f32) = match dialog {
             Dialog::About => ("About Markdown Preview", 390.0),
             Dialog::Shortcuts => ("Keyboard Shortcuts", 460.0),
-            Dialog::NewItem | Dialog::ConfirmDelete => unreachable!("drawn above"),
+            Dialog::NewItem | Dialog::ConfirmDelete | Dialog::ExternalLink => {
+                unreachable!("drawn above")
+            }
         };
         content = content.push(text(title).size(chrome_size(19.0)));
         match dialog {
@@ -47,7 +50,9 @@ impl State {
                             .size(chrome_size(13.0)),
                     );
             }
-            Dialog::NewItem | Dialog::ConfirmDelete => unreachable!("drawn above"),
+            Dialog::NewItem | Dialog::ConfirmDelete | Dialog::ExternalLink => {
+                unreachable!("drawn above")
+            }
             Dialog::Shortcuts => {
                 let mut body = column![].spacing(spacing::units(1.0));
                 for (group, lines) in keymap::help_sections(mac) {

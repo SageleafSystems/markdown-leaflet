@@ -17,6 +17,9 @@ impl std::fmt::Display for EditorOption {
     }
 }
 
+/// The only commands the app will run to open a file. They are fixed here, never read from
+/// configuration or a document, so a Markdown file or `config.toml` cannot make the app run an
+/// arbitrary program.
 pub const EDITORS: &[EditorOption] = &[
     EditorOption {
         name: "Visual Studio Code",
@@ -51,6 +54,21 @@ mod tests {
                 assert_ne!(a.name, b.name);
                 assert_ne!(a.command, b.command);
             }
+        }
+    }
+
+    #[test]
+    fn every_editor_command_is_a_bare_program_name() {
+        for editor in EDITORS {
+            assert!(
+                !editor.command.is_empty()
+                    && editor
+                        .command
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '-'),
+                "{} must be a plain command name, not a path or a shell line",
+                editor.command
+            );
         }
     }
 }

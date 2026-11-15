@@ -23,26 +23,20 @@ impl State {
                 self.find.visible = false;
                 Task::none()
             }
-            Message::FindLocated(Some(position)) => iced::widget::operation::scroll_to(
-                DOC_SCROLL,
-                iced::widget::operation::AbsoluteOffset {
-                    x: None,
-                    y: Some(position),
-                },
-            ),
-            Message::FindLocated(None) => Task::none(),
+            Message::FindLocated(Some(position)) | Message::HeadingLocated(Some(position)) => {
+                iced::widget::operation::scroll_to(
+                    DOC_SCROLL,
+                    iced::widget::operation::AbsoluteOffset {
+                        x: None,
+                        y: Some(position),
+                    },
+                )
+            }
+            Message::FindLocated(None) | Message::HeadingLocated(None) => Task::none(),
             Message::JumpToHeading(index) => {
                 iced::advanced::widget::operate(LocateHeading::new(index))
                     .map(Message::HeadingLocated)
             }
-            Message::HeadingLocated(Some(position)) => iced::widget::operation::scroll_to(
-                DOC_SCROLL,
-                iced::widget::operation::AbsoluteOffset {
-                    x: None,
-                    y: Some(position),
-                },
-            ),
-            Message::HeadingLocated(None) => Task::none(),
             _ => unreachable!("find messages are routed by State::update"),
         }
     }

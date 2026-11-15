@@ -70,7 +70,7 @@ impl Document {
         let outline = extract_outline(&items);
         let metadata = std::fs::metadata(&path).ok();
         let mtime = metadata.as_ref().and_then(|m| m.modified().ok());
-        let size = metadata.map(|m| m.len()).unwrap_or(0);
+        let size = metadata.map_or(0, |m| m.len());
         let stats = DocumentStats::of(&text);
         Ok(Self {
             path,
@@ -142,6 +142,5 @@ mod tests {
                 .to_string()
                 .contains("the viewer opens files up to")
         );
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -137,7 +137,7 @@ mod tests {
         markdown::parse(source).collect()
     }
 
-    fn folder(name: &str) -> PathBuf {
+    fn folder(name: &str) -> crate::testutil::ScratchDir {
         crate::testutil::scratch_dir(&format!("store-{name}"))
     }
 
@@ -165,7 +165,6 @@ mod tests {
         // A reload with the file unchanged neither reloads nor flickers back to loading.
         assert!(store.plan(&items, &doc, &root).is_empty());
         assert!(matches!(store.slot("a.png"), Some(Slot::Ready(_))));
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -185,6 +184,5 @@ mod tests {
         assert!(matches!(store.slot("a.png"), Some(Slot::Loading)));
         store.plan(&items("no images"), &doc, &root);
         assert!(store.slot("a.png").is_none());
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

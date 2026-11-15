@@ -6,6 +6,8 @@ use crate::domain::document::{Document, DocumentError};
 use crate::domain::editors::EditorOption;
 use crate::domain::recent::RecentItem;
 use crate::domain::selection::BlockId;
+use crate::domain::walk::ScanRules;
+use crate::domain::workspace::{OpenError, OpenRequest, Workspace};
 use crate::gutter::{GutterSide, RightTab};
 use crate::ui::images::{ImageMenu, Loaded};
 use crate::ui::selectable_text::SelectionEvent;
@@ -40,6 +42,37 @@ impl LoadedDocument {
     }
 }
 
+/// A workspace opened off the interface thread: the scan and the document read can take long on a
+/// big folder. Like [`LoadedDocument`], the result sits behind a shared slot because `Message` must
+/// be `Clone`.
+#[derive(Debug, Clone)]
+pub(crate) struct LoadedWorkspace(Arc<Mutex<Option<Result<Workspace, OpenError>>>>);
+
+impl LoadedWorkspace {
+    /// Runs `request` on a blocking thread.
+    pub(crate) async fn load(request: OpenRequest, rules: ScanRules) -> Self {
+        let target = request.clone();
+        let result = tokio::task::spawn_blocking(move || request.run(&rules))
+            .await
+            .unwrap_or_else(|error| {
+                Err(OpenError::Unreadable(DocumentError {
+                    path: PathBuf::from(target.label()),
+                    source: std::io::Error::other(error),
+                }))
+            });
+        Self::ready(result)
+    }
+
+    /// A result that is already in hand.
+    pub(crate) fn ready(result: Result<Workspace, OpenError>) -> Self {
+        Self(Arc::new(Mutex::new(Some(result))))
+    }
+
+    pub(crate) fn take(&self) -> Option<Result<Workspace, OpenError>> {
+        self.0.lock().ok()?.take()
+    }
+}
+
 /// What was right-clicked, which decides the entries of the context menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ContextTarget {
@@ -58,9 +91,12 @@ pub(crate) enum Message {
     OpenFolderClicked,
     OpenRecent(RecentItem),
     FileOpened(Option<PathBuf>),
-    FolderOpened(Option<(PathBuf, Vec<PathBuf>)>),
+    FolderOpened(Option<(PathBuf, crate::domain::walk::Scan)>),
     FolderPoll,
-    FolderScanned(PathBuf, Vec<PathBuf>),
+    FolderScanned(PathBuf, Vec<PathBuf>, std::time::Duration),
+    /// A folder or file finished opening in the background. The number identifies the request, so
+    /// a slower earlier open cannot replace a newer one.
+    WorkspaceOpened(u64, OpenRequest, LoadedWorkspace),
     FileSelected(PathBuf),
     /// A document requested by `FileSelected` finished loading; the number is its request.
     DocumentLoaded(u64, LoadedDocument),
@@ -153,6 +189,15 @@ pub(crate) enum Message {
     /// The delete dialog's confirm button.
     ConfirmDelete,
     CancelDelete,
+    /// The external-link dialog's "Always do this" checkbox.
+    ExternalLinkAlways(bool),
+    /// Open the linked file's folder as the workspace.
+    ExternalLinkOpenFolder,
+    /// Open the linked file alone, leaving the open folder as it is.
+    ExternalLinkOpenDocument,
+    /// Open the linked file in another editor.
+    ExternalLinkOpenWith(EditorOption),
+    CancelExternalLink,
     NewItemChanged(String),
     /// Enter: create the item and open it.
     NewItemSubmit,

@@ -4,7 +4,7 @@ use crate::app::view::menu_list::{
     MENU_WIDTH, menu_divider, menu_panel, menu_row, menu_row_with_hover,
 };
 use crate::app::{AppMenu, Message, Mode, State, chrome_size};
-use crate::config::{AppearanceChoice, FontChoice};
+use crate::config::{AppearanceChoice, ExternalLinkAction, FontChoice};
 use crate::domain::keymap::{self, Command};
 use crate::gutter::{GutterSide, RightTab};
 use crate::layout::breakpoint::MenuLayout;
@@ -175,6 +175,13 @@ impl State {
                         appearance,
                     ));
                 }
+                items = items.push(menu_divider(appearance)).push(menu_row(
+                    "Ask About External Links",
+                    None,
+                    self.config.links.external_markdown == ExternalLinkAction::Ask,
+                    Some(Message::MenuAction(MenuAction::AskAboutExternalLinks)),
+                    appearance,
+                ));
                 items = items.push(menu_divider(appearance)).push(menu_row(
                     "Reload Theme",
                     keymap::label_for(Command::ReloadTheme, mac).as_deref(),

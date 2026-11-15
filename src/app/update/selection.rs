@@ -117,6 +117,7 @@ impl State {
     }
 
     #[cfg(not(all(unix, not(target_os = "macos"))))]
+    #[allow(clippy::unused_self)] // Same signature as the Linux version, which reads the selection.
     fn write_primary(&self) -> Task<Message> {
         Task::none()
     }

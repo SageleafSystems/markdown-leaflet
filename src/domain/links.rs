@@ -5,12 +5,10 @@
 use crate::domain::walk::MARKDOWN_EXTENSIONS;
 use std::path::{Component, Path, PathBuf};
 
-/// The Markdown file `uri` names, if it is a local path (relative to
-/// `doc_dir`, absolute, or `file://`) to an existing Markdown file under
-/// `root`. Any `#fragment` or `?query` is ignored. Web, `mailto:` and other
-/// scheme links, anchors within the same page, and files outside `root`
-/// return `None`.
-pub fn local_markdown_target(uri: &str, doc_dir: &Path, root: &Path) -> Option<PathBuf> {
+/// The path a link names when it is local: relative to `doc_dir`, absolute, or `file://`, with
+/// any `#fragment` or `?query` dropped and `.`/`..` resolved. Web, `mailto:` and other scheme
+/// links, anchors within the same page, and undecodable paths return `None`.
+fn local_path(uri: &str, doc_dir: &Path) -> Option<PathBuf> {
     let uri = uri.trim();
     let local = match uri.strip_prefix("file://") {
         Some(rest) => rest.strip_prefix("localhost").unwrap_or(rest),
@@ -22,16 +20,39 @@ pub fn local_markdown_target(uri: &str, doc_dir: &Path, root: &Path) -> Option<P
         return None;
     }
     let decoded = percent_decode(local)?;
-    let path = normalize(&doc_dir.join(decoded));
-    let is_markdown = path
-        .extension()
+    Some(normalize(&doc_dir.join(decoded)))
+}
+
+fn is_markdown(path: &Path) -> bool {
+    path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| {
             MARKDOWN_EXTENSIONS
                 .iter()
                 .any(|known| known.eq_ignore_ascii_case(ext))
-        });
-    (is_markdown && is_inside(&path, root) && path.is_file()).then_some(path)
+        })
+}
+
+/// The Markdown file `uri` names, if it is a local path (relative to
+/// `doc_dir`, absolute, or `file://`) to an existing Markdown file under
+/// `root`. Any `#fragment` or `?query` is ignored. Web, `mailto:` and other
+/// scheme links, anchors within the same page, and files outside `root`
+/// return `None`.
+pub fn local_markdown_target(uri: &str, doc_dir: &Path, root: &Path) -> Option<PathBuf> {
+    let path = local_path(uri, doc_dir)?;
+    (is_markdown(&path) && is_inside(&path, root) && path.is_file()).then_some(path)
+}
+
+/// The existing Markdown file `uri` names when it lies **outside** `root`, as its real path
+/// (symlinks resolved, so a link inside the folder that leads out is reported where the file
+/// actually is). Everything `local_markdown_target` accepts, and every non-Markdown or
+/// non-local link, returns `None`.
+pub fn external_markdown_target(uri: &str, doc_dir: &Path, root: &Path) -> Option<PathBuf> {
+    let path = local_path(uri, doc_dir)?;
+    if !is_markdown(&path) || !path.is_file() || is_inside(&path, root) {
+        return None;
+    }
+    std::fs::canonicalize(path).ok()
 }
 
 /// Whether `path` really lies inside `root` once symlinks are resolved. The lexical `normalize`
@@ -141,21 +162,16 @@ mod tests {
         tempdir::Dir::new()
     }
 
-    /// A throwaway folder under the system temp directory.
+    /// A throwaway folder under the system temp directory, removed on drop.
     mod tempdir {
-        use std::path::{Path, PathBuf};
-        pub struct Dir(PathBuf);
+        use std::path::Path;
+        pub struct Dir(crate::testutil::ScratchDir);
         impl Dir {
             pub fn new() -> Self {
                 Self(crate::testutil::scratch_dir("links"))
             }
             pub fn path(&self) -> &Path {
-                &self.0
-            }
-        }
-        impl Drop for Dir {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
+                self.0.path()
             }
         }
     }
@@ -244,5 +260,155 @@ mod tests {
             root.join("run.command").display()
         )));
         assert!(!ok("%zz"));
+    }
+
+    #[test]
+    fn a_markdown_file_outside_the_root_is_external_and_one_inside_is_not() {
+        let dir = tree();
+        let root = dir.path().join("root");
+        let outside = dir.path().join("elsewhere");
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(root.join("in.md"), "# in").unwrap();
+        fs::write(outside.join("out.md"), "# out").unwrap();
+        fs::write(outside.join("notes.txt"), "x").unwrap();
+        let doc_dir = root.join("sub");
+        let real = fs::canonicalize(outside.join("out.md")).unwrap();
+        let external = |uri: &str| external_markdown_target(uri, &doc_dir, &root);
+        assert_eq!(external("../../elsewhere/out.md#intro"), Some(real.clone()));
+        assert_eq!(
+            external(&format!("file://{}", outside.join("out.md").display())),
+            Some(real)
+        );
+        assert_eq!(external("../in.md"), None, "inside the root is local");
+        assert_eq!(external("../../elsewhere/notes.txt"), None, "not Markdown");
+        assert_eq!(external("../../elsewhere/missing.md"), None, "must exist");
+        assert_eq!(external("https://example.com/a.md"), None);
+        assert_eq!(external("#heading"), None);
+        assert_eq!(external("mailto:a@b.c"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_out_of_the_root_is_external_at_its_real_location() {
+        let dir = tree();
+        let root = dir.path().join("root");
+        let outside = dir.path().join("outside");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("secret.md"), "# s").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
+        let real = fs::canonicalize(outside.join("secret.md")).unwrap();
+        assert_eq!(
+            external_markdown_target("link/secret.md", &root, &root),
+            Some(real)
+        );
+    }
+
+    /// Property tests: link handling takes arbitrary text from untrusted documents.
+    mod properties {
+        use super::super::*;
+        use proptest::prelude::*;
+        use std::path::Component;
+
+        fn percent_encode_all(text: &str) -> String {
+            use std::fmt::Write;
+            text.bytes().fold(String::new(), |mut out, byte| {
+                let _ = write!(out, "%{byte:02X}");
+                out
+            })
+        }
+
+        proptest! {
+            #[test]
+            fn percent_decode_never_panics_and_inverts_full_encoding(text in "\\PC*") {
+                let _ = percent_decode(&text);
+                prop_assert_eq!(percent_decode(&percent_encode_all(&text)), Some(text));
+            }
+
+            #[test]
+            fn percent_decode_rejects_a_truncated_or_non_hex_escape(
+                prefix in "[a-z]{0,5}", bad in "(%|%[0-9a-fA-F]|%[g-z]{2})"
+            ) {
+                prop_assert_eq!(percent_decode(&format!("{prefix}{bad}")), None);
+            }
+
+            #[test]
+            fn normalize_is_idempotent_and_leaves_no_dot_components(
+                parts in proptest::collection::vec(
+                    prop_oneof![Just("a"), Just("b"), Just(".."), Just("."), Just("")], 0..12)
+            ) {
+                let path = PathBuf::from(format!("/{}", parts.join("/")));
+                let once = normalize(&path);
+                prop_assert_eq!(normalize(&once), once.clone());
+                prop_assert!(once.components().all(|c| !matches!(c, Component::CurDir | Component::ParentDir)));
+            }
+
+            #[test]
+            fn scheme_detection_and_the_open_policy_never_panic(uri in "\\PC{0,60}") {
+                let root = Path::new("/nonexistent-root");
+                let _ = has_scheme(&uri);
+                let _ = local_markdown_target(&uri, root, root);
+                let _ = external_markdown_target(&uri, root, root);
+                let _ = may_open_externally(&uri, root, root);
+            }
+
+            #[test]
+            fn only_web_and_mail_schemes_ever_reach_the_os(
+                scheme in "[a-z][a-z0-9+.-]{1,10}", rest in "[ -~]{0,30}"
+            ) {
+                prop_assume!(!["http", "https", "mailto", "file"].contains(&scheme.as_str()));
+                let root = Path::new("/nonexistent-root");
+                let uri = format!("{scheme}:{rest}");
+                prop_assert!(!may_open_externally(&uri, root, root));
+            }
+        }
+
+        #[test]
+        fn a_link_is_never_both_local_and_external() {
+            let dir = super::tree();
+            let root = dir.path().join("root");
+            let outside = dir.path().join("elsewhere");
+            std::fs::create_dir_all(root.join("sub")).unwrap();
+            std::fs::create_dir_all(&outside).unwrap();
+            std::fs::write(root.join("in.md"), "x").unwrap();
+            std::fs::write(outside.join("out.md"), "x").unwrap();
+            let doc_dir = root.join("sub");
+            let pieces = [
+                "../",
+                "../../",
+                "sub/",
+                "elsewhere/",
+                "root/",
+                "in.md",
+                "out.md",
+                "#x",
+                "?q",
+                "%2E%2E/",
+                "./",
+            ];
+            let strategy =
+                proptest::collection::vec(proptest::sample::select(pieces.to_vec()), 1..7)
+                    .prop_map(|parts| parts.concat());
+            let mut runner =
+                proptest::test_runner::TestRunner::new(ProptestConfig::with_cases(300));
+            runner
+                .run(&strategy, |uri| {
+                    let local = local_markdown_target(&uri, &doc_dir, &root);
+                    let external = external_markdown_target(&uri, &doc_dir, &root);
+                    prop_assert!(
+                        local.is_none() || external.is_none(),
+                        "{uri}: {local:?} {external:?}"
+                    );
+                    if let Some(path) = local {
+                        prop_assert!(is_inside(&path, &root));
+                    }
+                    if let Some(path) = external {
+                        prop_assert!(!is_inside(&path, &root) && path.is_file());
+                    }
+                    Ok(())
+                })
+                .unwrap();
+        }
     }
 }

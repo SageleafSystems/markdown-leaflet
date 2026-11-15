@@ -62,10 +62,6 @@ pub enum Scope {
     Global,
     /// Reading mode: nav arrows, Tab to fold folders, selection shortcuts.
     View,
-    /// Reserved; layers over `View` while editing. No bindings yet, and no
-    /// code builds this scope until an edit mode exists — see issue #23.
-    #[allow(dead_code)]
-    Edit,
     /// The Find bar is open.
     Find,
     /// The folder search input is focused (`State::search_focused`).
@@ -157,7 +153,7 @@ impl Chord {
 
     /// Renders the chord for display, e.g. `⌘⇧O` on macOS, `Ctrl+Shift+O`
     /// elsewhere.
-    pub fn display(&self, mac: bool) -> String {
+    pub fn display(self, mac: bool) -> String {
         let mut out = String::new();
         if mac {
             if self.primary {
@@ -191,7 +187,7 @@ impl Chord {
     /// once, e.g. `Ctrl/⌘ Shift O` — the README's existing style. Only the
     /// README drift test below reads this; the UI shows `display` instead.
     #[cfg(test)]
-    pub fn display_combined(&self) -> String {
+    pub fn display_combined(self) -> String {
         let mut parts = Vec::new();
         if self.primary {
             parts.push("Ctrl/⌘".to_string());
@@ -206,7 +202,7 @@ impl Chord {
         parts.join(" ")
     }
 
-    fn key_label(&self, mac: bool) -> String {
+    fn key_label(self, mac: bool) -> String {
         match self.key {
             KeyName::Char(c) => c.to_ascii_uppercase().to_string(),
             KeyName::ArrowUp => "↑".to_string(),
@@ -264,6 +260,8 @@ const fn binding(
 }
 
 /// The keymap: every default binding, in no particular dispatch order.
+// The table below reads far better with bare variant names than with 200 prefixes.
+#[allow(clippy::enum_glob_use)]
 pub fn defaults() -> &'static [Binding] {
     use Command::*;
     use KeyName::*;
@@ -579,11 +577,11 @@ pub fn defaults() -> &'static [Binding] {
 
 /// The first scope in `scopes` (innermost first) that binds `chord` wins;
 /// a narrower scope can shadow a wider one without removing it.
-pub fn resolve(scopes: &[Scope], chord: &Chord) -> Option<Command> {
+pub fn resolve(scopes: &[Scope], chord: Chord) -> Option<Command> {
     scopes.iter().find_map(|scope| {
         defaults()
             .iter()
-            .find(|binding| binding.scope == *scope && binding.chord == *chord)
+            .find(|binding| binding.scope == *scope && binding.chord == chord)
             .map(|binding| binding.command)
     })
 }
@@ -731,7 +729,6 @@ mod tests {
         for scope in [
             Scope::Global,
             Scope::View,
-            Scope::Edit,
             Scope::Find,
             Scope::Search,
             Scope::Menu,
@@ -753,12 +750,12 @@ mod tests {
     fn a_narrower_scope_shadows_a_wider_one() {
         let escape = Chord::new(KeyName::Escape);
         assert_eq!(
-            resolve(&[Scope::Find, Scope::View, Scope::Global], &escape),
+            resolve(&[Scope::Find, Scope::View, Scope::Global], escape),
             Some(Command::CloseFind),
             "Find's Escape must win over Global's Dismiss"
         );
         assert_eq!(
-            resolve(&[Scope::View, Scope::Global], &escape),
+            resolve(&[Scope::View, Scope::Global], escape),
             Some(Command::Dismiss),
             "with no Find scope active, Escape falls through to Global"
         );
@@ -768,12 +765,12 @@ mod tests {
     fn escape_in_the_search_field_clears_it_before_anything_wider_acts() {
         let escape = Chord::new(KeyName::Escape);
         assert_eq!(
-            resolve(&[Scope::Search, Scope::View, Scope::Global], &escape),
+            resolve(&[Scope::Search, Scope::View, Scope::Global], escape),
             Some(Command::ClearSearch)
         );
         // A menu or dialog above the field still takes Escape first.
         assert_eq!(
-            resolve(&[Scope::Menu, Scope::Search, Scope::Global], &escape),
+            resolve(&[Scope::Menu, Scope::Search, Scope::Global], escape),
             Some(Command::Dismiss)
         );
     }
@@ -782,11 +779,11 @@ mod tests {
     fn tab_in_a_dialog_moves_dialog_focus_instead_of_cycling_the_right_tab() {
         let scopes = [Scope::Dialog, Scope::View, Scope::Global];
         assert_eq!(
-            resolve(&scopes, &Chord::new(KeyName::Tab)),
+            resolve(&scopes, Chord::new(KeyName::Tab)),
             Some(Command::DialogFocusNext)
         );
         assert_eq!(
-            resolve(&scopes, &Chord::new(KeyName::Tab).with_shift()),
+            resolve(&scopes, Chord::new(KeyName::Tab).with_shift()),
             Some(Command::DialogFocusPrevious)
         );
     }
@@ -795,11 +792,11 @@ mod tests {
     fn page_keys_scroll_unmodified_but_cycle_tabs_with_primary() {
         let scopes = [Scope::View, Scope::Global];
         assert_eq!(
-            resolve(&scopes, &Chord::new(KeyName::PageDown)),
+            resolve(&scopes, Chord::new(KeyName::PageDown)),
             Some(Command::ScrollPageDown)
         );
         assert_eq!(
-            resolve(&scopes, &Chord::primary(KeyName::PageDown)),
+            resolve(&scopes, Chord::primary(KeyName::PageDown)),
             Some(Command::CycleRightTab)
         );
     }
@@ -807,7 +804,7 @@ mod tests {
     #[test]
     fn an_unbound_chord_resolves_to_nothing() {
         let chord = Chord::primary(KeyName::Char('z'));
-        assert_eq!(resolve(&[Scope::Global, Scope::View], &chord), None);
+        assert_eq!(resolve(&[Scope::Global, Scope::View], chord), None);
     }
 
     #[test]

@@ -53,6 +53,32 @@ Run `cargo run --locked -- docs/fixtures/images/images.md` and check each sectio
 
 Capture one screenshot with a sample document that contains no private data, and add it to the README when both platforms have been checked. Report any unverified step rather than silently treating it as passed.
 
+## Large folder check
+
+Make a big tree, for example 60 folders of 50 subfolders of 20 notes, and open it from the command line, from File → Open Recent, and from the picker. The window appears at once. The footer shows "Opening “name”…" until the scan finishes, then the file count. The window can be moved, resized and clicked while it scans, and a second open started before the first finishes wins. Opening a folder that was deleted shows the error banner with Retry, and the footer clears.
+
+## External Markdown links check
+
+Run `cargo run --locked -- docs/fixtures/links/open-me` and open `index.md`.
+
+1. Click the link to the file in the sibling folder. A dialog titled "Open linked file?" shows the file's name and full path, three ways to open it, and an "Always do this" checkbox. Nothing changes behind it. Escape and Cancel close it and leave the folder and document as they were.
+2. Open Containing Folder: the sidebar now shows the sibling folder and `other.md` is open; Back is dimmed because the workspace changed.
+3. Reopen `open-me`, click the link again, choose Open as External Document: `other.md` is shown, the sidebar still lists `open-me`, and Back returns to `index.md`.
+4. Click the link, then one of the editor buttons (use one that is installed): the file opens there and the app is unchanged. An editor that is not installed shows an error banner.
+5. Tick "Always do this" and choose Open as External Document. Click the link again: it opens without a dialog. Check `config.toml` now has `[links]` with `external_markdown = "document"` and that your comments are intact.
+6. Choose View → Ask About External Links (the in-window menu shows a check beside it when asking is on). The dialog appears again on the next click. Edit `external_markdown` to `"folder"` by hand and use View → Reload Theme: the next click opens the folder directly.
+7. The inside link and the web link behave as before, and the link to a file that does not exist reports a blocked link. Check the dialog in light and dark, at a narrow window width, and with the editor buttons wrapping to a second line.
+
+## macOS app bundle check
+
+Run `scripts/bundle-macos.sh dmg`. It fails if the bundle will not sign, the `Info.plist` is malformed, or the icon is missing. Then check by eye on macOS:
+
+1. Open `target/macos/Markdown Preview.app` (Finder or `open`). The Dock shows the green-and-charcoal icon with the same margin as neighbouring icons, not larger. The menu bar shows Markdown Preview, File, View and Help while the app is frontmost.
+2. In Finder, the `.app` and the `.dmg` show the icon at list, icon and Quick Look sizes. Mount the `.dmg` and confirm the Applications shortcut is beside the app.
+3. Drag the app to `/Applications`, launch it, and run `./scripts/bundle-macos.sh` again; the rebuilt bundle replaces `target/macos/` only.
+4. Open from Finder. With the app closed, double-click a `.md` file after choosing Open With → Markdown Preview (or drag it onto the Dock icon, or run `open -a "Markdown Preview.app" file.md`): the app launches showing that file. With the app running, repeat with a different file: it opens that file in the same window. Drop a folder on the Dock icon: it opens as a folder. Each opened path appears in File → Open Recent. Select several files and Open With: the last opens and all appear in Recent. The app is listed under Open With but is not made the default for `.md`.
+5. On a second Mac, the ad-hoc build is blocked until approved in System Settings → Privacy & Security. A Developer ID build with a notarized `.dmg` opens without a warning.
+
 ## App icon iteration
 
 On macOS 26.6 with Rust 1.93.0, `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` passed (33 tests, including embedded PNG decoding). `bash -n scripts/build-public-snapshot.sh` and `git diff --check` passed. The app was not launched on a desktop in this session; visually check the About icon in light and dark appearance on macOS and Linux, and the running window or taskbar icon on Linux using step 9. The macOS Dock icon awaits the packaged `.app` work in the roadmap.

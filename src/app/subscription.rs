@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::app::{FOLDER_POLL_INTERVAL, Message, Mode, RELOAD_POLL_INTERVAL, State};
+use crate::domain::walk::poll_interval;
 use crate::gutter;
 
 /// One frame of drag auto-scroll, about 60 per second.
@@ -20,7 +21,9 @@ impl State {
         };
 
         let folder_poll = if matches!(self.mode, Mode::Folder { .. }) {
-            iced::time::every(FOLDER_POLL_INTERVAL).map(|_| Message::FolderPoll)
+            // Back off on a tree that is slow to scan, so a huge folder is not rescanned flat out.
+            let interval = poll_interval(self.nav.last_scan, FOLDER_POLL_INTERVAL);
+            iced::time::every(interval).map(|_| Message::FolderPoll)
         } else {
             iced::Subscription::none()
         };

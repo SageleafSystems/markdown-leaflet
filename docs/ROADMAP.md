@@ -12,7 +12,7 @@ This is a working list. Feedback from people using the first source release will
 ## Platform packaging
 
 - Release a Linux AppImage with a desktop launcher and the new app icon; test launching and opening Markdown files on a clean Linux desktop.
-- Package a macOS `.app` with an `.icns` icon and verify its Dock, Finder, and menu bar appearance.
+- Sign a macOS `.app` with a Developer ID, notarize the `.dmg`, and attach it to releases. `scripts/bundle-macos.sh` builds the `.app` and `.dmg` with the `.icns` icon; Dock and Finder appearance still need a visual check.
 
 ## Possible next improvements
 

@@ -3,6 +3,7 @@
 
 use crate::app::{Dialog, Message, Mode, State, chrome_size};
 use crate::domain::folder::matching_files;
+use crate::domain::workspace::OpenRequest;
 use crate::layout::spacing;
 use crate::ui::theme;
 #[cfg(not(target_os = "macos"))]
@@ -15,6 +16,7 @@ use iced::{Alignment, Element, Fill};
 mod context_menu;
 mod dialog;
 mod document;
+mod external_link;
 mod folder_panes;
 mod gutters;
 #[cfg(not(target_os = "macos"))]
@@ -33,72 +35,56 @@ pub(crate) use panels::{inspector_panel, outline_sidebar};
 const WELCOME_LOGO_WIDTH: f32 = 320.0;
 
 impl State {
-    pub(crate) fn view(&self) -> Element<'_, Message> {
-        let toolbar = self.toolbar();
-
-        let (body, left_overlay, right_overlay): (
-            Element<'_, Message>,
-            Option<Element<'_, Message>>,
-            Option<Element<'_, Message>>,
-        ) = match &self.mode {
-            Mode::Welcome => {
-                let mut welcome = column![
-                    svg(svg::Handle::from_memory(
-                        include_bytes!("../../../assets/brand/markdown-preview-logo.svg")
-                            .as_slice(),
-                    ))
-                    .width(WELCOME_LOGO_WIDTH)
-                    .height(WELCOME_LOGO_WIDTH * 300.0 / 1100.0),
-                    text("Open a Markdown file or folder to get started.").size(chrome_size(18.0)),
-                    row![
-                        button(text("Open File…").size(chrome_size(13.0)))
-                            .on_press(Message::OpenFileClicked),
-                        button(text("Open Folder…").size(chrome_size(13.0)))
-                            .on_press(Message::OpenFolderClicked),
-                    ]
-                    .spacing(spacing::units(1.5)),
-                    text("Ctrl/⌘O file · Ctrl/⌘Shift+O folder · Ctrl/⌘F find")
-                        .size(chrome_size(11.0))
-                        .color(theme::colors(self.appearance).text_muted),
-                ]
-                .spacing(spacing::GAP_SECTION)
-                .align_x(Alignment::Center);
-                if !self.recents.is_empty() {
-                    welcome = welcome.push(
-                        text("RECENT")
-                            .size(chrome_size(11.0))
-                            .color(theme::colors(self.appearance).text_muted),
-                    );
-                    for item in &self.recents {
-                        welcome = welcome.push(
-                            button(
-                                column![
-                                    text(item.label()).size(chrome_size(14.0)),
-                                    text(item.path.display().to_string())
-                                        .size(chrome_size(11.0))
-                                        .color(theme::colors(self.appearance).text_muted),
-                                ]
-                                .spacing(spacing::GAP_TIGHT),
-                            )
-                            .width(420)
-                            .on_press(Message::OpenRecent(item.clone())),
-                        );
-                    }
-                }
-                (center(welcome).into(), None, None)
+    /// The welcome screen: the logo, the open buttons and the recent items.
+    fn welcome_view(&self) -> Element<'_, Message> {
+        let mut welcome = column![
+            svg(svg::Handle::from_memory(
+                include_bytes!("../../../assets/brand/markdown-preview-logo.svg").as_slice(),
+            ))
+            .width(WELCOME_LOGO_WIDTH)
+            .height(WELCOME_LOGO_WIDTH * 300.0 / 1100.0),
+            text("Open a Markdown file or folder to get started.").size(chrome_size(18.0)),
+            row![
+                button(text("Open File…").size(chrome_size(13.0)))
+                    .on_press(Message::OpenFileClicked),
+                button(text("Open Folder…").size(chrome_size(13.0)))
+                    .on_press(Message::OpenFolderClicked),
+            ]
+            .spacing(spacing::units(1.5)),
+            text("Ctrl/⌘O file · Ctrl/⌘Shift+O folder · Ctrl/⌘F find")
+                .size(chrome_size(11.0))
+                .color(theme::colors(self.appearance).text_muted),
+        ]
+        .spacing(spacing::GAP_SECTION)
+        .align_x(Alignment::Center);
+        if !self.recents.is_empty() {
+            welcome = welcome.push(
+                text("RECENT")
+                    .size(chrome_size(11.0))
+                    .color(theme::colors(self.appearance).text_muted),
+            );
+            for item in &self.recents {
+                welcome = welcome.push(
+                    button(
+                        column![
+                            text(item.label()).size(chrome_size(14.0)),
+                            text(item.path.display().to_string())
+                                .size(chrome_size(11.0))
+                                .color(theme::colors(self.appearance).text_muted),
+                        ]
+                        .spacing(spacing::GAP_TIGHT),
+                    )
+                    .width(420)
+                    .on_press(Message::OpenRecent(item.clone())),
+                );
             }
-            Mode::Folder {
-                root,
-                files,
-                query,
-                selected,
-            } => {
-                let folder = self.folder_panes(root, files, query, selected.as_ref());
-                (folder.content, folder.left_overlay, folder.right_overlay)
-            }
-        };
+        }
+        center(welcome).into()
+    }
 
-        let content: Element<'_, Message> = if let Some(error) = &self.error {
+    /// `body`, under a dismissible banner when there is an error to show.
+    fn with_error_banner<'a>(&'a self, body: Element<'a, Message>) -> Element<'a, Message> {
+        if let Some(error) = &self.error {
             let mut banner = row![text(error.message.clone()).width(Fill)]
                 .spacing(8)
                 .align_y(Alignment::Center);
@@ -118,9 +104,21 @@ impl State {
             .into()
         } else {
             body
-        };
+        }
+    }
 
+    /// The footer strip: file and heading counts on the left, the version on the right.
+    fn footer(&self) -> Element<'_, Message> {
         let status = match &self.mode {
+            _ if self.nav.opening.is_some() => {
+                format!(
+                    "Opening “{}”…",
+                    self.nav
+                        .opening
+                        .as_ref()
+                        .map_or_else(String::new, OpenRequest::label)
+                )
+            }
             Mode::Welcome => String::from("Ready"),
             Mode::Folder {
                 root,
@@ -149,7 +147,7 @@ impl State {
                 .size(chrome_size(10.0))
                 .color(theme::colors(self.appearance).text_muted)
         };
-        let footer = container(column![
+        container(column![
             container(Space::new().height(1).width(Fill))
                 .style(move |_| theme::footer_divider(self.appearance)),
             row![
@@ -165,7 +163,33 @@ impl State {
             .padding(spacing::FOOTER_PAD),
         ])
         .width(Fill)
-        .style(move |_| theme::footer_panel(self.appearance));
+        .style(move |_| theme::footer_panel(self.appearance))
+        .into()
+    }
+
+    pub(crate) fn view(&self) -> Element<'_, Message> {
+        let toolbar = self.toolbar();
+
+        let (body, left_overlay, right_overlay): (
+            Element<'_, Message>,
+            Option<Element<'_, Message>>,
+            Option<Element<'_, Message>>,
+        ) = match &self.mode {
+            Mode::Welcome => (self.welcome_view(), None, None),
+            Mode::Folder {
+                root,
+                files,
+                query,
+                selected,
+            } => {
+                let folder = self.folder_panes(root, files, query, selected.as_ref());
+                (folder.content, folder.left_overlay, folder.right_overlay)
+            }
+        };
+
+        let content = self.with_error_banner(body);
+
+        let footer = self.footer();
         // The toolbar and content form the "chrome" block that the open gutters' floating cards
         // are stacked over: this is what lets a card's top reach above the toolbar and bump into
         // it, while its bottom still lands exactly at the content's bottom (flush with the
