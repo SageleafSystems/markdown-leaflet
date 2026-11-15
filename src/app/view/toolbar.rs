@@ -348,6 +348,34 @@ impl State {
         .into()
     }
 
+    /// The minimap toggle; lit while the minimap is on.
+    pub(crate) fn minimap_button(&self, ends: Ends) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        let on = self.config.preview.minimap;
+        let button = button(svg_icon(
+            icons::MINIMAP,
+            theme::colors(appearance).text,
+            ICON_SIZE,
+        ))
+        .padding(spacing::CONTROL_PAD_V)
+        .height(TOOLBAR_CONTROL_HEIGHT)
+        .style(move |t, s| {
+            theme::icon_button_ends(appearance, on, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+        })
+        .on_press(Message::MenuAction(MenuAction::ToggleMinimap));
+        tooltip(
+            button,
+            tip(
+                if on { "Hide minimap" } else { "Show minimap" },
+                Some(Command::ToggleMinimap),
+                appearance,
+            ),
+            tooltip::Position::Bottom,
+        )
+        .gap(spacing::TOOLTIP_GAP)
+        .into()
+    }
+
     /// The left nav's header zone, shown above its content while it is open:
     /// its own toggle plus document history. Mirrors [`State::right_gutter_header`].
     pub(crate) fn left_nav_header(&self) -> Element<'_, Message> {
@@ -372,20 +400,21 @@ impl State {
     pub(crate) fn right_gutter_header(&self) -> Element<'_, Message> {
         // Centered, not top-aligned: the well makes the icon cluster `2 * WELL_INSET` taller than
         // the tabs, and centering puts the tabs exactly where they were (see `header_padding`).
+        // Document actions live inside the card; the app-wide theme and font buttons stay in the
+        // toolbar (see `State::toolbar`).
+        let has_document = self.current_document().is_some();
+        let ends = |first: bool| if first { Ends::Left } else { Ends::None };
+        let mut actions = row![].spacing(spacing::GAP_TIGHT).align_y(Alignment::Start);
+        if has_document {
+            actions = actions.push(self.open_with_button(Ends::Left));
+        }
+        actions = actions
+            .push(self.copy_path_button(ends(!has_document)))
+            .push(self.right_gutter_toggle(true, Ends::Right));
         row![
             self.gutter_tabs(),
             Space::new().width(Fill),
-            icon_well(
-                row![
-                    self.theme_button(Ends::Left),
-                    self.font_button(Ends::None),
-                    self.copy_path_button(Ends::None),
-                    self.right_gutter_toggle(true, Ends::Right),
-                ]
-                .spacing(spacing::GAP_TIGHT)
-                .align_y(Alignment::Start),
-                self.appearance,
-            ),
+            icon_well(actions, self.appearance),
         ]
         .spacing(spacing::GAP_TIGHT)
         .align_y(Alignment::Center)
@@ -546,44 +575,68 @@ impl State {
             _ => Space::new().into(),
         };
 
-        let cluster_shown =
-            matches!(self.mode, Mode::Folder { .. }) && (!right_showing || right_fade.is_some());
+        // Theme and font are app-wide, so they stay in the toolbar even while the right card is
+        // open. The document actions (Open with, copy path, the card's toggle) collapse into the
+        // card's header (`State::right_gutter_header`) once it opens.
+        let in_folder = matches!(self.mode, Mode::Folder { .. });
+        let docs_shown = !right_showing || right_fade.is_some();
         // Stacked puts Open with in its own well on the second row, apart from the cluster.
-        let joined = has_document && plan.toolbar != ToolbarDensity::Stacked;
-        let open_with: Element<'_, Message> = if has_document {
-            self.open_with_button(if cluster_shown && joined {
-                Ends::Left
-            } else {
-                Ends::Both
-            })
+        let joined = plan.toolbar != ToolbarDensity::Stacked;
+        let open_with_shown = has_document && docs_shown;
+        let in_cluster_open_with = open_with_shown && joined && in_folder;
+        let standalone_open_with = open_with_shown && !in_cluster_open_with;
+        let globals = if in_folder { 3 } else { 0 };
+        let doc_count =
+            usize::from(in_cluster_open_with) + if in_folder && docs_shown { 2 } else { 0 };
+        let total = globals + doc_count;
+        // Ends by position in the one capsule: first rounds left, last rounds right.
+        let ends_at = |i: usize| match (i == 0, i + 1 == total) {
+            (true, true) => Ends::Both,
+            (true, false) => Ends::Left,
+            (false, true) => Ends::Right,
+            (false, false) => Ends::None,
+        };
+        let open_with: Element<'_, Message> = if open_with_shown {
+            self.open_with_button(Ends::Both)
         } else {
             Space::new().into()
         };
 
         // Copy-path travels with the right gutter's own toggle (both sit in the toolbar region a
-        // docked or overlaid right gutter floats over): paired here while the gutter is closed,
-        // moved into its header alongside the tabs once it opens (`State::right_gutter_header`).
+        // docked or overlaid right gutter floats over).
+        let cluster_shown = in_folder && total > 0;
         let right_cluster: Element<'_, Message> = if cluster_shown {
-            let cluster = row![
-                self.theme_button(if joined { Ends::None } else { Ends::Left }),
-                self.font_button(Ends::None),
-                self.copy_path_button(Ends::None),
-                self.right_gutter_toggle(false, Ends::Right)
-            ]
-            .spacing(spacing::GAP_TIGHT)
-            .align_y(Alignment::Center);
-            // Beside Open With, the cluster carries its own leading gap, so a collapsed cluster
-            // leaves no gap behind either.
-            let cluster: Element<'_, Message> = if joined {
-                row![Space::new().width(spacing::GAP), cluster].into()
+            let mut globals_row = row![]
+                .spacing(spacing::GAP_TIGHT)
+                .align_y(Alignment::Center);
+            globals_row = globals_row
+                .push(self.theme_button(ends_at(0)))
+                .push(self.font_button(ends_at(1)))
+                .push(self.minimap_button(ends_at(2)));
+            let mut docs = row![]
+                .spacing(spacing::GAP_TIGHT)
+                .align_y(Alignment::Center);
+            let mut i = globals;
+            if in_cluster_open_with {
+                // Rebuilt here (not reusing `open_with`) so it sits in the faded group.
+                docs = docs.push(self.open_with_button(ends_at(i)));
+                i += 1;
+            }
+            if docs_shown {
+                docs = docs
+                    .push(self.copy_path_button(ends_at(i)))
+                    .push(self.right_gutter_toggle(false, ends_at(i + 1)));
+                let docs: Element<'_, Message> =
+                    row![Space::new().width(spacing::GAP_TIGHT), docs].into();
+                let docs = match right_fade {
+                    Some(visibility) => {
+                        Collapse::new(self.faded(docs, visibility), visibility).into()
+                    }
+                    None => docs,
+                };
+                row![globals_row, docs].into()
             } else {
-                cluster.into()
-            };
-            match right_fade {
-                Some(visibility) => {
-                    Collapse::new(self.faded(cluster, visibility), visibility).into()
-                }
-                None => cluster,
+                globals_row.into()
             }
         } else {
             Space::new().into()
@@ -617,7 +670,7 @@ impl State {
                 ToolbarDensity::Stacked => {
                     // Top-aligned, not centered: see the comment on `State::left_nav_header` for why
                     // — a row mixing the toggle with a taller sibling must not center it.
-                    let (r1, r2) = (cluster_shown, has_document);
+                    let (r1, r2) = (cluster_shown, open_with_shown);
                     let (g1, g2) = (grow(r1), grow(r2));
                     let any = g1.max(g2);
                     let first_row = row![
@@ -643,10 +696,10 @@ impl State {
                     )
                 }
                 ToolbarDensity::TwoRow => {
-                    let present = has_document || cluster_shown;
+                    let present = standalone_open_with || cluster_shown;
                     let g = grow(present);
                     let actions = row![]
-                        .extend(has_document.then_some(open_with))
+                        .extend(standalone_open_with.then_some(open_with))
                         .extend(cluster_shown.then_some(right_cluster))
                         .spacing(0)
                         .align_y(Alignment::Start);
@@ -667,10 +720,10 @@ impl State {
                     )
                 }
                 ToolbarDensity::Full => {
-                    let present = has_document || cluster_shown;
+                    let present = standalone_open_with || cluster_shown;
                     let g = grow(present);
                     let actions = row![]
-                        .extend(has_document.then_some(open_with))
+                        .extend(standalone_open_with.then_some(open_with))
                         .extend(cluster_shown.then_some(right_cluster))
                         .spacing(0)
                         .align_y(Alignment::Start);

@@ -86,8 +86,10 @@ fn parse_color(value: &str) -> Result<Rgb, ColorError> {
     if hex.len() != 6 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(ColorError(value.to_string()));
     }
-    let component = |range| u8::from_str_radix(&hex[range], 16).expect("validated hex");
-    Ok(Rgb(component(0..2), component(2..4), component(4..6)))
+    // The length and digits were checked above, so each pair parses.
+    let component =
+        |range| u8::from_str_radix(&hex[range], 16).map_err(|_| ColorError(value.to_string()));
+    Ok(Rgb(component(0..2)?, component(2..4)?, component(4..6)?))
 }
 
 #[cfg(test)]

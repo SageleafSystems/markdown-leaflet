@@ -15,6 +15,7 @@ mod images;
 mod keyboard;
 mod layout;
 mod menu;
+mod minimap;
 mod navigation;
 mod new_item;
 mod selection;
@@ -48,6 +49,7 @@ impl State {
             Message::DocumentReloaded(..) => self.update_files(message),
             Message::NavCommit(..) => self.update_navigation(message),
             Message::ToggleFolder(..) => self.update_navigation(message),
+            Message::NavCursorLocated(..) => self.update_navigation(message),
             Message::SearchChanged(..) => self.update_navigation(message),
             Message::SearchCleared => self.update_navigation(message),
             Message::FindChanged(..) => self.update_find(message),
@@ -65,6 +67,10 @@ impl State {
             Message::HistoryBack => self.update_history(message),
             Message::HistoryForward => self.update_history(message),
             Message::ScrollRead(..) => self.update_history(message),
+            Message::PreviewScrolled(..)
+            | Message::BlocksMeasured(..)
+            | Message::MeasureDue(..)
+            | Message::MinimapSeek(..) => self.update_minimap(message),
             Message::ReloadPoll => self.update_files(message),
             Message::KeyPressed(..) => self.update_keyboard(message),
             Message::TogglePanel(..) => self.update_gutters(message),

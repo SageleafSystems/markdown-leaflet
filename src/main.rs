@@ -6,6 +6,8 @@ mod domain;
 mod gutter;
 mod layout;
 mod platform;
+#[cfg(test)]
+mod testutil;
 mod ui;
 
 fn main() -> iced::Result {

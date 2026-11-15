@@ -87,7 +87,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SlideLayer<'_, Me
     ) {
         self.content.as_widget_mut().operate(
             &mut tree.children[0],
-            layout.children().next().unwrap(),
+            only_child(layout),
             renderer,
             operation,
         );
@@ -107,7 +107,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SlideLayer<'_, Me
         self.content.as_widget_mut().update(
             &mut tree.children[0],
             event,
-            layout.children().next().unwrap(),
+            only_child(layout),
             cursor,
             renderer,
             clipboard,
@@ -126,7 +126,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SlideLayer<'_, Me
     ) -> mouse::Interaction {
         self.content.as_widget().mouse_interaction(
             &tree.children[0],
-            layout.children().next().unwrap(),
+            only_child(layout),
             cursor,
             viewport,
             renderer,
@@ -152,7 +152,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SlideLayer<'_, Me
                 renderer,
                 theme,
                 style,
-                layout.children().next().unwrap(),
+                only_child(layout),
                 cursor,
                 &visible,
             );
@@ -169,7 +169,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SlideLayer<'_, Me
     ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
         self.content.as_widget_mut().overlay(
             &mut tree.children[0],
-            layout.children().next().unwrap(),
+            only_child(layout),
             renderer,
             viewport,
             translation,
@@ -239,7 +239,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Collapse<'_, Mess
     ) {
         self.content.as_widget_mut().operate(
             &mut tree.children[0],
-            layout.children().next().unwrap(),
+            only_child(layout),
             renderer,
             operation,
         );
@@ -262,7 +262,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Collapse<'_, Mess
         self.content.as_widget_mut().update(
             &mut tree.children[0],
             event,
-            layout.children().next().unwrap(),
+            only_child(layout),
             cursor,
             renderer,
             clipboard,
@@ -284,7 +284,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Collapse<'_, Mess
         }
         self.content.as_widget().mouse_interaction(
             &tree.children[0],
-            layout.children().next().unwrap(),
+            only_child(layout),
             cursor,
             viewport,
             renderer,
@@ -301,7 +301,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Collapse<'_, Mess
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        let child = layout.children().next().unwrap();
+        let child = only_child(layout);
         if self.whole() {
             self.content.as_widget().draw(
                 &tree.children[0],
@@ -340,7 +340,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Collapse<'_, Mess
         }
         self.content.as_widget_mut().overlay(
             &mut tree.children[0],
-            layout.children().next().unwrap(),
+            only_child(layout),
             renderer,
             viewport,
             translation,
@@ -352,6 +352,15 @@ impl<'a, Message: 'a> From<Collapse<'a, Message>> for Element<'a, Message> {
     fn from(collapse: Collapse<'a, Message>) -> Self {
         Element::new(collapse)
     }
+}
+
+/// The one child a wrapper widget lays out; its `layout` always builds exactly one.
+#[allow(clippy::expect_used)]
+fn only_child(layout: Layout<'_>) -> Layout<'_> {
+    layout
+        .children()
+        .next()
+        .expect("a slide widget always lays out one child")
 }
 
 #[cfg(test)]

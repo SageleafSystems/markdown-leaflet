@@ -18,7 +18,7 @@ impl State {
                         drag.max_width = max_width;
                     }
                 }
-                Task::none()
+                self.measure_preview_soon()
             }
             _ => unreachable!("layout messages are routed by State::update"),
         }

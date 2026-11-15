@@ -4,6 +4,7 @@
 use crate::app::{Message, Mode, NAV_DEBOUNCE, SEARCH_INPUT, State};
 use crate::domain::folder::{FolderNode, NavEntry, matching_files, selection_target};
 use crate::gutter::GutterSide;
+use crate::ui::nav_scroll::{NAV_SCROLL, RevealCursor};
 use iced::Task;
 
 impl State {
@@ -16,6 +17,14 @@ impl State {
                     Task::none()
                 }
             }
+            Message::NavCursorLocated(Some(offset)) => iced::widget::operation::scroll_to(
+                NAV_SCROLL,
+                iced::widget::operation::AbsoluteOffset {
+                    x: None,
+                    y: Some(offset),
+                },
+            ),
+            Message::NavCursorLocated(None) => Task::none(),
             Message::ToggleFolder(path) => {
                 self.nav.cursor = Some(path.clone());
                 self.nav.invalidate_pending();
@@ -82,17 +91,20 @@ impl State {
         };
         self.nav.cursor = Some(next.path().to_path_buf());
         self.nav.invalidate_pending();
+        let reveal =
+            iced::advanced::widget::operate(RevealCursor::new()).map(Message::NavCursorLocated);
         match next {
-            NavEntry::Folder(_) => Task::none(),
+            NavEntry::Folder(_) => reveal,
             NavEntry::File(path) => {
                 let generation = self.nav.generation;
-                Task::perform(
+                let commit = Task::perform(
                     async move {
                         tokio::time::sleep(NAV_DEBOUNCE).await;
                         (generation, path)
                     },
                     |(generation, path)| Message::NavCommit(generation, path),
-                )
+                );
+                Task::batch([reveal, commit])
             }
         }
     }

@@ -113,7 +113,10 @@ impl State {
             Command::ToggleFiles => self.update(Message::TogglePanel(GutterSide::Left)),
             Command::ToggleRightGutter => self.update(Message::TogglePanel(GutterSide::Right)),
             Command::ShowOutline => self.update(Message::SelectRightTab(RightTab::Outline)),
+            Command::ToggleMinimap => self.update(Message::MenuAction(MenuAction::ToggleMinimap)),
             Command::ShowDetails => self.update(Message::SelectRightTab(RightTab::Details)),
+            Command::DialogFocusNext => iced::widget::operation::focus_next(),
+            Command::DialogFocusPrevious => iced::widget::operation::focus_previous(),
             Command::CycleRightTab => {
                 if !matches!(self.mode, Mode::Folder { .. }) {
                     return Task::none();
@@ -207,8 +210,7 @@ impl State {
             return Task::none();
         }
         if self.menus.dialog.is_some() {
-            self.menus.dialog = None;
-            return Task::none();
+            return self.close_dialog();
         }
         if self.selection.is_some() {
             return self.update(Message::SelectionCleared);
@@ -386,6 +388,20 @@ mod tests {
             state.menus.dialog,
             Some(crate::app::Dialog::Shortcuts)
         ));
+    }
+
+    #[test]
+    fn closing_a_dialog_returns_focus_to_the_search_it_interrupted() {
+        let mut state = State::blank();
+        state.search_focused = true;
+        state.open_dialog(crate::app::Dialog::About);
+        assert!(state.dialog_restores_search);
+        let _ = state.close_dialog();
+        assert!(state.menus.dialog.is_none() && !state.dialog_restores_search);
+        // Without prior focus there is nothing to restore.
+        state.search_focused = false;
+        state.open_dialog(crate::app::Dialog::About);
+        assert!(!state.dialog_restores_search);
     }
 
     #[test]

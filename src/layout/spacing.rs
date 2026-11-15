@@ -89,8 +89,9 @@ pub mod list {
     pub const CHEVRON_SLOT: f32 = 12.0;
     /// Width of the file or folder icon column; the file icon is centred in it.
     pub const ICON_SLOT: f32 = super::units(2.0);
-    /// Indent per heading level in the outline.
-    pub const HEADING_INDENT: f32 = 12.0;
+    /// Padding on each side of an outline nesting guide, so a level indents by this twice plus
+    /// the guide's 1 px line.
+    pub const HEADING_GUIDE_PAD: f32 = 6.0;
     /// Padding inside one chip in the compact file strip.
     pub const CHIP_PAD: [f32; 2] = [5.0, 10.0];
     /// Padding around the compact file strip.

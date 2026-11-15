@@ -168,9 +168,7 @@ mod tests {
 
     /// A state showing a scratch folder that holds one Markdown file.
     fn open_scratch(name: &str) -> (State, PathBuf) {
-        let root = std::env::temp_dir().join(format!("mdp-draft-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
+        let root = crate::testutil::scratch_dir(&format!("draft-{name}"));
         let existing = root.join("a.md");
         std::fs::write(&existing, "# a").unwrap();
         let mut state = State::blank();

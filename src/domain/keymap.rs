@@ -19,9 +19,13 @@ pub enum Command {
     FocusFolderSearch,
     ToggleFiles,
     ToggleRightGutter,
+    ToggleMinimap,
     ShowOutline,
     ShowDetails,
     CycleRightTab,
+    /// Move focus to the next / previous control inside the open dialog.
+    DialogFocusNext,
+    DialogFocusPrevious,
     NavUp,
     NavDown,
     NavExpand,
@@ -303,6 +307,13 @@ pub fn defaults() -> &'static [Binding] {
             "Toggle right gutter",
         ),
         binding(
+            ToggleMinimap,
+            Chord::primary(Char('m')).with_shift(),
+            Global,
+            Group::Panels,
+            "Toggle minimap",
+        ),
+        binding(
             ShowOutline,
             Chord::primary(Char('1')).with_alt(),
             Global,
@@ -407,6 +418,20 @@ pub fn defaults() -> &'static [Binding] {
             Menu,
             Group::App,
             "Dismiss menu or dialog",
+        ),
+        binding(
+            DialogFocusNext,
+            Chord::new(Tab),
+            Dialog,
+            Group::App,
+            "Next control in dialog",
+        ),
+        binding(
+            DialogFocusPrevious,
+            Chord::new(Tab).with_shift(),
+            Dialog,
+            Group::App,
+            "Previous control in dialog",
         ),
         binding(
             Dismiss,
@@ -625,6 +650,10 @@ fn readme_rows() -> Vec<(&'static str, String)> {
             chord(Command::ToggleRightGutter).display_combined(),
         ),
         (
+            "Toggle minimap",
+            chord(Command::ToggleMinimap).display_combined(),
+        ),
+        (
             "Show Outline",
             chord(Command::ShowOutline).display_combined(),
         ),
@@ -746,6 +775,19 @@ mod tests {
         assert_eq!(
             resolve(&[Scope::Menu, Scope::Search, Scope::Global], &escape),
             Some(Command::Dismiss)
+        );
+    }
+
+    #[test]
+    fn tab_in_a_dialog_moves_dialog_focus_instead_of_cycling_the_right_tab() {
+        let scopes = [Scope::Dialog, Scope::View, Scope::Global];
+        assert_eq!(
+            resolve(&scopes, &Chord::new(KeyName::Tab)),
+            Some(Command::DialogFocusNext)
+        );
+        assert_eq!(
+            resolve(&scopes, &Chord::new(KeyName::Tab).with_shift()),
+            Some(Command::DialogFocusPrevious)
         );
     }
 

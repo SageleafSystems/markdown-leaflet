@@ -6,6 +6,7 @@ use crate::domain::create::NewItem;
 use crate::domain::document::Document;
 use crate::domain::folder::expand_file_ancestors;
 use crate::domain::history::History;
+use crate::domain::minimap::{Block, Geometry};
 use crate::domain::recent;
 use crate::domain::recent::{RecentItem, RecentKind};
 use crate::domain::selection::{BlockId, Selection};
@@ -64,10 +65,13 @@ pub(crate) struct State {
     pub(crate) gutters: GutterState,
     /// Whether the toolbar search field has keyboard focus, as last reported by `FocusWatch`.
     pub(crate) search_focused: bool,
+    /// The folder search had focus when the open dialog appeared; closing returns it there.
+    pub(crate) dialog_restores_search: bool,
     /// How far the search field has expanded over the title: 0 at rest, 1 when focused.
     pub(crate) search_expand: Eased,
     pub(crate) viewport: Viewport,
     pub(crate) nav: NavState,
+    pub(crate) minimap: MinimapState,
     pub(crate) recents: Vec<RecentItem>,
     pub(crate) menus: MenuState,
     /// The current drag-selected range over the rendered preview, if any;
@@ -84,6 +88,17 @@ pub(crate) struct State {
     pub(crate) leaves: Vec<(BlockId, String)>,
     /// The local images of the open document and their load states.
     pub(crate) images: ImageStore,
+}
+
+/// What the minimap draws: the preview's scroll geometry and its blocks.
+#[derive(Default)]
+pub(crate) struct MinimapState {
+    pub(crate) geometry: Geometry,
+    pub(crate) blocks: Vec<Block>,
+    /// The content height the blocks were measured at; a change re-measures.
+    pub(crate) measured_height: Option<f32>,
+    /// Identifies the latest re-measure request, so earlier debounced ones are dropped.
+    pub(crate) measure_generation: u64,
 }
 
 /// Folder-tree cursor, expansion, and rescan bookkeeping.
@@ -225,9 +240,11 @@ impl State {
             appearance,
             gutters: GutterState::default(),
             search_focused: false,
+            dialog_restores_search: false,
             search_expand: Eased::default(),
             viewport: Viewport::default(),
             nav: NavState::default(),
+            minimap: MinimapState::default(),
             recents: recent::load(),
             menus: MenuState::default(),
             selection: None,
@@ -261,9 +278,11 @@ impl State {
             appearance: Appearance::DARK,
             gutters: GutterState::default(),
             search_focused: false,
+            dialog_restores_search: false,
             search_expand: Eased::default(),
             viewport: Viewport::default(),
             nav: NavState::default(),
+            minimap: MinimapState::default(),
             recents: Vec::new(),
             menus: MenuState::default(),
             selection: None,

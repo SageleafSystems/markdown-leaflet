@@ -44,6 +44,7 @@ To build without installing, run `cargo build --release --locked`; the binary is
 | Close current               | Ctrl/⌘ W                   |
 | Toggle Files sidebar        | Ctrl/⌘ B                   |
 | Toggle right gutter         | Ctrl/⌘ Alt B                |
+| Toggle minimap              | Ctrl/⌘ Shift M              |
 | Show Outline                | Ctrl/⌘ Alt 1                |
 | Show Details                | Ctrl/⌘ Alt 2                |
 | Find in document            | Ctrl/⌘ F                   |

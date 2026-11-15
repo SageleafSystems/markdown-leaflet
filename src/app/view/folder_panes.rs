@@ -9,6 +9,7 @@ use crate::app::{
 };
 use crate::domain::document::Document;
 use crate::domain::folder::{FolderNode, is_highlighted, matching_files, parent_key};
+use crate::domain::minimap::Marks;
 use crate::gutter::{GutterSide, RightTab};
 use crate::layout::spacing;
 use crate::layout::{LayoutPlan, Placement, budget};
@@ -16,12 +17,15 @@ use crate::ui::anchor_area::AnchorArea;
 use crate::ui::context_area::ContextArea;
 use crate::ui::ellipsis_text::{ElidedTooltip, EllipsisText};
 use crate::ui::icons::svg_icon;
+use crate::ui::minimap::{self, Minimap};
+use crate::ui::nav_scroll::{NAV_CURSOR, NAV_SCROLL};
 use crate::ui::selectable_text::Drag;
 use crate::ui::slide::{Edge, SlideLayer};
 use crate::ui::theme::Appearance;
 use crate::ui::{icons, theme};
 use iced::widget::{
-    Column, Space, button, center, column, container, row, scrollable, text, text_input, tooltip,
+    Column, Space, button, center, column, container, row, scrollable, stack, text, text_input,
+    tooltip,
 };
 use iced::{Alignment, Element, Fill, Length, Padding};
 use std::path::{Path, PathBuf};
@@ -156,7 +160,10 @@ impl State {
             button
         ];
         let target = ContextTarget::NavFile(path.to_path_buf());
-        ContextArea::new(row, move |at| Message::OpenContextMenu(target.clone(), at)).into()
+        mark_cursor(
+            ContextArea::new(row, move |at| Message::OpenContextMenu(target.clone(), at)).into(),
+            selected,
+        )
     }
 
     pub(crate) fn folder_tree_rows(
@@ -204,14 +211,17 @@ impl State {
             let target = ContextTarget::NavFolder(child_path.clone());
             rows = rows.push(match self.rename_draft_for(&child_path) {
                 Some(draft) => self.rename_row(draft, depth as f32 * spacing::list::TREE_INDENT),
-                None => ContextArea::new(
-                    row![
-                        Space::new().width(depth as f32 * spacing::list::TREE_INDENT),
-                        folder_button
-                    ],
-                    move |at| Message::OpenContextMenu(target.clone(), at),
-                )
-                .into(),
+                None => mark_cursor(
+                    ContextArea::new(
+                        row![
+                            Space::new().width(depth as f32 * spacing::list::TREE_INDENT),
+                            folder_button
+                        ],
+                        move |at| Message::OpenContextMenu(target.clone(), at),
+                    )
+                    .into(),
+                    self.nav.cursor.as_deref() == Some(child_path.as_path()),
+                ),
             });
             if expanded {
                 rows =
@@ -269,7 +279,10 @@ impl State {
             // Rows claim their own right-clicks; whatever is left, the list's padding and the
             // empty space below the last row, opens the menu for the root.
             ContextArea::new(
-                scrollable(list.width(Fill)).width(Fill).height(Fill),
+                scrollable(list.width(Fill))
+                    .id(NAV_SCROLL)
+                    .width(Fill)
+                    .height(Fill),
                 |at| Message::OpenContextMenu(ContextTarget::NavBlank, at),
             )
             .into()
@@ -380,7 +393,7 @@ impl State {
                         }),
                     );
                 }
-                preview = preview.push(render_markdown(
+                let scroller = render_markdown(
                     &doc.items,
                     self.appearance,
                     &self.find,
@@ -392,13 +405,62 @@ impl State {
                     TextSetting {
                         measure: plan.text_measure(),
                         font: self.config.preview.font,
+                        reserve_right: if self.config.preview.minimap {
+                            minimap::WIDTH
+                        } else {
+                            0.0
+                        },
                     },
                     &self.images,
-                ));
+                );
                 // No padding at all: the scrollbar sits on the pane's edge, and the scrolled text
                 // runs under the toolbar and to the window's bottom, so it is cut off cleanly
                 // instead of leaving a gap. The text inset lives in the scrolled content (see
                 // `render_markdown`).
+                let geometry = self.minimap.geometry;
+                if self.config.preview.minimap {
+                    // The strip is always in the layout while the minimap is on, blank when
+                    // there is nothing to show, so a document switch never resizes the preview.
+                    let scrolls = geometry.content_height > geometry.viewport_height
+                        && !self.minimap.blocks.is_empty();
+                    let marks = if scrolls {
+                        let searching: &[usize] = if self.find.visible {
+                            &self.find.matches
+                        } else {
+                            &[]
+                        };
+                        Marks::new(
+                            &self.minimap.blocks,
+                            geometry.offset,
+                            searching,
+                            self.find.active,
+                        )
+                    } else {
+                        Marks::default()
+                    };
+                    let (bars, slider) = if scrolls {
+                        (geometry.bars(&self.minimap.blocks), geometry.slider())
+                    } else {
+                        (Vec::new(), (0.0, 0.0))
+                    };
+                    // The scrollbar stays on the preview's right edge; the strip is laid over
+                    // the scrollable just inside it, and the text keeps clear of it.
+                    let strip = row![
+                        Space::new().width(Fill),
+                        Minimap::new(
+                            bars,
+                            slider,
+                            theme::colors(self.appearance),
+                            Message::MinimapSeek,
+                        )
+                        .with_marks(marks),
+                        Space::new().width(minimap::SCROLLBAR_WIDTH),
+                    ];
+                    // Only the scrollable is stacked, so the find bar above it stays clear.
+                    preview = preview.push(stack![scroller, strip].width(Fill).height(Fill));
+                } else {
+                    preview = preview.push(scroller);
+                }
                 container(preview).width(Fill).height(Fill).into()
             }
             None => center(
@@ -625,4 +687,13 @@ fn press_to_open<'a>(
     .style(style)
     .on_press(message)
     .into()
+}
+
+/// Tags the highlighted row so the nav can scroll it into view.
+fn mark_cursor(row: Element<'static, Message>, highlighted: bool) -> Element<'static, Message> {
+    if highlighted {
+        container(row).id(NAV_CURSOR).into()
+    } else {
+        row
+    }
 }

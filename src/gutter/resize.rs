@@ -5,9 +5,9 @@
 use crate::layout::budget::effective_width;
 
 pub const LEFT_DEFAULT: f32 = 260.0;
-pub const RIGHT_DEFAULT: f32 = 320.0;
+pub const RIGHT_DEFAULT: f32 = 360.0;
 const SNAP_RADIUS: f32 = 14.0;
-const ANCHORS: [f32; 6] = [180.0, 220.0, 260.0, 320.0, 400.0, 480.0];
+const ANCHORS: [f32; 7] = [180.0, 220.0, 260.0, 320.0, 360.0, 400.0, 480.0];
 
 pub fn drag_width(
     initial: f32,
@@ -44,7 +44,7 @@ mod tests {
         assert_eq!(settle(252.0, MAX_WIDTH, MIN_WIDTH), 260.0);
         assert_eq!(settle(228.0, MAX_WIDTH, MIN_WIDTH), 220.0);
         assert_eq!(settle(240.0, MAX_WIDTH, MIN_WIDTH), 240.0);
-        assert_eq!(settle(350.0, MAX_WIDTH, MIN_WIDTH), 350.0);
+        assert_eq!(settle(340.0, MAX_WIDTH, MIN_WIDTH), 340.0);
     }
 
     #[test]

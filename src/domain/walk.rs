@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use std::path::PathBuf;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 /// Directory names skipped by default when walking a folder — the usual
 /// dependency/cache/build junk nobody wants scanned for Markdown. A user
@@ -49,14 +50,36 @@ impl ScanRules {
 
 pub const MARKDOWN_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mdx"];
 
-pub fn collect_markdown_files(root: &PathBuf, rules: &ScanRules) -> Vec<PathBuf> {
+/// Deepest folder level the scan descends to. Real note trees are far shallower; the cap keeps a
+/// pathological or hostile tree from exhausting the stack.
+const MAX_DEPTH: usize = 64;
+
+pub fn collect_markdown_files(root: &Path, rules: &ScanRules) -> Vec<PathBuf> {
     let mut files = Vec::new();
-    collect_markdown_files_into(root, rules, &mut files);
+    let mut visited = HashSet::new();
+    collect_markdown_files_into(root, rules, 0, &mut visited, &mut files);
     files.sort();
     files
 }
 
-fn collect_markdown_files_into(dir: &PathBuf, rules: &ScanRules, out: &mut Vec<PathBuf>) {
+/// Walks `dir`, following symlinked folders but never entering the same real folder twice, so a
+/// symlink loop (`a/b -> ..`) ends instead of recursing until the stack overflows.
+fn collect_markdown_files_into(
+    dir: &Path,
+    rules: &ScanRules,
+    depth: usize,
+    visited: &mut HashSet<PathBuf>,
+    out: &mut Vec<PathBuf>,
+) {
+    if depth > MAX_DEPTH {
+        return;
+    }
+    let Ok(real) = std::fs::canonicalize(dir) else {
+        return;
+    };
+    if !visited.insert(real) {
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -67,7 +90,7 @@ fn collect_markdown_files_into(dir: &PathBuf, rules: &ScanRules, out: &mut Vec<P
             if rules.ignores(name) {
                 continue;
             }
-            collect_markdown_files_into(&path, rules, out);
+            collect_markdown_files_into(&path, rules, depth + 1, visited, out);
         } else if path
             .extension()
             .and_then(|ext| ext.to_str())
@@ -89,8 +112,7 @@ mod tests {
     /// gets its own directory (keyed by `label`) so parallel runs don't
     /// collide.
     fn fixture(label: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("mpr-walk-test-{label}"));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = crate::testutil::scratch_dir(&format!("walk-{label}"));
         std::fs::create_dir_all(root.join("docs")).unwrap();
         std::fs::create_dir_all(root.join("node_modules")).unwrap();
         std::fs::write(root.join("root.md"), "# root").unwrap();
@@ -123,5 +145,35 @@ mod tests {
             .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
         assert!(names.contains(&"readme.md".to_string()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_loop_ends_instead_of_recursing_forever() {
+        let root = fixture("symlink-loop");
+        std::os::unix::fs::symlink("..", root.join("docs/up")).unwrap();
+        let files = collect_markdown_files(&root, &ScanRules::default());
+        let names: Vec<_> = files
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert!(names.contains(&"root.md".to_string()));
+        assert!(names.contains(&"guide.md".to_string()));
+        assert!(files.len() < 10, "loop was followed: {files:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_very_deep_tree_is_cut_off_at_the_depth_cap() {
+        let root = fixture("deep");
+        let mut dir = root.clone();
+        for _ in 0..(MAX_DEPTH + 5) {
+            dir = dir.join("d");
+        }
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("deep.md"), "# deep").unwrap();
+        let files = collect_markdown_files(&root, &ScanRules::default());
+        assert!(files.iter().all(|p| p.file_name().unwrap() != "deep.md"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

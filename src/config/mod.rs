@@ -110,6 +110,8 @@ impl FontChoice {
 #[serde(default, deny_unknown_fields)]
 pub struct PreviewConfig {
     pub font: FontChoice,
+    /// Whether the minimap strip is drawn beside the preview's scrollbar.
+    pub minimap: bool,
 }
 
 /// The `[animation]` table. Turning it off makes every transition an instant change, for people
@@ -298,6 +300,10 @@ impl Config {
         Self::save_with(|raw| update_font(raw, choice))
     }
 
+    pub fn save_minimap(shown: bool) -> Result<(), ConfigError> {
+        Self::save_with(|raw| update_minimap(raw, shown))
+    }
+
     fn save_with(
         edit: impl FnOnce(&str) -> Result<String, UpdateError>,
     ) -> Result<(), ConfigError> {
@@ -345,11 +351,8 @@ fn update_appearance(raw: &str, choice: AppearanceChoice) -> Result<String, Upda
         .and_then(toml_edit::Item::as_value)
         .map(|value| value.decor().clone());
     let mut appearance = toml_edit::value(choice.as_str());
-    if let Some(decor) = decor {
-        *appearance
-            .as_value_mut()
-            .expect("value was just constructed")
-            .decor_mut() = decor;
+    if let (Some(decor), Some(value)) = (decor, appearance.as_value_mut()) {
+        *value.decor_mut() = decor;
     }
     table.insert("appearance", appearance);
     Ok(doc.to_string())
@@ -370,13 +373,24 @@ fn update_font(raw: &str, choice: FontChoice) -> Result<String, UpdateError> {
         .and_then(toml_edit::Item::as_value)
         .map(|value| value.decor().clone());
     let mut font = toml_edit::value(choice.as_str());
-    if let Some(decor) = decor {
-        *font
-            .as_value_mut()
-            .expect("value was just constructed")
-            .decor_mut() = decor;
+    if let (Some(decor), Some(value)) = (decor, font.as_value_mut()) {
+        *value.decor_mut() = decor;
     }
     table.insert("font", font);
+    Ok(doc.to_string())
+}
+
+fn update_minimap(raw: &str, shown: bool) -> Result<String, UpdateError> {
+    let config: Config = toml::from_str(raw)?;
+    config.theme.parse()?;
+    let mut doc = raw.parse::<toml_edit::DocumentMut>()?;
+    if !doc.contains_key("preview") {
+        doc["preview"] = toml_edit::Item::Table(toml_edit::Table::new());
+    }
+    let table = doc["preview"]
+        .as_table_mut()
+        .ok_or(UpdateError::PreviewNotTable)?;
+    table.insert("minimap", toml_edit::value(shown));
     Ok(doc.to_string())
 }
 
@@ -393,6 +407,15 @@ mod tests {
         let config: Config = toml::from_str(&updated).unwrap();
         assert_eq!(config.preview.font, FontChoice::Serif);
         assert_eq!(config.theme.appearance, AppearanceChoice::Dark);
+    }
+
+    #[test]
+    fn minimap_defaults_off_and_the_toggle_keeps_other_settings() {
+        assert!(!toml::from_str::<Config>("").unwrap().preview.minimap);
+        let updated = update_minimap("[preview]\n# keep\nfont = \"serif\"\n", false).unwrap();
+        assert!(updated.contains("# keep") && updated.contains("font = \"serif\""));
+        let config: Config = toml::from_str(&updated).unwrap();
+        assert!(!config.preview.minimap);
     }
 
     #[test]

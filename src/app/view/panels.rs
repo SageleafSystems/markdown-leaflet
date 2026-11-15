@@ -1,12 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+use crate::app::view::toolbar::tip;
 use crate::app::{Message, chrome_size};
 use crate::domain::document::{Document, human_size};
 use crate::domain::outline::OutlineEntry;
+use crate::domain::stats::group_thousands;
 use crate::layout::spacing;
+use crate::ui::icons::{self, svg_icon};
 use crate::ui::theme;
 use crate::ui::theme::Appearance;
-use iced::widget::{Space, button, column, row, scrollable, text};
-use iced::{Element, Fill};
+use iced::widget::{Space, button, column, container, row, scrollable, text, tooltip};
+use iced::{Alignment, Element, Fill, Font, font};
+use std::path::Path;
+
+/// A section label: small, uppercase, muted.
+fn section_label<'a>(label: &'a str, appearance: Appearance) -> Element<'a, Message> {
+    text(label)
+        .size(chrome_size(11.0))
+        .color(theme::colors(appearance).text_muted)
+        .into()
+}
 
 pub(crate) fn outline_sidebar(
     outline: &[OutlineEntry],
@@ -15,9 +27,7 @@ pub(crate) fn outline_sidebar(
     let colors = theme::colors(appearance);
     if outline.is_empty() {
         return column![
-            text("OUTLINE")
-                .size(chrome_size(11.0))
-                .color(colors.text_muted),
+            section_label("OUTLINE", appearance),
             text("No headings.")
                 .size(chrome_size(13.0))
                 .color(colors.text_muted),
@@ -26,31 +36,70 @@ pub(crate) fn outline_sidebar(
         .into();
     }
 
-    let list = outline.iter().fold(
-        column![
-            text("OUTLINE")
+    // The shallowest level present reads as the top level, so a document that starts at H2
+    // is not indented as if an H1 were missing.
+    let top = outline.iter().map(|entry| entry.level).min().unwrap_or(1);
+
+    let header = row![
+        section_label("OUTLINE", appearance),
+        Space::new().width(Fill),
+        container(
+            text(outline.len().to_string())
                 .size(chrome_size(11.0))
                 .color(colors.text_muted)
-        ]
-        .spacing(spacing::list::ROW_GAP),
-        |col, entry| {
-            let indent = (entry.level.saturating_sub(1)) as f32 * spacing::list::HEADING_INDENT;
-            col.push(row![
-                Space::new().width(indent),
-                button(text(entry.title.clone()).size(chrome_size(13.0)))
+        )
+        .padding([1.0, spacing::HALF + 2.0])
+        .style(move |_| theme::count_badge(appearance)),
+    ]
+    .align_y(Alignment::Center);
+
+    let list = outline
+        .iter()
+        .fold(column![].spacing(spacing::list::ROW_GAP), |col, entry| {
+            let depth = entry.level.saturating_sub(top);
+            let (size, color, weight) = match depth {
+                0 => (13.0, colors.text, font::Weight::Bold),
+                1 => (13.0, colors.text, font::Weight::Normal),
+                _ => (12.0, colors.text_muted, font::Weight::Normal),
+            };
+            let mut line = row![];
+            // One thin guide per ancestor level, so nesting reads at a glance.
+            for _ in 0..depth {
+                line = line.push(
+                    container(
+                        container(Space::new().width(1.0).height(Fill))
+                            .style(move |_| theme::footer_divider(appearance)),
+                    )
+                    .padding([0.0, spacing::list::HEADING_GUIDE_PAD]),
+                );
+            }
+            col.push(
+                line.push(
+                    button(
+                        text(entry.title.clone())
+                            .size(chrome_size(size))
+                            .color(color)
+                            .font(Font {
+                                weight,
+                                ..Font::DEFAULT
+                            }),
+                    )
                     .style(theme::sidebar_row(appearance, false))
                     .padding(spacing::list::HEADING_ROW_PAD)
                     .width(Fill)
                     .on_press(Message::JumpToHeading(entry.index)),
-            ])
-        },
-    );
+                ),
+            )
+        });
 
-    scrollable(list).into()
+    column![header, scrollable(list)]
+        .spacing(spacing::GAP)
+        .into()
 }
 
-/// Right-hand metadata panel toggled by the toolbar's info button, mirroring
-/// the reference app's "Inspector panel" feature.
+const ROW_PAD: [f32; 2] = [spacing::UNIT, spacing::units(1.5)];
+
+/// Right-hand metadata panel toggled by the toolbar's info button.
 pub(crate) fn inspector_panel(doc: &Document, appearance: Appearance) -> Element<'_, Message> {
     let colors = theme::colors(appearance);
     let name = doc
@@ -59,42 +108,164 @@ pub(crate) fn inspector_panel(doc: &Document, appearance: Appearance) -> Element
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned();
-    let location = doc
-        .path
-        .parent()
-        .map(|p| p.display().to_string())
-        .unwrap_or_default();
-    let words = doc.raw.split_whitespace().count();
-    let headings = doc.outline.len();
+    let stats = doc.stats;
+    let count = group_thousands;
+    let modified = match (doc.modified_label(), doc.modified_ago()) {
+        (Some(date), Some(ago)) => format!("{date} ({ago})"),
+        (Some(date), None) => date,
+        _ => "unknown".to_string(),
+    };
 
-    fn row_label<'a>(
-        label: &'a str,
-        value: String,
-        colors: &theme::Colors,
-    ) -> Element<'a, Message> {
-        column![
-            text(label).size(chrome_size(11.0)).color(colors.text_muted),
-            text(value).size(chrome_size(13.0)),
+    let file = detail_group(
+        vec![
+            detail_row("File Name", name, &colors),
+            path_row(doc, appearance),
+            detail_row("File Size", human_size(doc.size), &colors),
+            detail_row_stacked("Modified", modified, &colors),
+        ],
+        appearance,
+    );
+
+    let tiles = column![
+        row![
+            stat_tile("Words", count(stats.words), appearance),
+            stat_tile("Characters", count(stats.characters), appearance),
+            stat_tile("Lines", count(stats.lines), appearance),
         ]
-        .spacing(spacing::GAP_TIGHT)
-        .into()
-    }
-
-    column![
-        text("DOCUMENT DETAILS")
-            .size(chrome_size(11.0))
-            .color(colors.text_muted),
-        row_label("Name", name, &colors),
-        row_label("Location", location, &colors),
-        row_label("Size", human_size(doc.size), &colors),
-        row_label(
-            "Modified",
-            doc.modified_ago().unwrap_or_else(|| "unknown".to_string()),
-            &colors
-        ),
-        row_label("Headings", headings.to_string(), &colors),
-        row_label("Words", words.to_string(), &colors),
+        .spacing(spacing::GAP_TIGHT),
+        row![
+            stat_tile("Headings", count(doc.outline.len()), appearance),
+            stat_tile("Links", count(stats.links), appearance),
+            stat_tile("Images", count(stats.images), appearance),
+        ]
+        .spacing(spacing::GAP_TIGHT),
     ]
-    .spacing(spacing::GAP_SECTION)
+    .spacing(spacing::GAP_TIGHT);
+
+    scrollable(
+        column![
+            section_label("FILE", appearance),
+            file,
+            section_label("CONTENT", appearance),
+            tiles,
+        ]
+        .spacing(spacing::GAP),
+    )
     .into()
+}
+
+/// The full path under its label, with a button that copies it.
+fn path_row(doc: &Document, appearance: Appearance) -> Element<'_, Message> {
+    let colors = theme::colors(appearance);
+    let copy = tooltip(
+        button(svg_icon(icons::COPY, colors.text_muted, 14.0))
+            .padding(spacing::HALF)
+            .style(theme::icon_button(appearance, false))
+            .on_press(Message::CopyPath(doc.path.clone())),
+        tip("Copy full path", None, appearance),
+        tooltip::Position::Left,
+    )
+    .gap(spacing::TOOLTIP_GAP);
+    container(
+        column![
+            row![
+                text("Full Path").size(chrome_size(13.0)),
+                Space::new().width(Fill),
+                copy
+            ]
+            .align_y(Alignment::Center),
+            text(abbreviate_home(&doc.path))
+                .size(chrome_size(12.0))
+                .color(colors.text_muted)
+                .width(Fill),
+        ]
+        .spacing(spacing::GAP_TIGHT),
+    )
+    .padding([spacing::HALF, spacing::units(1.5)])
+    .into()
+}
+
+/// One count: a large figure over a small label, in its own rounded tile.
+fn stat_tile<'a>(label: &'a str, value: String, appearance: Appearance) -> Element<'a, Message> {
+    let colors = theme::colors(appearance);
+    container(
+        column![
+            text(value).size(chrome_size(17.0)).font(Font {
+                weight: font::Weight::Bold,
+                ..Font::DEFAULT
+            }),
+            text(label).size(chrome_size(11.0)).color(colors.text_muted),
+        ]
+        .spacing(spacing::GAP_TIGHT / 2.0),
+    )
+    .width(Fill)
+    .padding([spacing::units(1.5), spacing::UNIT + spacing::HALF])
+    .style(move |_| theme::detail_group(appearance))
+    .into()
+}
+
+/// Rows stacked in one rounded card, each pair separated by a hairline.
+fn detail_group(rows: Vec<Element<'_, Message>>, appearance: Appearance) -> Element<'_, Message> {
+    let mut body = column![];
+    let last = rows.len().saturating_sub(1);
+    for (i, row) in rows.into_iter().enumerate() {
+        body = body.push(row);
+        if i < last {
+            body = body.push(
+                container(Space::new().width(Fill).height(1.0))
+                    .padding([0.0, spacing::units(1.5)])
+                    .style(move |_| theme::footer_divider(appearance)),
+            );
+        }
+    }
+    container(body)
+        .width(Fill)
+        .style(move |_| theme::detail_group(appearance))
+        .into()
+}
+
+/// Label on the left, value on the right.
+fn detail_row<'a>(label: &'a str, value: String, colors: &theme::Colors) -> Element<'a, Message> {
+    container(
+        row![
+            text(label).size(chrome_size(13.0)),
+            Space::new().width(Fill),
+            text(value).size(chrome_size(13.0)).color(colors.text_muted),
+        ]
+        .spacing(spacing::GAP)
+        .align_y(Alignment::Center),
+    )
+    .padding(ROW_PAD)
+    .into()
+}
+
+/// Label over a right-aligned value, for values that need the row's full width.
+fn detail_row_stacked<'a>(
+    label: &'a str,
+    value: String,
+    colors: &theme::Colors,
+) -> Element<'a, Message> {
+    container(
+        column![
+            text(label).size(chrome_size(13.0)),
+            text(value)
+                .size(chrome_size(13.0))
+                .color(colors.text_muted)
+                .width(Fill)
+                .align_x(Alignment::End),
+        ]
+        .spacing(spacing::GAP_TIGHT),
+    )
+    .padding(ROW_PAD)
+    .into()
+}
+
+/// The path with the home directory shown as `~`.
+fn abbreviate_home(path: &Path) -> String {
+    dirs::home_dir()
+        .and_then(|home| path.strip_prefix(home).ok().map(Path::to_path_buf))
+        .map_or_else(
+            || path.display().to_string(),
+            |rest| format!("~/{}", rest.display()),
+        )
 }

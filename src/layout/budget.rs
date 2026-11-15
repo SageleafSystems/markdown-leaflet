@@ -8,7 +8,7 @@ use crate::gutter::GutterSide;
 pub const MIN_WIDTH: f32 = 180.0;
 /// The right gutter's floor: its header (Outline and Details tabs, copy-path and toggle buttons)
 /// has to fit without clipping, which the general [`MIN_WIDTH`] is too narrow for.
-pub const MIN_RIGHT_WIDTH: f32 = 300.0;
+pub const MIN_RIGHT_WIDTH: f32 = 340.0;
 pub const MAX_WIDTH: f32 = 480.0;
 pub const MIN_PREVIEW_WIDTH: f32 = 420.0;
 /// The gap kept between a docked gutter's card and the window's own edge: just enough that the

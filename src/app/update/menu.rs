@@ -9,6 +9,22 @@ use crate::ui::theme::Appearance;
 use iced::Task;
 
 impl State {
+    /// Shows `dialog`, remembering whether the folder search had focus so closing can return it.
+    pub(crate) fn open_dialog(&mut self, dialog: Dialog) {
+        self.dialog_restores_search = self.search_focused;
+        self.menus.dialog = Some(dialog);
+    }
+
+    /// Hides the dialog and hands focus back to whatever held it before it opened.
+    pub(crate) fn close_dialog(&mut self) -> Task<Message> {
+        self.menus.dialog = None;
+        if std::mem::take(&mut self.dialog_restores_search) {
+            iced::widget::operation::focus(crate::app::SEARCH_INPUT)
+        } else {
+            Task::none()
+        }
+    }
+
     pub(crate) fn update_menu(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::MenuAction(action) => {
@@ -19,11 +35,11 @@ impl State {
                 }
                 match action {
                     MenuAction::About => {
-                        self.menus.dialog = Some(Dialog::About);
+                        self.open_dialog(Dialog::About);
                         Task::none()
                     }
                     MenuAction::Shortcuts => {
-                        self.menus.dialog = Some(Dialog::Shortcuts);
+                        self.open_dialog(Dialog::Shortcuts);
                         Task::none()
                     }
                     MenuAction::Quit => iced::exit(),
@@ -37,6 +53,7 @@ impl State {
                         self.find = FindState::default();
                         self.nav.cursor = None;
                         self.nav.invalidate_pending();
+                        self.clear_minimap();
                         Task::none()
                     }
                     MenuAction::ShowFiles => {
@@ -48,6 +65,17 @@ impl State {
                     }
                     MenuAction::ShowDetails => {
                         self.update(Message::SelectRightTab(RightTab::Details))
+                    }
+                    MenuAction::ToggleMinimap => {
+                        let shown = !self.config.preview.minimap;
+                        match Config::save_minimap(shown) {
+                            Ok(()) => {
+                                self.config.preview.minimap = shown;
+                                self.error = None;
+                            }
+                            Err(error) => self.error = Some(ErrorNotice::new(error, None)),
+                        }
+                        Task::none()
                     }
                     MenuAction::Appearance(choice) => {
                         let result = Config::load().and_then(|disk| {
@@ -131,10 +159,7 @@ impl State {
                 self.menus.recent_open = false;
                 Task::none()
             }
-            Message::DismissDialog => {
-                self.menus.dialog = None;
-                Task::none()
-            }
+            Message::DismissDialog => self.close_dialog(),
             #[cfg(target_os = "macos")]
             Message::NativeMenuTick => {
                 crate::platform::native_menu::install(&self.recents);

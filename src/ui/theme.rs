@@ -462,6 +462,35 @@ pub fn icon_well(appearance: Appearance) -> container::Style {
     }
 }
 
+/// A rounded group of label/value rows in the inspector: a recessed fill one step off the card's
+/// surface, with a faint border so it reads in both appearances.
+pub fn detail_group(appearance: Appearance) -> container::Style {
+    let c = colors(appearance);
+    container::Style {
+        background: Some(Background::Color(c.surface_alt)),
+        border: Border {
+            color: Color { a: 0.5, ..c.border },
+            width: 1.0,
+            radius: CARD_RADIUS.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// The small pill that holds a count, such as the number of headings in the outline.
+pub fn count_badge(appearance: Appearance) -> container::Style {
+    let c = colors(appearance);
+    container::Style {
+        background: Some(Background::Color(c.surface_alt)),
+        border: Border {
+            color: Color { a: 0.5, ..c.border },
+            width: 1.0,
+            radius: 999.0.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
 /// The compact Files strip under the toolbar: a recessed fill with no border
 /// of its own, since a divider is drawn beneath it.
 pub fn mini_nav_panel(appearance: Appearance) -> container::Style {
