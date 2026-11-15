@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Markdown Preview
+Comment=A native desktop viewer for Markdown files and folders
+Exec=markdown-preview-rust %f
+Icon=markdown-preview-rust
+Terminal=false
+Categories=Utility;TextEditor;
+StartupWMClass=markdown-preview-rust

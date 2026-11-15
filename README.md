@@ -31,23 +31,34 @@ To install a user-local executable in `~/.local/bin`, run:
 
 The script builds a release binary and replaces any previous copy installed at that location. Run `./scripts/install.sh remove` to remove it; `uninstall` is also accepted. Use `PREFIX=/some/path ./scripts/install.sh` to choose another prefix (the binary goes in its `bin/` subdirectory); use the same `PREFIX` when removing it. Ensure the chosen `bin/` directory is on your `PATH` to launch `markdown-preview-rust` by name.
 
+To install it system-wide instead, for every user on the machine, run `./scripts/install.sh global`. It builds as you, then uses `sudo` to install into `/usr/local` (prompting for your password); `./scripts/install.sh global-remove` (or `global-uninstall`) removes it. `PREFIX` overrides `/usr/local` here too.
+
 To build without installing, run `cargo build --release --locked`; the binary is `target/release/markdown-preview-rust`. Linux builds need the native libraries used by `iced` and the file dialogs; the CI workflow is the reference for Ubuntu packages. The macOS CI job checks that the source builds there.
 
 ## Use
 
-| Action                     | Shortcut                  |
-| -------------------------- | ------------------------- |
-| Open file                  | Ctrl/⌘ O                  |
-| Open folder                | Ctrl/⌘ Shift O            |
-| Close current              | Ctrl/⌘ W                  |
-| Find in document           | Ctrl/⌘ F                  |
-| Next / previous match      | Ctrl/⌘ G / Ctrl/⌘ Shift G |
-| Focus folder search        | Ctrl/⌘ Shift F            |
-| Move through visible files | ↑ / ↓                     |
-| Select all preview text    | Ctrl/⌘ A                  |
-| Copy selected text         | Ctrl/⌘ C or Ctrl Insert   |
-| Find the selected text     | Ctrl/⌘ E                  |
-| Quit                       | Ctrl/⌘ Q                  |
+| Action                      | Shortcut                  |
+| --------------------------- | -------------------------- |
+| Open file                   | Ctrl/⌘ O                   |
+| Open folder                 | Ctrl/⌘ Shift O             |
+| Close current               | Ctrl/⌘ W                   |
+| Toggle Files sidebar        | Ctrl/⌘ B                   |
+| Toggle right gutter         | Ctrl/⌘ Alt B                |
+| Show Outline                | Ctrl/⌘ Alt 1                |
+| Show Details                | Ctrl/⌘ Alt 2                |
+| Find in document            | Ctrl/⌘ F                   |
+| Next / previous match       | Ctrl/⌘ G / Ctrl/⌘ Shift G   |
+| Focus folder search         | Ctrl/⌘ Shift F              |
+| Move through visible files  | ↑ / ↓                       |
+| Rename selected file or folder | F2                      |
+| Move selected file or folder to Trash | Delete or Ctrl/⌘ Backspace |
+| Scroll preview a page       | Page Up / Page Down         |
+| Select all preview text     | Ctrl/⌘ A                   |
+| Copy selected text          | Ctrl/⌘ C or Ctrl Insert     |
+| Find the selected text      | Ctrl/⌘ E                   |
+| Show keyboard shortcuts     | Ctrl/⌘ /                   |
+| Reload theme                | Ctrl/⌘ Shift R              |
+| Quit                        | Ctrl/⌘ Q                   |
 
 Drag across the preview to select text, shift+click to extend a selection, double-click for a word, and triple-click for a paragraph. Right-click the preview for copy, select, find, and link actions. On Linux a selection also fills the primary selection, so middle-click pastes it elsewhere.
 
@@ -77,7 +88,17 @@ utility_icon = "#9FC4AE"
 accent = "#1AB04E"
 ```
 
-Every color is optional and accepts `#RRGGBB`. Available roles are `background`, `surface`, `surface_alt`, `border`, `text`, `text_muted`, `accent`, `on_accent`, `danger`, `warning`, `resize`, `file_icon`, `folder_icon`, and `utility_icon`. Missing roles use the built-in palette. The app loads the file at startup; **View → Reload Theme** applies theme edits while it runs. The `include` scan rules continue to apply from startup. The Appearance menu writes the selected mode back to the file while preserving comments and other settings. Invalid theme values show an error and leave the last valid appearance active. See [src/domain/walk.rs](src/domain/walk.rs) for the default ignored directories.
+The left and right gutter cards share an accent gradient you can adjust under `[theme.gradient]`, then apply with **View → Reload Theme**:
+
+```toml
+[theme.gradient]
+style = "border" # "border" (default) fades the card's border; "fill" fades its fill instead
+angle = 45       # degrees of tilt from straight down
+opacity = 0.35   # how far the gradient leans toward the accent, 0 to 1
+glow = 0.5       # accent glow around the card, 0 (off) to 1
+```
+
+Every color is optional and accepts `#RRGGBB`. Available roles are `background`, `surface`, `surface_alt`, `border`, `text`, `text_muted`, `accent`, `on_accent`, `danger`, `warning`, `resize`, `file_icon`, `folder_icon`, and `utility_icon`. Missing roles use the built-in palette. The app loads the file at startup; **View → Reload Theme** applies theme edits while it runs. The `include` scan rules continue to apply from startup. The `[preview]` table sets the body font of the rendered Markdown: `font = "system"` (default), `"sans"`, `"serif"`, or `"mono"`. Everything but `system` is a bundled face (Source Sans 3, Source Serif 4, Source Code Pro; SIL OFL, see `assets/fonts/`), so it looks the same on every OS; code blocks stay monospace. View → Preview Font (the in-window menu lists *System/Sans/Serif/Mono Font*) writes the choice back to the file, and Reload Theme re-reads it. The `[animation]` table has one key, `enabled` (default `true`); set it to `false` to make gutters open and close instantly instead of sliding. The Appearance menu writes the selected mode back to the file while preserving comments and other settings. Invalid theme values show an error and leave the last valid appearance active. See [src/domain/walk.rs](src/domain/walk.rs) for the default ignored directories.
 
 The app menu includes About and Quit; File has open, recent, and close actions; View has panel and appearance controls; Help lists shortcuts. macOS uses the native menu bar, while other platforms show these menus in the window.
 

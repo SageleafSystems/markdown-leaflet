@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::app::{ContextTarget, FindState, Message};
+use crate::config::FontChoice;
 use crate::domain::selection::Selection;
 use crate::layout::{budget, spacing, typography};
 use crate::ui::context_area::ContextArea;
 use crate::ui::find_viewer::FindViewer;
+use crate::ui::fonts;
 use crate::ui::images::ImageStore;
 use crate::ui::locate_heading::DOC_SCROLL;
 use crate::ui::selectable_text::Drag;
@@ -16,17 +18,28 @@ use iced::{Element, Fill, Padding};
 /// Space between the window or a gutter card and the preview's text, in pixels.
 pub(crate) const PREVIEW_INSET: f32 = budget::TEXT_INSET;
 
+/// How the preview's text is set: the column width it breaks at and the body font.
+#[derive(Clone, Copy)]
+pub(crate) struct TextSetting {
+    pub measure: f32,
+    pub font: FontChoice,
+}
+
 pub(crate) fn render_markdown<'a>(
     items: &'a [markdown::Item],
     appearance: Appearance,
     find: &'a FindState,
     selection: Option<Selection>,
     drag: Drag,
-    measure: f32,
+    text: TextSetting,
     images: &'a ImageStore,
 ) -> Element<'a, Message> {
-    let settings =
-        markdown::Settings::with_style(markdown::Style::from_palette(theme::palette(appearance)));
+    let TextSetting { measure, font } = text;
+    let body_font = fonts::body(font);
+    let settings = markdown::Settings::with_style(markdown::Style {
+        font: body_font,
+        ..markdown::Style::from_palette(theme::palette(appearance))
+    });
     let body_ratio = typography::body_ratio(settings.text_size.0, measure);
     let mut content: Column<'_, Message> = column![].spacing(settings.spacing);
     let mut heading_index = 0;
@@ -48,6 +61,7 @@ pub(crate) fn render_markdown<'a>(
             drag,
         )
         .with_body_ratio(body_ratio)
+        .with_font(body_font)
         .with_images(images);
         let rendered: Element<'_, Message> = markdown::view_with([item], settings, &viewer);
         if matches!(item, markdown::Item::Heading(..)) {

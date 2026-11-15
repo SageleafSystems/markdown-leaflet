@@ -7,9 +7,12 @@
 //! `text_input`, …) already pick up the accent for free; the style helpers
 //! below only exist for the few places that need a look the built-ins
 //! don't provide (panels, pills, selectable rows, icon buttons).
-use crate::config::{AppearanceChoice, Config, ParsedPalette, Rgb, ThemeError};
+use crate::config::{
+    AppearanceChoice, Config, GradientConfig, GradientStyle, ParsedPalette, Rgb, ThemeError,
+};
+use iced::gradient::Linear;
 use iced::widget::{button, container};
-use iced::{Background, Border, Color};
+use iced::{Background, Border, Color, Gradient, Radians};
 
 /// Which palette is active. Detected once at launch from the
 /// OS setting (see `app::detect_appearance`); the app does not currently
@@ -26,24 +29,29 @@ pub enum AppearanceKind {
 pub struct Appearance {
     pub kind: AppearanceKind,
     pub colors: Colors,
+    pub gradient: GradientConfig,
 }
 
 impl Appearance {
     pub const LIGHT: Self = Self {
         kind: AppearanceKind::Light,
         colors: LIGHT,
+        gradient: GradientConfig::DEFAULT,
     };
     pub const DARK: Self = Self {
         kind: AppearanceKind::Dark,
         colors: DARK,
+        gradient: GradientConfig::DEFAULT,
     };
     pub const NORD: Self = Self {
         kind: AppearanceKind::Nord,
         colors: NORD,
+        gradient: GradientConfig::DEFAULT,
     };
     pub const SOLARIZED: Self = Self {
         kind: AppearanceKind::Solarized,
         colors: SOLARIZED,
+        gradient: GradientConfig::DEFAULT,
     };
 
     /// Resolves the configured appearance, applying user palette overrides.
@@ -64,6 +72,7 @@ impl Appearance {
             AppearanceKind::Solarized => (Self::SOLARIZED, parsed.solarized),
         };
         active.colors.apply(&overrides);
+        active.gradient = config.theme.gradient.sanitized();
         Ok(active)
     }
 }
@@ -211,17 +220,16 @@ pub fn theme(appearance: Appearance) -> iced::Theme {
     iced::Theme::custom(name.to_string(), palette(appearance))
 }
 
-/// The primary sidebar's recessed "well": same color as the window
-/// background, filling the margin around the (rounded) sidebar panel so
-/// it reads as set into a cavity rather than flush against the edge. Also
-/// doubles as the drag handle's resting fill, so the handle disappears
-/// into the well until hovered (the cursor icon carries the affordance).
-pub fn sidebar_well(appearance: Appearance) -> container::Style {
-    let c = colors(appearance);
-    container::Style {
-        background: Some(Background::Color(c.background)),
-        ..container::Style::default()
-    }
+/// The gap kept around a floating gutter card is left transparent on
+/// purpose: the card now sits over the toolbar, so its margin should show
+/// the toolbar's own surface and border coming through underneath — the
+/// "floating on top of a continuous topbar" illusion — rather than paint
+/// over them with a flat well color. Below the toolbar's height the same
+/// transparency just reveals the window's background, as a recessed well
+/// did before. The resize handle still disappears into this gap when idle,
+/// since it only paints a color while its hover/drag opacity is above zero.
+pub fn sidebar_well(_appearance: Appearance) -> container::Style {
+    container::Style::default()
 }
 
 /// A rounded sidebar card inside a [`sidebar_well`], shared by the file
@@ -233,9 +241,119 @@ pub fn sidebar_card(appearance: Appearance) -> container::Style {
         border: Border {
             color: c.border,
             width: 1.0,
-            radius: 10.0.into(),
+            radius: CARD_RADIUS.into(),
         },
         ..container::Style::default()
+    }
+}
+
+/// Where an accent card's fill fade begins, as a fraction of its length. Above it the card is
+/// the flat `surface`, so the file list's rows sit on the same fill as every other panel.
+const ACCENT_FADE_START: f32 = 0.6;
+
+/// How far the end of the `fill` style's fade leans toward the accent per unit of opacity.
+/// A whole fill needs far less than a 1px ring to be noticed, and a small share keeps every
+/// row's contrast unchanged. The ring itself leans by the opacity directly.
+const ACCENT_FILL_MIX_PER_OPACITY: f32 = 0.2;
+
+/// Where the ring has fully returned to flat `border` after the start, and where it begins to
+/// lean toward the accent again, as fractions along the gradient line.
+const ACCENT_RING_FLAT: (f32, f32) = (0.35, 0.65);
+
+/// The card's corner radius.
+const CARD_RADIUS: f32 = 10.0;
+
+/// The card's border width, and so the ring's thickness.
+const CARD_BORDER: f32 = 1.0;
+
+/// Peak alpha of the accent glow at full strength, and how far it spreads in pixels.
+const ACCENT_GLOW_ALPHA: f32 = 0.22;
+const ACCENT_GLOW_BLUR: f32 = 5.0;
+
+/// The gradient's angle in iced's terms, where 180° runs straight down; the tilt leans it toward
+/// the bottom right.
+fn gradient_angle(settings: GradientConfig) -> Radians {
+    Radians(std::f32::consts::PI - settings.angle.to_radians())
+}
+
+/// An accent card's outer container. In the default [`GradientStyle::Border`] it is a ring of
+/// gradient (`border`, leaning toward the accent at both ends) around the card, with a faint
+/// accent glow; the card's own fill goes in [`accent_card_inner`]. In [`GradientStyle::Fill`] it is the
+/// plain bordered card with a fill that fades toward the accent at one end, and the inner
+/// container is transparent.
+pub fn accent_card(appearance: Appearance) -> container::Style {
+    let c = colors(appearance);
+    let settings = appearance.gradient;
+    match settings.style {
+        GradientStyle::Fill => {
+            let tint = mix(
+                c.surface,
+                c.accent,
+                settings.opacity * ACCENT_FILL_MIX_PER_OPACITY,
+            );
+            let gradient = Linear::new(gradient_angle(settings))
+                .add_stop(0.0, c.surface)
+                .add_stop(ACCENT_FADE_START, c.surface)
+                .add_stop(1.0, tint);
+            container::Style {
+                background: Some(Background::Gradient(Gradient::Linear(gradient))),
+                ..sidebar_card(appearance)
+            }
+        }
+        GradientStyle::Border => {
+            let tint = mix(c.border, c.accent, settings.opacity);
+            let gradient = Linear::new(gradient_angle(settings))
+                .add_stop(0.0, tint)
+                .add_stop(ACCENT_RING_FLAT.0, c.border)
+                .add_stop(ACCENT_RING_FLAT.1, c.border)
+                .add_stop(1.0, tint);
+            container::Style {
+                background: Some(Background::Gradient(Gradient::Linear(gradient))),
+                border: Border {
+                    radius: CARD_RADIUS.into(),
+                    ..Border::default()
+                },
+                shadow: card_glow(appearance),
+                ..container::Style::default()
+            }
+        }
+    }
+}
+
+/// The padding between [`accent_card`]'s outer edge and its inner container: the ring's thickness
+/// in [`GradientStyle::Border`], none in [`GradientStyle::Fill`].
+pub fn accent_card_ring(appearance: Appearance) -> f32 {
+    match appearance.gradient.style {
+        GradientStyle::Border => CARD_BORDER,
+        GradientStyle::Fill => 0.0,
+    }
+}
+
+/// The inner container of an accent card: the flat `surface` fill inside the ring. Its radius
+/// is the outer radius less the ring so the two curves stay concentric.
+pub fn accent_card_inner(appearance: Appearance) -> container::Style {
+    match appearance.gradient.style {
+        GradientStyle::Border => container::Style {
+            background: Some(Background::Color(colors(appearance).surface)),
+            border: Border {
+                radius: (CARD_RADIUS - CARD_BORDER).into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        },
+        GradientStyle::Fill => container::Style::default(),
+    }
+}
+
+/// A faint accent halo a few pixels wide around the card, scaled by the configured strength.
+fn card_glow(appearance: Appearance) -> iced::Shadow {
+    iced::Shadow {
+        color: Color {
+            a: ACCENT_GLOW_ALPHA * appearance.gradient.glow,
+            ..colors(appearance).accent
+        },
+        offset: iced::Vector::ZERO,
+        blur_radius: ACCENT_GLOW_BLUR,
     }
 }
 
@@ -302,6 +420,43 @@ pub fn toolbar_panel(appearance: Appearance) -> container::Style {
             color: c.border,
             width: 1.0,
             radius: 0.0.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// Blends `base` toward black by `amount` (0 = unchanged, 1 = black).
+/// `base` moved `amount` (0.0–1.0) of the way toward `toward`.
+fn mix(base: Color, toward: Color, amount: f32) -> Color {
+    let lerp = |a: f32, b: f32| a + (b - a) * amount;
+    Color::from_rgb(
+        lerp(base.r, toward.r),
+        lerp(base.g, toward.g),
+        lerp(base.b, toward.b),
+    )
+}
+
+fn darken(base: Color, amount: f32) -> Color {
+    let k = 1.0 - amount;
+    Color::from_rgb(base.r * k, base.g * k, base.b * k)
+}
+
+/// A recessed well behind a cluster of toolbar icon buttons: darker than the surface it sits on,
+/// with a thin, darker border.
+pub fn icon_well(appearance: Appearance) -> container::Style {
+    let c = colors(appearance);
+    container::Style {
+        background: Some(Background::Color(Color {
+            a: 0.5,
+            ..darken(c.surface, 0.12)
+        })),
+        border: Border {
+            color: Color {
+                a: 0.5,
+                ..darken(c.surface, 0.3)
+            },
+            width: crate::layout::spacing::WELL_BORDER,
+            radius: 999.0.into(),
         },
         ..container::Style::default()
     }
@@ -444,6 +599,26 @@ pub fn search_pill(appearance: Appearance) -> container::Style {
     }
 }
 
+/// The clear (×) button at the right end of the search pill: bare at rest, a round `border`-colored
+/// fill on hover and press, since the pill itself is already `surface_alt`.
+pub fn search_clear_button(
+    appearance: Appearance,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    let c = colors(appearance);
+    move |_theme, status| button::Style {
+        background: match status {
+            button::Status::Hovered | button::Status::Pressed => Some(Background::Color(c.border)),
+            _ => None,
+        },
+        text_color: c.text_muted,
+        border: Border {
+            radius: 999.0.into(),
+            ..Border::default()
+        },
+        ..button::Style::default()
+    }
+}
+
 /// The `text_input` nested inside [`search_pill`] — no background/border
 /// of its own, since the wrapping container already draws the pill.
 pub fn search_pill_input(
@@ -457,6 +632,47 @@ pub fn search_pill_input(
         placeholder: c.text_muted,
         value: c.text,
         selection: c.accent,
+    }
+}
+
+/// Corner radius of a file-list row's highlight; the new-item field matches it.
+pub const ROW_RADIUS: f32 = 6.0;
+
+/// The nav's name field for a new or renamed item: a recessed box with a file row's corners.
+pub fn name_field(appearance: Appearance) -> container::Style {
+    let c = colors(appearance);
+    container::Style {
+        background: Some(Background::Color(c.surface_alt)),
+        border: Border {
+            color: c.border,
+            width: 1.0,
+            radius: ROW_RADIUS.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// A button that creates something: it lights up in the full accent on hover, unlike the
+/// subtler hover of ordinary buttons.
+pub fn create_button(
+    appearance: Appearance,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    let c = colors(appearance);
+    move |_theme, status| {
+        let lit = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: Some(Background::Color(if lit {
+                c.accent
+            } else {
+                Color::TRANSPARENT
+            })),
+            text_color: if lit { c.on_accent } else { c.text },
+            border: Border {
+                radius: ROW_RADIUS.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        }
     }
 }
 
@@ -484,13 +700,25 @@ pub fn sidebar_row(
             background: Some(Background::Color(background)),
             text_color: if selected { c.on_accent } else { c.text },
             border: Border {
-                radius: 6.0.into(),
+                radius: ROW_RADIUS.into(),
                 ..Border::default()
             },
             ..button::Style::default()
         }
     }
 }
+
+/// Which outer corners of an icon button are fully rounded, so the end buttons of a well follow
+/// its capsule shape. Inner corners keep the usual [`ICON_BUTTON_RADIUS`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ends {
+    None,
+    Left,
+    Right,
+    Both,
+}
+
+const ICON_BUTTON_RADIUS: f32 = 6.0;
 
 /// A borderless, square icon button for the toolbar (sidebar toggle,
 /// inspector toggle, share). Picks up a faint fill on hover/press so it
@@ -499,7 +727,24 @@ pub fn icon_button(
     appearance: Appearance,
     active: bool,
 ) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    icon_button_ends(appearance, active, Ends::None, 0.0)
+}
+
+/// [`icon_button`] whose `ends` corners are rounded by `end_radius` (half the button's height
+/// makes them follow a capsule well).
+pub fn icon_button_ends(
+    appearance: Appearance,
+    active: bool,
+    ends: Ends,
+    end_radius: f32,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     let c = colors(appearance);
+    let (left, right) = match ends {
+        Ends::None => (ICON_BUTTON_RADIUS, ICON_BUTTON_RADIUS),
+        Ends::Left => (end_radius, ICON_BUTTON_RADIUS),
+        Ends::Right => (ICON_BUTTON_RADIUS, end_radius),
+        Ends::Both => (end_radius, end_radius),
+    };
     move |_theme, status| {
         let background = if active {
             Some(Background::Color(Color {
@@ -518,7 +763,12 @@ pub fn icon_button(
             background,
             text_color: if active { c.accent } else { c.text },
             border: Border {
-                radius: 6.0.into(),
+                radius: iced::border::Radius {
+                    top_left: left,
+                    bottom_left: left,
+                    top_right: right,
+                    bottom_right: right,
+                },
                 ..Border::default()
             },
             ..button::Style::default()
@@ -526,50 +776,227 @@ pub fn icon_button(
     }
 }
 
-pub fn pick_list(
-    appearance: Appearance,
-) -> impl Fn(&iced::Theme, iced::widget::pick_list::Status) -> iced::widget::pick_list::Style {
-    let c = colors(appearance);
-    move |_theme, status| {
-        let border_color = match status {
-            iced::widget::pick_list::Status::Hovered
-            | iced::widget::pick_list::Status::Opened { .. } => c.accent,
-            _ => c.border,
-        };
-        iced::widget::pick_list::Style {
-            text_color: c.text,
-            placeholder_color: c.text_muted,
-            handle_color: c.text_muted,
-            background: Background::Color(c.surface),
-            border: Border {
-                color: border_color,
-                width: 1.0,
-                radius: 7.0.into(),
-            },
+#[cfg(test)]
+mod accent_card_tests {
+    use super::*;
+
+    const KINDS: [AppearanceKind; 4] = [
+        AppearanceKind::Light,
+        AppearanceKind::Dark,
+        AppearanceKind::Nord,
+        AppearanceKind::Solarized,
+    ];
+
+    fn appearance(kind: AppearanceKind, gradient: GradientConfig) -> Appearance {
+        let mut a = Appearance::from_config(&Config::default(), kind).unwrap();
+        a.gradient = gradient;
+        a
+    }
+
+    fn fill() -> GradientConfig {
+        GradientConfig {
+            style: GradientStyle::Fill,
+            ..GradientConfig::DEFAULT
         }
     }
-}
 
-pub fn menu(appearance: Appearance) -> iced::overlay::menu::Style {
-    let c = colors(appearance);
-    iced::overlay::menu::Style {
-        background: Background::Color(c.surface),
-        border: Border {
-            color: c.border,
-            width: 1.0,
-            radius: 8.0.into(),
-        },
-        text_color: c.text,
-        selected_text_color: c.on_accent,
-        selected_background: Background::Color(c.accent),
-        shadow: iced::Shadow {
-            color: Color {
-                a: 0.22,
-                ..Color::BLACK
+    fn linear(style: container::Style) -> Linear {
+        let Some(Background::Gradient(Gradient::Linear(g))) = style.background else {
+            panic!("expected a linear gradient background");
+        };
+        g
+    }
+
+    #[test]
+    fn border_is_the_default_style_at_45_degrees() {
+        assert_eq!(GradientConfig::default().style, GradientStyle::Border);
+        assert_eq!(GradientConfig::default().angle, 45.0);
+    }
+
+    #[test]
+    fn border_style_ring_fades_to_accent_at_both_ends() {
+        for kind in KINDS {
+            let a = appearance(kind, GradientConfig::DEFAULT);
+            let c = colors(a);
+            let g = linear(accent_card(a));
+            let stops: Vec<_> = g.stops.iter().flatten().collect();
+            assert_eq!(stops.len(), 4, "{kind:?}");
+            let (first, last) = (stops[0], stops[3]);
+            assert_eq!((first.offset, last.offset), (0.0, 1.0));
+            assert_eq!(first.color, last.color, "{kind:?}: ends match");
+            assert_ne!(first.color, c.border, "{kind:?}: ends are tinted");
+            assert_eq!(stops[1].color, c.border);
+            assert_eq!(stops[2].color, c.border);
+            // The tint moves the border toward the accent, never past it.
+            for (t, b, ac) in [
+                (first.color.r, c.border.r, c.accent.r),
+                (first.color.g, c.border.g, c.accent.g),
+                (first.color.b, c.border.b, c.accent.b),
+            ] {
+                assert!(t >= b.min(ac) - 1e-4 && t <= b.max(ac) + 1e-4, "{kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn border_style_inner_card_is_flat_surface_with_a_concentric_radius() {
+        let a = appearance(AppearanceKind::Dark, GradientConfig::DEFAULT);
+        let inner = accent_card_inner(a);
+        assert_eq!(inner.background, Some(Background::Color(colors(a).surface)));
+        assert_eq!(accent_card_ring(a), CARD_BORDER);
+        assert_eq!(
+            inner.border.radius,
+            (accent_card(a).border.radius.top_left - accent_card_ring(a)).into()
+        );
+        assert_eq!(inner.border.width, 0.0);
+    }
+
+    #[test]
+    fn glow_is_a_faint_accent_halo_scaled_by_strength() {
+        let a = appearance(AppearanceKind::Dark, GradientConfig::DEFAULT);
+        let glow = accent_card(a).shadow;
+        assert_eq!(glow.offset, iced::Vector::ZERO);
+        assert!(
+            glow.blur_radius > 0.0 && glow.blur_radius <= 8.0,
+            "a few pixels"
+        );
+        assert_eq!(glow.color.r, colors(a).accent.r);
+        assert!(glow.color.a > 0.0 && glow.color.a <= 0.3, "subtle");
+
+        let off = appearance(
+            AppearanceKind::Dark,
+            GradientConfig {
+                glow: 0.0,
+                ..GradientConfig::DEFAULT
             },
-            offset: iced::Vector::new(0.0, 6.0),
-            blur_radius: 16.0,
-        },
+        );
+        assert_eq!(accent_card(off).shadow.color.a, 0.0);
+    }
+
+    #[test]
+    fn fill_style_fades_from_flat_surface_to_accent_tint() {
+        for kind in KINDS {
+            let a = appearance(kind, fill());
+            let c = colors(a);
+            let g = linear(accent_card(a));
+            let stops: Vec<_> = g.stops.iter().flatten().collect();
+            assert_eq!(stops.first().unwrap().color, c.surface, "{kind:?}");
+            assert_eq!(stops.first().unwrap().offset, 0.0);
+            assert_eq!(stops.last().unwrap().offset, 1.0);
+            let bottom = stops.last().unwrap().color;
+            assert_ne!(bottom, c.surface, "{kind:?}: end should be tinted");
+            // Subtle: every channel stays within the mix fraction of the surface.
+            for (b, s) in [
+                (bottom.r, c.surface.r),
+                (bottom.g, c.surface.g),
+                (bottom.b, c.surface.b),
+            ] {
+                assert!(
+                    (b - s).abs()
+                        <= GradientConfig::DEFAULT.opacity * ACCENT_FILL_MIX_PER_OPACITY + 1e-4,
+                    "{kind:?}: too strong"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn fill_style_keeps_the_shared_card_border_and_no_ring() {
+        let a = appearance(AppearanceKind::Dark, fill());
+        assert_eq!(accent_card(a).border, sidebar_card(a).border);
+        assert_eq!(accent_card(a).shadow, iced::Shadow::default());
+        assert_eq!(accent_card_ring(a), 0.0);
+        assert_eq!(accent_card_inner(a).background, None);
+    }
+
+    #[test]
+    fn angle_tilts_from_straight_down() {
+        let straight = GradientConfig {
+            angle: 0.0,
+            ..GradientConfig::DEFAULT
+        };
+        assert!((gradient_angle(straight).0 - std::f32::consts::PI).abs() < 1e-6);
+        let tilted = gradient_angle(GradientConfig::DEFAULT).0;
+        assert!((tilted - std::f32::consts::PI * 0.75).abs() < 1e-6);
+        let a = appearance(AppearanceKind::Dark, GradientConfig::DEFAULT);
+        assert_eq!(linear(accent_card(a)).angle.0, tilted);
+    }
+
+    #[test]
+    fn opacity_scales_how_far_the_ring_leans_toward_the_accent() {
+        let ends = |opacity: f32| {
+            let a = appearance(
+                AppearanceKind::Dark,
+                GradientConfig {
+                    opacity,
+                    ..GradientConfig::DEFAULT
+                },
+            );
+            linear(accent_card(a)).stops[0].unwrap().color
+        };
+        let c = colors(appearance(AppearanceKind::Dark, GradientConfig::DEFAULT));
+        assert_eq!(ends(0.0), c.border);
+        assert_eq!(
+            ends(1.0),
+            Color::from_rgb(c.accent.r, c.accent.g, c.accent.b)
+        );
+        let (low, high) = (ends(0.2), ends(0.8));
+        assert!((low.g - c.border.g).abs() < (high.g - c.border.g).abs());
+    }
+
+    #[test]
+    fn the_default_is_subtle() {
+        const {
+            assert!(GradientConfig::DEFAULT.opacity <= 0.4);
+            assert!(GradientConfig::DEFAULT.glow <= 0.5);
+        }
+    }
+
+    #[test]
+    fn sanitized_clamps_the_unit_values_and_replaces_a_non_finite_angle() {
+        let wild = GradientConfig {
+            style: GradientStyle::Fill,
+            angle: f32::NAN,
+            opacity: -3.0,
+            glow: 9.0,
+        };
+        let s = wild.sanitized();
+        assert_eq!(s.angle, GradientConfig::DEFAULT.angle);
+        assert_eq!(s.opacity, 0.0);
+        assert_eq!(s.glow, 1.0);
+        assert_eq!(s.style, GradientStyle::Fill);
+        let nan = GradientConfig {
+            opacity: f32::NAN,
+            ..GradientConfig::DEFAULT
+        };
+        assert_eq!(nan.sanitized().opacity, GradientConfig::DEFAULT.opacity);
+    }
+
+    #[test]
+    fn gradient_table_parses_from_config() {
+        let config: Config = toml::from_str(
+            "[theme.gradient]\nstyle = \"fill\"\nangle = 20.0\nopacity = 0.6\nglow = 0.5\n",
+        )
+        .unwrap();
+        let a = Appearance::from_config(&config, AppearanceKind::Dark).unwrap();
+        assert_eq!(
+            a.gradient,
+            GradientConfig {
+                style: GradientStyle::Fill,
+                angle: 20.0,
+                opacity: 0.6,
+                glow: 0.5
+            }
+        );
+        let default: Config = toml::from_str("").unwrap();
+        let a = Appearance::from_config(&default, AppearanceKind::Dark).unwrap();
+        assert_eq!(a.gradient, GradientConfig::DEFAULT);
+    }
+
+    #[test]
+    fn mix_interpolates_channels() {
+        let m = mix(Color::BLACK, Color::WHITE, 0.25);
+        assert!((m.r - 0.25).abs() < 1e-6 && (m.g - 0.25).abs() < 1e-6);
     }
 }
 

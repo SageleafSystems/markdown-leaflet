@@ -1,26 +1,76 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::app::view::toolbar::tip;
 use crate::app::view::{
-    PREVIEW_INSET, gutter_card, inspector_panel, outline_sidebar, render_markdown,
+    PREVIEW_INSET, TextSetting, docked_margin, gutter_card, inspector_panel, outline_sidebar,
+    overlay_margin, render_markdown,
 };
-use crate::app::{FIND_INPUT, Message, SEARCH_INPUT, State, chrome_size};
+use crate::app::{
+    ContextTarget, FIND_INPUT, Message, SEARCH_INPUT, State, TOOLBAR_CONTROL_HEIGHT, chrome_size,
+};
 use crate::domain::document::Document;
 use crate::domain::folder::{FolderNode, is_highlighted, matching_files, parent_key};
 use crate::gutter::{GutterSide, RightTab};
 use crate::layout::spacing;
-use crate::layout::{Placement, budget};
+use crate::layout::{LayoutPlan, Placement, budget};
+use crate::ui::anchor_area::AnchorArea;
+use crate::ui::context_area::ContextArea;
 use crate::ui::ellipsis_text::{ElidedTooltip, EllipsisText};
 use crate::ui::icons::svg_icon;
 use crate::ui::selectable_text::Drag;
+use crate::ui::slide::{Edge, SlideLayer};
 use crate::ui::theme::Appearance;
 use crate::ui::{icons, theme};
 use iced::widget::{
-    Column, Space, Stack, button, center, column, container, row, scrollable, text, text_input,
+    Column, Space, button, center, column, container, row, scrollable, text, text_input, tooltip,
 };
 use iced::{Alignment, Element, Fill, Length, Padding};
 use std::path::{Path, PathBuf};
 
+/// The folder view's body plus, when a gutter is open and would otherwise
+/// sit in a row below the toolbar, the floating card for it. Returned
+/// separately so [`State::view`] can stack those cards over the toolbar and
+/// menu row too, instead of just over the content below them.
+pub(crate) struct FolderBody<'a> {
+    pub content: Element<'a, Message>,
+    pub left_overlay: Option<Element<'a, Message>>,
+    pub right_overlay: Option<Element<'a, Message>>,
+}
+
+/// How a gutter card is drawn this frame: where, and at what width.
+#[derive(Clone, Copy)]
+pub(crate) struct CardSlot {
+    pub placement: Placement,
+    pub width: f32,
+}
+
 impl State {
+    /// The card to draw for `side`: the plan's, or the one still sliding out after the plan
+    /// hid it. `None` when there is nothing to draw.
+    pub(crate) fn card_slot(&self, plan: &LayoutPlan, side: GutterSide) -> Option<CardSlot> {
+        match plan.placement(side) {
+            Placement::Hidden => self.gutters.slide_held(side).map(|held| CardSlot {
+                placement: held.placement,
+                width: held.width,
+            }),
+            placement => Some(CardSlot {
+                placement,
+                width: plan.width(side),
+            }),
+        }
+    }
+
+    /// Puts `card` at its slid position in a full-size layer. The layer is the same widget at
+    /// rest as mid-slide (a different shape would rebuild the card and reset the nav list's
+    /// scroll offset), and the card is always laid out at its natural width, so it is moved,
+    /// never squeezed, as it nears an edge.
+    fn slid_card<'a>(&self, card: Element<'a, Message>, side: GutterSide) -> Element<'a, Message> {
+        let edge = match side {
+            GutterSide::Left => Edge::Start,
+            GutterSide::Right => Edge::End,
+        };
+        SlideLayer::new(card, edge, self.gutters.slide_progress(side)).into()
+    }
+
     /// A nav label that ends in an ellipsis when it does not fit, and shows in full on hover.
     fn elided_label(
         &self,
@@ -32,7 +82,7 @@ impl State {
         if let Some(color) = color {
             text = text.color(color);
         }
-        ElidedTooltip::new(text, tip(label, self.appearance)).into()
+        ElidedTooltip::new(text, tip(label, None, self.appearance)).into()
     }
 
     pub(crate) fn folder_file_row(
@@ -44,6 +94,15 @@ impl State {
         depth: usize,
     ) -> Element<'static, Message> {
         let colors = theme::colors(self.appearance);
+        // Being renamed: the field takes the row's place, at the row's own indent.
+        if let Some(draft) = self.rename_draft_for(path) {
+            let slot = if show_location {
+                0.0
+            } else {
+                spacing::list::CHEVRON_SLOT + spacing::GAP
+            };
+            return self.rename_row(draft, depth as f32 * spacing::list::TREE_INDENT + slot);
+        }
         let name = path
             .file_name()
             .unwrap_or_default()
@@ -62,32 +121,42 @@ impl State {
                 ));
             }
         }
+        let file_icon = container(svg_icon(
+            icons::FILE,
+            if selected {
+                colors.on_accent
+            } else {
+                colors.file_icon
+            },
+            14.0,
+        ))
+        .width(spacing::list::ICON_SLOT)
+        .align_x(Alignment::Center);
+        // In the tree, the chevron's slot stays empty so file icons line up with folder icons. It
+        // sits outside the highlight, with the indent, so a file's highlight hugs its own icon
+        // and text at every depth, root included. Flat search results have no tree and no slot.
+        let slot = if show_location {
+            0.0
+        } else {
+            spacing::list::CHEVRON_SLOT + spacing::GAP
+        };
+        let content = row![file_icon, label]
+            .spacing(spacing::GAP)
+            .align_y(Alignment::Center);
         let button = press_to_open(
-            row![
-                svg_icon(
-                    icons::FILE,
-                    if selected {
-                        colors.on_accent
-                    } else {
-                        colors.file_icon
-                    },
-                    14.0
-                ),
-                label
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
+            content,
             spacing::list::FILE_ROW_PAD,
             Fill,
             theme::sidebar_row(self.appearance, selected),
             path,
         );
         // The indent sits outside the button so the highlight starts at the row's own content.
-        row![
-            Space::new().width(depth as f32 * spacing::list::TREE_INDENT),
+        let row = row![
+            Space::new().width(depth as f32 * spacing::list::TREE_INDENT + slot),
             button
-        ]
-        .into()
+        ];
+        let target = ContextTarget::NavFile(path.to_path_buf());
+        ContextArea::new(row, move |at| Message::OpenContextMenu(target.clone(), at)).into()
     }
 
     pub(crate) fn folder_tree_rows(
@@ -99,7 +168,7 @@ impl State {
         selected: Option<&Document>,
     ) -> Column<'static, Message> {
         let colors = theme::colors(self.appearance);
-        let mut rows = column![].spacing(spacing::list::ROW_GAP);
+        let mut rows = column![].spacing(spacing::list::TREE_ROW_GAP);
         for (name, child) in &node.folders {
             let child_path = path.join(name);
             let expanded = self.nav.expanded.contains(&child_path);
@@ -110,7 +179,7 @@ impl State {
             };
             let folder_button = button(
                 row![
-                    svg_icon(chevron, colors.text_muted, 12.0),
+                    svg_icon(chevron, colors.text_muted, spacing::list::CHEVRON_SLOT),
                     svg_icon(
                         icons::FOLDER,
                         if self.nav.cursor.as_deref() == Some(child_path.as_path()) {
@@ -122,7 +191,7 @@ impl State {
                     ),
                     self.elided_label(name.clone(), 13.0, None),
                 ]
-                .spacing(8)
+                .spacing(spacing::GAP)
                 .align_y(Alignment::Center),
             )
             .style(theme::sidebar_row(
@@ -132,10 +201,18 @@ impl State {
             .padding(spacing::list::FILE_ROW_PAD)
             .width(Fill)
             .on_press(Message::ToggleFolder(child_path.clone()));
-            rows = rows.push(row![
-                Space::new().width(depth as f32 * spacing::list::TREE_INDENT),
-                folder_button
-            ]);
+            let target = ContextTarget::NavFolder(child_path.clone());
+            rows = rows.push(match self.rename_draft_for(&child_path) {
+                Some(draft) => self.rename_row(draft, depth as f32 * spacing::list::TREE_INDENT),
+                None => ContextArea::new(
+                    row![
+                        Space::new().width(depth as f32 * spacing::list::TREE_INDENT),
+                        folder_button
+                    ],
+                    move |at| Message::OpenContextMenu(target.clone(), at),
+                )
+                .into(),
+            });
             if expanded {
                 rows =
                     rows.push(self.folder_tree_rows(root, child, &child_path, depth + 1, selected));
@@ -160,12 +237,7 @@ impl State {
         selected: Option<&'a Document>,
     ) -> Element<'a, Message> {
         let matches = matching_files(root, files, query);
-        let mut list: Column<'_, Message> = column![
-            text("FILES · ↑ ↓ TO BROWSE")
-                .size(chrome_size(11.0))
-                .color(theme::colors(self.appearance).text_muted)
-        ]
-        .spacing(spacing::list::ROW_GAP);
+        let mut list: Column<'_, Message> = column![].spacing(spacing::list::TREE_ROW_GAP);
         if query.trim().is_empty() {
             let tree = FolderNode::from_files(root, files);
             list = list.push(self.folder_tree_rows(root, &tree, root, 0, selected));
@@ -194,8 +266,41 @@ impl State {
             .spacing(spacing::GAP)
             .into()
         } else {
-            scrollable(list).height(Fill).into()
+            // Rows claim their own right-clicks; whatever is left, the list's padding and the
+            // empty space below the last row, opens the menu for the root.
+            ContextArea::new(
+                scrollable(list.width(Fill)).width(Fill).height(Fill),
+                |at| Message::OpenContextMenu(ContextTarget::NavBlank, at),
+            )
+            .into()
         }
+    }
+
+    /// The nav's sticky footer: the name field while an item is being named, above a New button
+    /// that opens the create menu over itself.
+    fn nav_footer(&self) -> Element<'static, Message> {
+        let appearance = self.appearance;
+        let new = AnchorArea::new(
+            button(text("+ New").size(chrome_size(12.0)))
+                .padding([spacing::CONTROL_PAD_V, spacing::CONTROL_PAD_H])
+                .height(TOOLBAR_CONTROL_HEIGHT)
+                .style(theme::create_button(appearance))
+                // The `AnchorArea` around it opens the menu; this keeps hover and press feedback.
+                .on_press(Message::ContextMenuInert),
+            Message::OpenNewDropdown,
+        );
+        // Shrink-wrapped and floated left, not stretched across the nav.
+        let button_row = row![new, Space::new().width(Fill)];
+        let mut footer = column![].spacing(spacing::GAP);
+        if let Some(draft) = self
+            .nav
+            .draft
+            .as_ref()
+            .filter(|draft| draft.rename.is_none() && self.draft_inline())
+        {
+            footer = footer.push(self.draft_footer(draft));
+        }
+        footer.push(button_row).into()
     }
 
     pub(crate) fn folder_panes<'a>(
@@ -204,9 +309,15 @@ impl State {
         files: &'a [PathBuf],
         query: &'a str,
         selected: Option<&'a Document>,
-    ) -> Element<'a, Message> {
+    ) -> FolderBody<'a> {
         let plan = self.layout_plan();
-        let left = self.file_list(root, files, query, selected);
+        let left: Element<'a, Message> = column![
+            self.file_list(root, files, query, selected),
+            self.nav_footer()
+        ]
+        .spacing(spacing::GAP)
+        .height(Fill)
+        .into();
         let right: Element<'_, Message> = if self.gutters.right_tab == RightTab::Outline {
             selected.map_or_else(
                 || text("Select a file to see its outline.").into(),
@@ -218,7 +329,6 @@ impl State {
                 |doc| inspector_panel(doc, self.appearance),
             )
         };
-        let right = column![self.gutter_tabs(), right].spacing(spacing::units(1.5));
         let detail: Element<'_, Message> = match selected {
             Some(doc) => {
                 let mut preview = column![].height(Fill);
@@ -231,10 +341,12 @@ impl State {
                     preview = preview.push(
                         container(
                             row![
+                                // No `.on_submit`: Enter and Shift+Enter are
+                                // keymap bindings (`Scope::Find`), so the
+                                // global key handler tells them apart.
                                 text_input("Find in document", &self.find.query)
                                     .id(FIND_INPUT)
                                     .on_input(Message::FindChanged)
-                                    .on_submit(Message::FindNext)
                                     .width(Fill),
                                 text(format!("{position}/{}", self.find.matches.len()))
                                     .size(chrome_size(12.0)),
@@ -277,7 +389,10 @@ impl State {
                         selecting: self.selecting,
                         autoscrolling: self.selecting && self.autoscroll != 0.0,
                     },
-                    plan.text_measure(),
+                    TextSetting {
+                        measure: plan.text_measure(),
+                        font: self.config.preview.font,
+                    },
                     &self.images,
                 ));
                 // No padding at all: the scrollbar sits on the pane's edge, and the scrolled text
@@ -296,52 +411,85 @@ impl State {
             )
             .into(),
         };
-        let overlay = [GutterSide::Right, GutterSide::Left]
-            .into_iter()
-            .find(|side| plan.placement(*side) == Placement::Overlay);
-        let body: Element<'a, Message> = if let Some(side) = overlay {
-            let (content, alignment) = match side {
-                GutterSide::Left => (left, Alignment::Start),
-                GutterSide::Right => (right.into(), Alignment::End),
-            };
-            let panel = gutter_card(content, self.appearance, plan.width(side), false);
-            Stack::new()
-                .push(detail)
-                .push(container(panel).width(Fill).height(Fill).align_x(alignment))
-                .width(Fill)
-                .height(Fill)
-                .into()
-        } else {
-            let mut panels = row![];
-            if plan.left == Placement::Docked {
-                panels =
-                    panels.push(self.with_resize_strip(
-                        self.sidebar_well(left, plan.left_width),
+        // Only Files (left) ever takes `Strip`, and only the right gutter
+        // ever takes `Overlay` (see `layout::plan`), so each side needs its
+        // own card logic rather than a shared "the one overlay side" branch.
+        // A side the plan has already hidden is still drawn, sliding out, until it is gone.
+        let left_slot = self.card_slot(&plan, GutterSide::Left);
+        let right_slot = self.card_slot(&plan, GutterSide::Right);
+        let left_overlay = left_slot
+            .filter(|slot| slot.placement == Placement::Docked)
+            .map(|slot| {
+                self.slid_card(
+                    self.with_resize_strip(
+                        gutter_card(
+                            left,
+                            Some(self.left_nav_header()),
+                            self.appearance,
+                            slot.width,
+                            docked_margin(GutterSide::Left),
+                            GutterSide::Left,
+                            spacing::list::CARD_PAD,
+                        ),
                         GutterSide::Left,
-                    ));
-            }
-            // Keep the preview's scrollbar off a docked right gutter's card.
-            let gap = if plan.right == Placement::Docked {
-                budget::RIGHT_GAP
-            } else {
-                0.0
-            };
-            panels = panels.push(container(detail).width(Fill).padding(Padding {
-                right: gap,
-                ..Padding::ZERO
-            }));
-            if plan.right == Placement::Docked {
-                panels = panels.push(self.with_resize_strip(
-                    gutter_card(right, self.appearance, plan.right_width, true),
+                        slot.width,
+                    ),
+                    GutterSide::Left,
+                )
+            });
+        let right_overlay = right_slot.and_then(|slot| match slot.placement {
+            Placement::Docked => Some(self.with_resize_strip(
+                gutter_card(
+                    right,
+                    Some(self.right_gutter_header()),
+                    self.appearance,
+                    slot.width,
+                    docked_margin(GutterSide::Right),
                     GutterSide::Right,
-                ));
-            }
+                    spacing::CARD_PAD,
+                ),
+                GutterSide::Right,
+                slot.width,
+            )),
+            Placement::Overlay => Some(gutter_card(
+                right,
+                Some(self.right_gutter_header()),
+                self.appearance,
+                slot.width,
+                overlay_margin(),
+                GutterSide::Right,
+                spacing::CARD_PAD,
+            )),
+            Placement::Hidden | Placement::Strip => None,
+        });
+        let right_overlay = right_slot
+            .zip(right_overlay)
+            .map(|(_, card)| self.slid_card(card, GutterSide::Right));
+
+        let left_docked = left_slot.is_some_and(|slot| slot.placement == Placement::Docked);
+        let right_docked = right_slot.is_some_and(|slot| slot.placement == Placement::Docked);
+        let mut panels = row![];
+        if let Some(slot) = left_slot.filter(|_| left_docked) {
+            panels = panels.push(Space::new().width(slot.width + budget::gutter_overhead()));
+        }
+        // Keep the preview's scrollbar off a docked right gutter's card.
+        let gap = if right_docked { budget::RIGHT_GAP } else { 0.0 };
+        panels = panels.push(container(detail).width(Fill).padding(Padding {
+            right: gap,
+            ..Padding::ZERO
+        }));
+        if let Some(slot) = right_slot.filter(|_| right_docked) {
+            panels = panels.push(Space::new().width(slot.width + budget::gutter_overhead()));
+        }
+        let content: Element<'a, Message> = if plan.left == Placement::Strip {
+            column![self.mini_nav(root, files, query, selected), panels].into()
+        } else {
             panels.into()
         };
-        if plan.left == Placement::Strip {
-            column![self.mini_nav(root, files, query, selected), body].into()
-        } else {
-            body
+        FolderBody {
+            content,
+            left_overlay,
+            right_overlay,
         }
     }
 
@@ -406,32 +554,55 @@ impl State {
     }
 }
 
-pub(crate) fn search_bar(
-    query: &str,
-    appearance: Appearance,
-    fixed_width: bool,
-) -> Element<'_, Message> {
-    container(
-        row![
-            svg_icon(icons::SEARCH, theme::colors(appearance).text_muted, 14.0),
-            text_input("Search files…", query)
-                .id(SEARCH_INPUT)
-                .on_input(Message::SearchChanged)
-                .size(chrome_size(13.0))
-                .style(move |t, s| theme::search_pill_input(appearance)(t, s))
-                .width(Fill),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
-    )
-    .width(if fixed_width {
-        iced::Length::Fixed(220.0)
-    } else {
-        Fill
-    })
-    .padding([spacing::CONTROL_PAD_V, spacing::CONTROL_PAD_H])
-    .style(move |_| theme::search_pill(appearance))
-    .into()
+pub(crate) fn search_bar(query: &str, appearance: Appearance) -> Element<'_, Message> {
+    let colors = theme::colors(appearance);
+    let mut field = row![
+        svg_icon(icons::SEARCH, colors.text_muted, 14.0),
+        // No padding of its own, and the pill fixes its own height below: a text field's
+        // default padding, left alone, makes it taller than its toolbar siblings — enough to
+        // poke past the toolbar's own border — and vertical centering here is what keeps it
+        // looking centered despite that removed padding, rather than hugging the pill's top.
+        text_input("Search files…", query)
+            .id(SEARCH_INPUT)
+            .on_input(Message::SearchChanged)
+            .size(chrome_size(13.0))
+            .padding(0)
+            .style(move |t, s| theme::search_pill_input(appearance)(t, s))
+            .width(Fill),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    // The clear button is the far right of the pill, and only there when there is text to clear.
+    if !query.is_empty() {
+        field = field.push(
+            tooltip(
+                button(svg_icon(icons::CLOSE, colors.text_muted, 12.0))
+                    .padding(spacing::HALF)
+                    .style(move |t, s| theme::search_clear_button(appearance)(t, s))
+                    .on_press(Message::SearchCleared),
+                tip("Clear search", None, appearance),
+                tooltip::Position::Bottom,
+            )
+            .gap(spacing::TOOLTIP_GAP),
+        );
+    }
+    container(field)
+        .width(Fill)
+        .height(TOOLBAR_CONTROL_HEIGHT)
+        .padding(Padding {
+            // A little less on the right when the clear button is there, so it sits close to the
+            // pill's curve.
+            right: if query.is_empty() {
+                spacing::CONTROL_PAD_H
+            } else {
+                spacing::CONTROL_PAD_H - spacing::HALF
+            },
+            left: spacing::CONTROL_PAD_H,
+            ..Padding::ZERO
+        })
+        .align_y(Alignment::Center)
+        .style(move |_| theme::search_pill(appearance))
+        .into()
 }
 
 /// A sidebar row that opens `path` on mouse-down instead of on release, so the file renders

@@ -4,10 +4,10 @@
 
 use crate::app::{Message, chrome_size};
 use crate::layout::spacing;
-use crate::ui::icons::svg_icon;
+use crate::ui::icons::{self, svg_icon};
 use crate::ui::theme;
 use crate::ui::theme::Appearance;
-use iced::widget::{Space, button, container, row, text};
+use iced::widget::{Space, button, container, row, text, tooltip};
 use iced::{Alignment, Element, Fill};
 
 /// Width of a menu popup panel.
@@ -42,16 +42,18 @@ pub(crate) fn menu_row<'a>(
     message: Option<Message>,
     appearance: Appearance,
 ) -> Element<'a, Message> {
-    menu_row_with_icon(label, None, shortcut, checked, message, appearance)
+    menu_row_with_info(label, None, shortcut, checked, message, None, appearance)
 }
 
-/// A menu row whose leading column shows an icon instead of a check mark.
-pub(crate) fn menu_row_with_icon<'a>(
+/// A menu row whose leading column shows an icon instead of a check mark. With `info`, an (i)
+/// icon ends the row and hovering it shows the text, which says why the row is disabled.
+pub(crate) fn menu_row_with_info<'a>(
     label: &str,
     icon: Option<&str>,
     shortcut: Option<&str>,
     checked: bool,
     message: Option<Message>,
+    info: Option<&str>,
     appearance: Appearance,
 ) -> Element<'a, Message> {
     let colors = theme::colors(appearance);
@@ -83,6 +85,20 @@ pub(crate) fn menu_row_with_icon<'a>(
             text(shortcut.to_owned())
                 .size(chrome_size(10.0))
                 .color(colors.text_muted),
+        );
+    }
+    if let Some(info) = info {
+        let note = container(text(info.to_owned()).size(chrome_size(11.0)).width(Fill))
+            .max_width(280.0)
+            .padding([spacing::HALF, spacing::UNIT])
+            .style(move |_| theme::tooltip_panel(appearance));
+        content = content.push(
+            tooltip(
+                svg_icon(icons::INFO, colors.text, 14.0),
+                note,
+                tooltip::Position::Right,
+            )
+            .gap(spacing::TOOLTIP_GAP),
         );
     }
     button(content)

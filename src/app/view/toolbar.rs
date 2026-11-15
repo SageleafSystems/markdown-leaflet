@@ -1,33 +1,494 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#[cfg(not(target_os = "macos"))]
-use crate::app::AppMenu;
-#[cfg(target_os = "macos")]
-use crate::app::OpenTarget;
+use crate::actions::MenuAction;
 use crate::app::view::search_bar;
-use crate::app::{ICON_SIZE, Message, Mode, State, chrome_size};
-use crate::domain::editors::{EDITORS, EditorOption};
+use crate::app::{ICON_SIZE, Message, Mode, State, TOOLBAR_CONTROL_HEIGHT, chrome_size};
+use crate::domain::keymap::{self, Command};
 use crate::gutter::GutterSide;
+use crate::layout::Placement;
 use crate::layout::ToolbarDensity;
+use crate::layout::budget;
 use crate::layout::spacing;
+use crate::ui::anchor_area::AnchorArea;
+use crate::ui::ellipsis_text::{ElidedTooltip, EllipsisText};
+use crate::ui::focus_watch::FocusWatch;
 use crate::ui::icons::svg_icon;
+use crate::ui::slide::Collapse;
+use crate::ui::theme::Ends;
+use crate::ui::title_search::TitleSearch;
 use crate::ui::{icons, theme};
-#[cfg(not(target_os = "macos"))]
-use iced::widget::text;
-use iced::widget::{Space, button, column, container, pick_list, row, tooltip};
-use iced::{Alignment, Color, Element, Fill};
+use iced::widget::{Space, button, column, container, row, tooltip};
+use iced::{Alignment, Color, Element, Fill, Padding};
 
-/// Tooltip content: compact label on a raised, bordered chip.
+/// Tooltip content: compact label on a raised, bordered chip. When `command`
+/// has a keymap binding, its chord is appended, e.g. "Hide file list  ⌘B".
+/// Builds an owned string, so the result borrows nothing and fits any `'a`.
 pub(super) fn tip<'a>(
-    label: impl iced::widget::text::IntoFragment<'a>,
+    label: impl Into<String>,
+    command: Option<Command>,
     appearance: crate::ui::theme::Appearance,
 ) -> Element<'a, Message> {
-    container(iced::widget::text(label).size(chrome_size(11.0)))
+    let mac = cfg!(target_os = "macos");
+    let label = label.into();
+    let text = match command.and_then(|command| keymap::label_for(command, mac)) {
+        Some(chord) => format!("{label}  {chord}"),
+        None => label,
+    };
+    container(iced::widget::text(text).size(chrome_size(11.0)))
         .padding([spacing::HALF, spacing::UNIT])
         .style(move |_| theme::tooltip_panel(appearance))
         .into()
 }
 
+/// Wraps the right icon cluster in a recessed well. The well grows outward by
+/// [`spacing::WELL_INSET`], so callers trim that much from the padding around it.
+pub(super) fn icon_well<'a>(
+    content: impl Into<Element<'a, Message>>,
+    appearance: theme::Appearance,
+) -> Element<'a, Message> {
+    container(content)
+        .padding(spacing::WELL_PAD)
+        .style(move |_| theme::icon_well(appearance))
+        .into()
+}
+
+/// `button` with a tiny triangle in its bottom-right corner, the mark for a control whose
+/// right-click opens a dropdown. The triangle takes no events, so the button still works.
+fn with_dropdown_mark<'a>(
+    button: impl Into<Element<'a, Message>>,
+    appearance: theme::Appearance,
+) -> Element<'a, Message> {
+    let mark = container(svg_icon(
+        icons::CORNER_MARK,
+        theme::colors(appearance).text.scale_alpha(0.55),
+        DROPDOWN_MARK_SIZE,
+    ))
+    .width(Fill)
+    .height(Fill)
+    .align_x(Alignment::End)
+    .align_y(Alignment::End)
+    .padding(2.0);
+    iced::widget::Stack::new().push(button).push(mark).into()
+}
+
+/// The side of the dropdown mark's square, in pixels.
+const DROPDOWN_MARK_SIZE: f32 = 7.0;
+
+/// The space between the toolbar's content and the visible border of an open gutter's card, on
+/// either side: one unit.
+const CONTENT_GAP: f32 = spacing::UNIT;
+
+/// A full-window layer holding `content` at `align` with `padding`, for pinning a ghost.
+fn ghost_layer<'a>(
+    content: Element<'a, Message>,
+    padding: Padding,
+    align: Alignment,
+) -> Element<'a, Message> {
+    container(content)
+        .width(Fill)
+        .height(Fill)
+        .padding(padding)
+        .align_x(align)
+        .into()
+}
+
 impl State {
+    /// The left nav's own toggle, shown inside its header when the nav is open
+    /// and inside the topbar when it is closed (so it's always reachable).
+    pub(crate) fn sidebar_toggle(&self, active: bool) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        tooltip(
+            button(svg_icon(
+                icons::SIDEBAR,
+                theme::colors(appearance).text,
+                ICON_SIZE,
+            ))
+            .padding(spacing::CONTROL_PAD_V)
+            .height(TOOLBAR_CONTROL_HEIGHT)
+            .style(move |t, s| theme::icon_button(appearance, active)(t, s))
+            .on_press(Message::TogglePanel(GutterSide::Left)),
+            tip(
+                if active {
+                    "Hide file list"
+                } else {
+                    "Show file list"
+                },
+                Some(Command::ToggleFiles),
+                appearance,
+            ),
+            tooltip::Position::Bottom,
+        )
+        .gap(spacing::TOOLTIP_GAP)
+        .into()
+    }
+
+    /// The right gutter's own toggle, shown inside its header when open and
+    /// inside the topbar when closed.
+    pub(crate) fn right_gutter_toggle(&self, active: bool, ends: Ends) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        tooltip(
+            button(svg_icon(
+                icons::SIDEBAR_RIGHT,
+                theme::colors(appearance).text,
+                ICON_SIZE,
+            ))
+            .padding(spacing::CONTROL_PAD_V)
+            .height(TOOLBAR_CONTROL_HEIGHT)
+            .style(move |t, s| {
+                theme::icon_button_ends(appearance, active, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(
+                    t, s,
+                )
+            })
+            .on_press(Message::TogglePanel(GutterSide::Right)),
+            tip(
+                if active {
+                    "Hide right gutter"
+                } else {
+                    "Show right gutter"
+                },
+                Some(Command::ToggleRightGutter),
+                appearance,
+            ),
+            tooltip::Position::Bottom,
+        )
+        .gap(spacing::TOOLTIP_GAP)
+        .into()
+    }
+
+    /// Back/Forward document history buttons, part of the left nav's own
+    /// control cluster (see [`State::sidebar_toggle`]).
+    pub(crate) fn history_buttons(&self) -> Element<'_, Message> {
+        row![
+            self.history_button(
+                icons::CHEVRON_LEFT,
+                "Back",
+                Command::HistoryBack,
+                Message::HistoryBack,
+                self.can_go_back()
+            ),
+            self.history_button(
+                icons::CHEVRON_RIGHT,
+                "Forward",
+                Command::HistoryForward,
+                Message::HistoryForward,
+                self.can_go_forward()
+            ),
+        ]
+        .spacing(spacing::GAP_TIGHT)
+        .align_y(Alignment::Center)
+        .into()
+    }
+
+    fn history_button(
+        &self,
+        icon: &'static str,
+        label: &'static str,
+        command: Command,
+        message: Message,
+        enabled: bool,
+    ) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        tooltip(
+            button(svg_icon(
+                icon,
+                {
+                    // The SVG tint ignores alpha, so dim by blending the
+                    // text color toward the toolbar surface instead.
+                    let c = theme::colors(appearance);
+                    if enabled {
+                        c.text
+                    } else {
+                        let t = 0.25;
+                        Color::from_rgb(
+                            c.surface.r + (c.text.r - c.surface.r) * t,
+                            c.surface.g + (c.text.g - c.surface.g) * t,
+                            c.surface.b + (c.text.b - c.surface.b) * t,
+                        )
+                    }
+                },
+                ICON_SIZE,
+            ))
+            .padding(spacing::CONTROL_PAD_V)
+            .height(TOOLBAR_CONTROL_HEIGHT)
+            .style(move |t, s| theme::icon_button(appearance, false)(t, s))
+            .on_press_maybe(enabled.then_some(message)),
+            tip(label, Some(command), appearance),
+            tooltip::Position::Bottom,
+        )
+        .gap(spacing::TOOLTIP_GAP)
+        .into()
+    }
+
+    /// Open File, Open Folder, and the Recent menu, in that order, following Back/Forward.
+    pub(crate) fn open_buttons(&self) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        let icon_button = |icon: &'static str, command: Option<Command>| {
+            button(svg_icon(icon, theme::colors(appearance).text, ICON_SIZE))
+                .padding(spacing::CONTROL_PAD_V)
+                .height(TOOLBAR_CONTROL_HEIGHT)
+                .style(move |t, s| theme::icon_button(appearance, false)(t, s))
+                .on_press(match command {
+                    Some(Command::OpenFile) => Message::OpenFileClicked,
+                    Some(Command::OpenFolder) => Message::OpenFolderClicked,
+                    // Recent is opened by the `AnchorArea` around it, which knows where to place
+                    // the dropdown; this press only makes the button react to hover and click.
+                    _ => Message::ContextMenuInert,
+                })
+                .into()
+        };
+        let tipped =
+            |button: Element<'static, Message>, label: &'static str, command: Option<Command>| {
+                tooltip(
+                    button,
+                    tip(label, command, appearance),
+                    tooltip::Position::Bottom,
+                )
+                .gap(spacing::TOOLTIP_GAP)
+            };
+        let recent = AnchorArea::new(
+            icon_button(icons::HISTORY, None),
+            Message::OpenRecentDropdown,
+        );
+        row![
+            tipped(
+                icon_button(icons::FILE, Some(Command::OpenFile)),
+                "Open file…",
+                Some(Command::OpenFile)
+            ),
+            tipped(
+                icon_button(icons::FOLDER, Some(Command::OpenFolder)),
+                "Open folder…",
+                Some(Command::OpenFolder)
+            ),
+            tipped(recent.into(), "Open recent", None),
+        ]
+        .spacing(spacing::GAP_TIGHT)
+        .align_y(Alignment::Center)
+        .into()
+    }
+
+    /// The Open With button; opens a dropdown of editors like the Recent button.
+    pub(crate) fn open_with_button(&self, ends: Ends) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        let button = button(svg_icon(
+            icons::EDIT,
+            theme::colors(appearance).text,
+            ICON_SIZE,
+        ))
+        .padding(spacing::CONTROL_PAD_V)
+        .height(TOOLBAR_CONTROL_HEIGHT)
+        .style(move |t, s| {
+            theme::icon_button_ends(appearance, false, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+        })
+        // The `AnchorArea` opens the dropdown; this press only gives hover and click feedback.
+        .on_press(Message::ContextMenuInert);
+        tooltip(
+            AnchorArea::new(button, Message::OpenEditorDropdown),
+            tip("Open with…", None, appearance),
+            tooltip::Position::Bottom,
+        )
+        .gap(spacing::TOOLTIP_GAP)
+        .into()
+    }
+
+    /// Cycles the active theme to the next choice in menu order (System, Light, Dark, Nord,
+    /// Solarized), saving it like the Appearance menu does.
+    pub(crate) fn theme_button(&self, ends: Ends) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        let next = self.config.theme.appearance.next();
+        let button = button(svg_icon(
+            icons::THEME,
+            theme::colors(appearance).text,
+            ICON_SIZE,
+        ))
+        .padding(spacing::CONTROL_PAD_V)
+        .height(TOOLBAR_CONTROL_HEIGHT)
+        .style(move |t, s| {
+            theme::icon_button_ends(appearance, false, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+        })
+        .on_press(Message::MenuAction(MenuAction::Appearance(next)));
+        tooltip(
+            AnchorArea::on_right_press(with_dropdown_mark(button, appearance), |bounds| {
+                Message::OpenThemeDropdown(bounds)
+            }),
+            tip("Cycle theme · right-click for list", None, appearance),
+            tooltip::Position::Bottom,
+        )
+        .gap(spacing::TOOLTIP_GAP)
+        .into()
+    }
+
+    /// The preview font button: a click cycles to the next font, a right-click opens the list
+    /// of fonts like the Recent button's dropdown.
+    pub(crate) fn font_button(&self, ends: Ends) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        let next = self.config.preview.font.next();
+        let button = button(svg_icon(
+            icons::FONT,
+            theme::colors(appearance).text,
+            ICON_SIZE,
+        ))
+        .padding(spacing::CONTROL_PAD_V)
+        .height(TOOLBAR_CONTROL_HEIGHT)
+        .style(move |t, s| {
+            theme::icon_button_ends(appearance, false, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+        })
+        .on_press(Message::MenuAction(MenuAction::PreviewFont(next)));
+        tooltip(
+            AnchorArea::on_right_press(with_dropdown_mark(button, appearance), |bounds| {
+                Message::OpenFontDropdown(bounds)
+            }),
+            tip(
+                "Cycle preview font · right-click for list",
+                None,
+                appearance,
+            ),
+            tooltip::Position::Bottom,
+        )
+        .gap(spacing::TOOLTIP_GAP)
+        .into()
+    }
+
+    /// The left nav's header zone, shown above its content while it is open:
+    /// its own toggle plus document history. Mirrors [`State::right_gutter_header`].
+    pub(crate) fn left_nav_header(&self) -> Element<'_, Message> {
+        // Top-aligned, like the toolbar's own primary row (see `State::toolbar`): with matching
+        // padding above both, that's what keeps the toggle sitting at the exact same pixel in
+        // either place, regardless of a taller sibling (the toolbar's search field) stretching
+        // one row's natural height past the other's and shifting a *centered* item within it.
+        row![
+            self.sidebar_toggle(true),
+            self.history_buttons(),
+            self.open_buttons()
+        ]
+        .spacing(spacing::GAP)
+        .align_y(Alignment::Start)
+        .into()
+    }
+
+    /// The right gutter's header zone, shown above its content while it is
+    /// open: the Outline/Details tabs, the copy-source-path button (it
+    /// belongs with the document details this gutter shows), and the
+    /// gutter's own toggle.
+    pub(crate) fn right_gutter_header(&self) -> Element<'_, Message> {
+        // Centered, not top-aligned: the well makes the icon cluster `2 * WELL_INSET` taller than
+        // the tabs, and centering puts the tabs exactly where they were (see `header_padding`).
+        row![
+            self.gutter_tabs(),
+            Space::new().width(Fill),
+            icon_well(
+                row![
+                    self.theme_button(Ends::Left),
+                    self.font_button(Ends::None),
+                    self.copy_path_button(Ends::None),
+                    self.right_gutter_toggle(true, Ends::Right),
+                ]
+                .spacing(spacing::GAP_TIGHT)
+                .align_y(Alignment::Start),
+                self.appearance,
+            ),
+        ]
+        .spacing(spacing::GAP_TIGHT)
+        .align_y(Alignment::Center)
+        .into()
+    }
+
+    /// Copies the current document's source path; travels with the right
+    /// gutter's toggle (see [`State::right_gutter_header`]) since both sit
+    /// in the toolbar region a docked or overlaid right gutter floats over.
+    pub(crate) fn copy_path_button(&self, ends: Ends) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        let has_document = self.current_document().is_some();
+        tooltip(
+            button(svg_icon(
+                icons::SHARE,
+                theme::colors(appearance).text,
+                ICON_SIZE,
+            ))
+            .padding(spacing::CONTROL_PAD_V)
+            .height(TOOLBAR_CONTROL_HEIGHT)
+            .style(move |t, s| {
+                theme::icon_button_ends(appearance, false, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+            })
+            .on_press_maybe(has_document.then_some(Message::CopySource)),
+            tip("Copy source path", None, appearance),
+            tooltip::Position::Bottom,
+        )
+        .gap(spacing::TOOLTIP_GAP)
+        .into()
+    }
+
+    /// `content` dimmed toward the toolbar's own fill by `1 - visibility`, so it fades without
+    /// any widget opacity (iced has none). The cover takes no events: buttons beneath still work.
+    fn faded<'a>(
+        &self,
+        content: impl Into<Element<'a, Message>>,
+        visibility: f32,
+    ) -> Element<'a, Message> {
+        let toolbar = theme::colors(self.appearance).surface;
+        let cover =
+            container(Space::new().width(Fill).height(Fill)).style(move |_| container::Style {
+                background: Some(iced::Background::Color(Color {
+                    a: 1.0 - visibility,
+                    ..toolbar
+                })),
+                ..container::Style::default()
+            });
+        iced::widget::Stack::new().push(content).push(cover).into()
+    }
+
+    /// The layer drawn over the toolbar while the left card slides: the cluster the toolbar
+    /// shows when Files is closed (toggle, history, Open), fading out as the card arrives over
+    /// it and back in as it leaves, so it is never swept sideways. Always one layer (an empty
+    /// one when idle) so the stack above keeps its shape and the cards' widget state is not
+    /// rebuilt. It sits where the closed toolbar puts the cluster (see [`State::toolbar`]).
+    /// The right cluster needs no ghost: it stays in the toolbar row and collapses.
+    pub(crate) fn toolbar_ghost(&self) -> Element<'_, Message> {
+        let Some(visibility) = self
+            .gutters
+            .toolbar_fade(GutterSide::Left)
+            .filter(|_| matches!(self.mode, Mode::Folder { .. }))
+        else {
+            return Space::new().into();
+        };
+        let cluster = row![
+            self.sidebar_toggle(false),
+            self.history_buttons(),
+            self.open_buttons()
+        ]
+        .spacing(spacing::GAP)
+        .align_y(Alignment::Start);
+        ghost_layer(
+            self.faded(cluster, visibility),
+            Padding {
+                top: spacing::UNIT + budget::OUTER_MARGIN,
+                left: spacing::CONTROL_PAD_H + super::gutters::TOGGLE_EDGE_INSET,
+                ..Padding::ZERO
+            },
+            Alignment::Start,
+        )
+    }
+
+    /// The open document's file name for the toolbar: one line, ending in an ellipsis when it
+    /// does not fit (the full name shows on hover), or nothing when no document is open.
+    fn toolbar_title(&self) -> Element<'_, Message> {
+        let Some(name) = self
+            .current_document()
+            .and_then(|doc| doc.path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+        else {
+            return Space::new().into();
+        };
+        let text = EllipsisText::new(name.clone())
+            .size(chrome_size(13.0))
+            .color(theme::colors(self.appearance).text)
+            .font(iced::Font {
+                weight: iced::font::Weight::Bold,
+                ..iced::Font::DEFAULT
+            })
+            .shrink();
+        ElidedTooltip::new(text, tip(name, None, self.appearance)).into()
+    }
+
     /// The unified toolbar: gutter toggles and a cluster
     /// of actions (search, Open With, share) mirroring a
     /// native macOS window's title-bar toolbar.
@@ -35,222 +496,294 @@ impl State {
         let plan = self.layout_plan();
         let appearance = self.appearance;
         let has_document = self.current_document().is_some();
-        let files_active = plan.shows(GutterSide::Left);
+        // Only a docked card carries the nav header; the compact strip has none, so the toolbar
+        // keeps the toggle, history, and Open buttons itself and reserves no card width.
+        let files_active = plan.left == Placement::Docked;
         let right_showing = plan.shows(GutterSide::Right);
+        // While the left card slides, the toolbar's own copy of its buttons is drawn as a fading
+        // ghost (`State::toolbar_ghost`), not as part of this row.
+        let left_sliding = self.gutters.toolbar_fade(GutterSide::Left).is_some();
+        // The right cluster stays in the row while its card slides, collapsing and fading, so the
+        // controls beside it glide instead of jumping by its width.
+        let right_fade = self.gutters.toolbar_fade(GutterSide::Right);
 
-        let sidebar_toggle: Element<'_, Message> = if matches!(self.mode, Mode::Folder { .. }) {
-            tooltip(
-                button(svg_icon(
-                    icons::SIDEBAR,
-                    theme::colors(appearance).text,
-                    ICON_SIZE,
-                ))
-                .padding(spacing::CONTROL_PAD_V)
-                .style(move |t, s| theme::icon_button(appearance, files_active)(t, s))
-                .on_press(Message::TogglePanel(GutterSide::Left)),
-                tip(
-                    if files_active {
-                        "Hide file list"
-                    } else {
-                        "Show file list"
-                    },
-                    appearance,
-                ),
-                tooltip::Position::Bottom,
-            )
-            .gap(spacing::TOOLTIP_GAP)
-            .into()
-        } else {
-            Space::new().into()
-        };
-
-        #[cfg(not(target_os = "macos"))]
-        let open_menu: Element<'_, Message> = button(text("Open…").size(chrome_size(13.0)))
-            .padding([spacing::CONTROL_PAD_V, spacing::CONTROL_PAD_H])
-            .style(move |t, s| {
-                theme::menu_bar_button(appearance, self.menus.active == Some(AppMenu::File))(t, s)
-            })
-            .on_press(Message::ToggleMenu(AppMenu::File))
-            .into();
-        #[cfg(target_os = "macos")]
-        let open_menu: Element<'_, Message> = {
-            let mut open_targets = vec![OpenTarget::File, OpenTarget::Folder];
-            open_targets.extend(self.recents.iter().cloned().map(OpenTarget::Recent));
-            pick_list(
-                open_targets,
-                Option::<OpenTarget>::None,
-                Message::OpenRequested,
-            )
-            .placeholder("Open…")
-            .text_size(chrome_size(13.0))
-            .padding([spacing::CONTROL_PAD_V, spacing::CONTROL_PAD_H])
-            .style(move |t, s| theme::pick_list(appearance)(t, s))
-            .menu_style(move |_t| theme::menu(appearance))
-            .into()
-        };
+        // Back/Forward are document history, not nav-specific, so they stay reachable in the
+        // toolbar even while the nav (and its header, where they also live — see
+        // `State::left_nav_header`) is closed; only the toggle itself travels either way.
+        let sidebar_toggle: Element<'_, Message> =
+            if matches!(self.mode, Mode::Folder { .. }) && !files_active && !left_sliding {
+                row![
+                    self.sidebar_toggle(false),
+                    self.history_buttons(),
+                    self.open_buttons()
+                ]
+                .spacing(spacing::GAP)
+                .align_y(Alignment::Start)
+                .into()
+            } else if matches!(self.mode, Mode::Welcome) {
+                // No folder is open, so there is no nav header to hold the Open buttons.
+                self.open_buttons()
+            } else {
+                Space::new().into()
+            };
 
         let search_widget: Element<'_, Message> = match &self.mode {
             Mode::Folder { query, .. } => {
-                search_bar(query, appearance, plan.toolbar == ToolbarDensity::Full)
+                // Watched so the field can expand while it has focus (Full density; see below).
+                // With text in it, the first Escape clears it and keeps focus; the second, with
+                // nothing left to clear, passes through and blurs the field.
+                let watch = FocusWatch::new(
+                    search_bar(query, appearance),
+                    self.search_focused,
+                    Message::SearchFocused,
+                );
+                if query.is_empty() {
+                    watch.into()
+                } else {
+                    watch.on_escape(|| Message::SearchCleared).into()
+                }
             }
             _ => Space::new().into(),
         };
 
+        let cluster_shown =
+            matches!(self.mode, Mode::Folder { .. }) && (!right_showing || right_fade.is_some());
+        // Stacked puts Open with in its own well on the second row, apart from the cluster.
+        let joined = has_document && plan.toolbar != ToolbarDensity::Stacked;
         let open_with: Element<'_, Message> = if has_document {
-            row![
-                svg_icon(icons::EDIT, theme::colors(appearance).utility_icon, 14.0),
-                pick_list(EDITORS, Option::<EditorOption>::None, Message::OpenWith)
-                    .placeholder("Open With")
-                    .text_size(chrome_size(13.0))
-                    .padding([spacing::CONTROL_PAD_V, spacing::CONTROL_PAD_H])
-                    .style(move |t, s| theme::pick_list(appearance)(t, s))
-                    .menu_style(move |_t| theme::menu(appearance)),
-            ]
-            .spacing(spacing::GAP)
-            .align_y(Alignment::Center)
-            .into()
+            self.open_with_button(if cluster_shown && joined {
+                Ends::Left
+            } else {
+                Ends::Both
+            })
         } else {
             Space::new().into()
         };
 
-        let gutter_button: Element<'_, Message> = if matches!(self.mode, Mode::Folder { .. }) {
-            tooltip(
-                button(svg_icon(
-                    icons::SIDEBAR_RIGHT,
-                    theme::colors(appearance).text,
-                    ICON_SIZE,
-                ))
-                .padding(spacing::CONTROL_PAD_V)
-                .style(move |t, s| theme::icon_button(appearance, right_showing)(t, s))
-                .on_press(Message::TogglePanel(GutterSide::Right)),
-                tip(
-                    if right_showing {
-                        "Hide right gutter"
-                    } else {
-                        "Show right gutter"
-                    },
-                    appearance,
-                ),
-                tooltip::Position::Bottom,
-            )
-            .gap(spacing::TOOLTIP_GAP)
-            .into()
-        } else {
-            Space::new().into()
-        };
-
-        let share_button = tooltip(
-            button(svg_icon(
-                icons::SHARE,
-                theme::colors(appearance).text,
-                ICON_SIZE,
-            ))
-            .padding(spacing::CONTROL_PAD_V)
-            .style(move |t, s| theme::icon_button(appearance, false)(t, s))
-            .on_press_maybe(has_document.then_some(Message::CopySource)),
-            tip("Copy source path", appearance),
-            tooltip::Position::Bottom,
-        )
-        .gap(spacing::TOOLTIP_GAP);
-
-        let history_button = |icon: &'static str, label: &'static str, message, enabled: bool| {
-            tooltip(
-                button(svg_icon(
-                    icon,
-                    {
-                        // The SVG tint ignores alpha, so dim by blending the
-                        // text color toward the toolbar surface instead.
-                        let c = theme::colors(appearance);
-                        if enabled {
-                            c.text
-                        } else {
-                            let t = 0.25;
-                            Color::from_rgb(
-                                c.surface.r + (c.text.r - c.surface.r) * t,
-                                c.surface.g + (c.text.g - c.surface.g) * t,
-                                c.surface.b + (c.text.b - c.surface.b) * t,
-                            )
-                        }
-                    },
-                    ICON_SIZE,
-                ))
-                .padding(spacing::CONTROL_PAD_V)
-                .style(move |t, s| theme::icon_button(appearance, false)(t, s))
-                .on_press_maybe(enabled.then_some(message)),
-                tip(label, appearance),
-                tooltip::Position::Bottom,
-            )
-            .gap(spacing::TOOLTIP_GAP)
-        };
-        let left_controls: Element<'_, Message> = if matches!(self.mode, Mode::Folder { .. }) {
-            row![
-                sidebar_toggle,
-                history_button(
-                    icons::CHEVRON_LEFT,
-                    "Back",
-                    Message::HistoryBack,
-                    self.can_go_back()
-                ),
-                history_button(
-                    icons::CHEVRON_RIGHT,
-                    "Forward",
-                    Message::HistoryForward,
-                    self.can_go_forward()
-                ),
+        // Copy-path travels with the right gutter's own toggle (both sit in the toolbar region a
+        // docked or overlaid right gutter floats over): paired here while the gutter is closed,
+        // moved into its header alongside the tabs once it opens (`State::right_gutter_header`).
+        let right_cluster: Element<'_, Message> = if cluster_shown {
+            let cluster = row![
+                self.theme_button(if joined { Ends::None } else { Ends::Left }),
+                self.font_button(Ends::None),
+                self.copy_path_button(Ends::None),
+                self.right_gutter_toggle(false, Ends::Right)
             ]
             .spacing(spacing::GAP_TIGHT)
-            .align_y(Alignment::Center)
-            .into()
+            .align_y(Alignment::Center);
+            // Beside Open With, the cluster carries its own leading gap, so a collapsed cluster
+            // leaves no gap behind either.
+            let cluster: Element<'_, Message> = if joined {
+                row![Space::new().width(spacing::GAP), cluster].into()
+            } else {
+                cluster.into()
+            };
+            match right_fade {
+                Some(visibility) => {
+                    Collapse::new(self.faded(cluster, visibility), visibility).into()
+                }
+                None => cluster,
+            }
         } else {
             Space::new().into()
         };
 
-        let content: Element<'_, Message> = match plan.toolbar {
-            ToolbarDensity::Stacked => {
-                let first_row = row![
-                    left_controls,
-                    open_menu,
-                    Space::new().width(Fill),
-                    share_button,
-                    gutter_button
-                ]
-                .align_y(Alignment::Center)
-                .spacing(spacing::GAP);
-                let second_row = row![search_widget, open_with]
-                    .align_y(Alignment::Center)
-                    .spacing(spacing::GAP);
-                column![first_row, second_row].spacing(spacing::GAP).into()
+        // Each right-hand cluster sits in a well that extends `WELL_INSET` past its buttons. The
+        // trims below put the buttons back where they were without the well; `row_inset` is how far
+        // a row grows on each of its sides.
+        fn well<'a>(
+            present: bool,
+            content: Element<'a, Message>,
+            appearance: theme::Appearance,
+        ) -> Element<'a, Message> {
+            if present {
+                icon_well(content, appearance)
+            } else {
+                content
             }
-            ToolbarDensity::TwoRow => {
-                let actions = row![open_with, share_button, gutter_button]
-                    .spacing(spacing::GAP)
-                    .align_y(Alignment::Center);
-                let first_row = row![left_controls, open_menu, Space::new().width(Fill), actions]
-                    .align_y(Alignment::Center)
-                    .spacing(spacing::GAP);
-                column![first_row, search_widget]
-                    .spacing(spacing::GAP)
-                    .into()
-            }
-            ToolbarDensity::Full => {
-                let actions = row![open_with, share_button, gutter_button]
-                    .spacing(spacing::GAP)
-                    .align_y(Alignment::Center);
-                row![
-                    left_controls,
-                    open_menu,
-                    Space::new().width(Fill),
-                    search_widget,
-                    actions,
-                ]
-                .align_y(Alignment::Center)
-                .spacing(spacing::GAP)
-                .into()
-            }
+        }
+        let inset = spacing::WELL_INSET;
+        let grow = |present: bool| if present { inset } else { 0.0 };
+        // A row without a well gets this much right padding back, so its right edge still lines
+        // up with the rows that have one (the toolbar's own right padding is trimmed for them).
+        let flush = |row_inset: f32, any: f32| Padding {
+            right: any - row_inset,
+            ..Padding::ZERO
         };
 
+        let (content, top_trim, bottom_trim, right_trim): (Element<'_, Message>, f32, f32, f32) =
+            match plan.toolbar {
+                ToolbarDensity::Stacked => {
+                    // Top-aligned, not centered: see the comment on `State::left_nav_header` for why
+                    // — a row mixing the toggle with a taller sibling must not center it.
+                    let (r1, r2) = (cluster_shown, has_document);
+                    let (g1, g2) = (grow(r1), grow(r2));
+                    let any = g1.max(g2);
+                    let first_row = row![
+                        sidebar_toggle,
+                        Space::new().width(Fill),
+                        well(r1, right_cluster, appearance)
+                    ]
+                    .align_y(Alignment::Center)
+                    .spacing(spacing::GAP);
+                    let second_row = row![search_widget, well(r2, open_with, appearance)]
+                        .align_y(Alignment::Center)
+                        .spacing(spacing::GAP - g2);
+                    (
+                        column![
+                            container(first_row).padding(flush(g1, any)),
+                            container(second_row).padding(flush(g2, any))
+                        ]
+                        .spacing(spacing::GAP - g1 - g2)
+                        .into(),
+                        g1,
+                        g2,
+                        any,
+                    )
+                }
+                ToolbarDensity::TwoRow => {
+                    let present = has_document || cluster_shown;
+                    let g = grow(present);
+                    let actions = row![]
+                        .extend(has_document.then_some(open_with))
+                        .extend(cluster_shown.then_some(right_cluster))
+                        .spacing(0)
+                        .align_y(Alignment::Start);
+                    let first_row = row![
+                        sidebar_toggle,
+                        Space::new().width(Fill),
+                        well(present, actions.into(), appearance)
+                    ]
+                    .align_y(Alignment::Center)
+                    .spacing(spacing::GAP);
+                    (
+                        column![first_row, container(search_widget).padding(flush(0.0, g))]
+                            .spacing(spacing::GAP - g)
+                            .into(),
+                        g,
+                        0.0,
+                        g,
+                    )
+                }
+                ToolbarDensity::Full => {
+                    let present = has_document || cluster_shown;
+                    let g = grow(present);
+                    let actions = row![]
+                        .extend(has_document.then_some(open_with))
+                        .extend(cluster_shown.then_some(right_cluster))
+                        .spacing(0)
+                        .align_y(Alignment::Start);
+                    // The title and the search share one slot: the title at its start, the search at
+                    // its end, and focusing the search grows it over the room the title gives up.
+                    let slot: Element<'_, Message> = if matches!(self.mode, Mode::Folder { .. }) {
+                        TitleSearch::new(
+                            self.toolbar_title(),
+                            search_widget,
+                            self.search_expand.value(),
+                            spacing::SEARCH_WIDTH,
+                            spacing::TITLE_MAX_WIDTH,
+                            spacing::GAP,
+                        )
+                        .into()
+                    } else {
+                        Space::new().width(Fill).into()
+                    };
+                    // The gaps between the three are explicit, not row spacing, so that nothing is
+                    // left between the open left card and the title once the cluster is gone.
+                    let gap = spacing::GAP - g;
+                    let in_folder = matches!(self.mode, Mode::Folder { .. });
+                    let left_slot: Element<'_, Message> =
+                        match self.gutters.toolbar_fade(GutterSide::Left) {
+                            // Mid-slide the cluster stays in the row, hidden, collapsing with its
+                            // gap (the visible copy is `toolbar_ghost`), so the title glides
+                            // instead of jumping by the cluster's width.
+                            Some(visibility) if in_folder => {
+                                let cluster = row![
+                                    row![
+                                        self.sidebar_toggle(false),
+                                        self.history_buttons(),
+                                        self.open_buttons()
+                                    ]
+                                    .spacing(spacing::GAP)
+                                    .align_y(Alignment::Start),
+                                    Space::new().width(gap),
+                                ];
+                                Collapse::new(self.faded(cluster, 0.0), visibility).into()
+                            }
+                            // Open at rest: the card holds these buttons, and takes no gap.
+                            _ if files_active && in_folder => Space::new().into(),
+                            _ => row![sidebar_toggle, Space::new().width(gap)].into(),
+                        };
+                    (
+                        row![
+                            left_slot,
+                            slot,
+                            Space::new().width(gap),
+                            well(present, actions.into(), appearance),
+                        ]
+                        .align_y(Alignment::Center)
+                        .spacing(0)
+                        .into(),
+                        g,
+                        g,
+                        g,
+                    )
+                }
+            };
+
+        // Reserve, on each side that has an open gutter, the width its floating card takes (the
+        // same `width + gutter_overhead()` the card itself and the content row's reserved space
+        // use — see `gutters::docked_margin`/`overlay_margin`) so the toolbar's own content never
+        // renders under a card it can't be seen or clicked through. While the card slides, the
+        // reservation follows its position (`slide_progress`, `1.0` at rest) so the search field
+        // glides with the card's edge instead of jumping; a card the plan has already hidden is
+        // still reserved for until it is gone (`card_slot`).
+        let edge = spacing::CONTROL_PAD_H + super::gutters::TOGGLE_EDGE_INSET;
+        // With no left card, the content keeps `edge` from the window. Beside a left card, its
+        // visible border is `INNER_MARGIN` inside the card's footprint, and the content starts
+        // `CONTENT_GAP` past it, so the padding is the footprint less that margin plus the gap.
+        // In between, it moves with the card.
+        let left_padding = self
+            .card_slot(&plan, GutterSide::Left)
+            .filter(|slot| slot.placement == Placement::Docked)
+            .map_or(edge, |slot| {
+                budget::toolbar_padding(
+                    edge,
+                    slot.width,
+                    CONTENT_GAP,
+                    self.gutters.slide_progress(GutterSide::Left),
+                )
+            });
+        // With no right card, the content keeps `edge` from the window. Beside a right card, its
+        // visible edge is `INNER_MARGIN` inside the card's footprint, and the content stops
+        // `CONTENT_GAP` short of it, so the padding is the footprint less that margin plus
+        // the gap. In between, it moves with the card.
+        let right_padding = {
+            let closed = edge - right_trim;
+            self.card_slot(&plan, GutterSide::Right)
+                .filter(|slot| matches!(slot.placement, Placement::Docked | Placement::Overlay))
+                .map_or(closed, |slot| {
+                    budget::toolbar_padding(
+                        closed,
+                        slot.width,
+                        CONTENT_GAP,
+                        self.gutters.slide_progress(GutterSide::Right),
+                    )
+                })
+        };
+        // The extra top padding matches a docked gutter card's own `OUTER_MARGIN` (see
+        // `gutters::docked_margin`): the card now sits that same gap below the window's top edge,
+        // so growing the toolbar by it here is what keeps its content lined up with a header's,
+        // rather than the header drifting lower once the card stopped being flush with the top.
         container(content)
-            .padding([spacing::UNIT, spacing::CONTROL_PAD_H])
+            .padding(Padding {
+                top: spacing::UNIT + budget::OUTER_MARGIN - top_trim,
+                right: right_padding,
+                bottom: spacing::UNIT - bottom_trim,
+                // Same inset as a gutter header's left padding, so the toggle sits at one pixel either way.
+                left: left_padding,
+            })
             .width(Fill)
             .style(move |_| theme::toolbar_panel(appearance))
             .into()

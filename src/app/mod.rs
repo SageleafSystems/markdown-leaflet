@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The `iced` application: state, messages, transitions (`update`), and rendering (`view`).
 
-use crate::layout::budget;
+use crate::layout::spacing;
 use crate::ui::theme;
 
 const SEARCH_INPUT: &str = "folder-search";
 const FIND_INPUT: &str = "document-find";
+const NEW_ITEM_INPUT: &str = "new-item-name";
 const RELOAD_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(600);
 const FOLDER_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3);
 const NAV_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(160);
@@ -16,8 +17,20 @@ const fn chrome_size(base: f32) -> f32 {
     base * CHROME_FONT_SCALE
 }
 
-const SIDEBAR_WELL_MARGIN: f32 = budget::WELL_MARGIN;
-const SIDEBAR_HANDLE_WIDTH: f32 = budget::TARGET_WIDTH;
+/// Height every control in the toolbar's primary row, and in a gutter's header row, is fixed to
+/// — an icon button's own height. Controls there share `CONTROL_PAD_V`, but the ones with
+/// taller intrinsic content (the search field, a `pick_list`) would otherwise settle to their
+/// own, taller natural height, which is what let the search pill poke past the toolbar's border
+/// and look vertically off against its neighbors. Fixing every control to this one height,
+/// rather than leaving each to its own tallest content, is also what keeps a control that moves
+/// between the toolbar and a header (the gutter toggle) landing at the identical pixel either
+/// way: the two rows can use `Alignment::Start` (see `State::toolbar`) and still match exactly,
+/// because nothing in either is ever taller than this.
+const TOOLBAR_CONTROL_HEIGHT: f32 = ICON_SIZE + spacing::CONTROL_PAD_V * 2.0;
+
+/// How long the search field takes to expand over the title, and to settle back.
+const SEARCH_EXPAND_DURATION: std::time::Duration = std::time::Duration::from_millis(180);
+const SEARCH_COLLAPSE_DURATION: std::time::Duration = std::time::Duration::from_millis(180);
 
 mod message;
 mod state;
@@ -31,15 +44,35 @@ pub(crate) use state::*;
 pub fn run() -> iced::Result {
     let icon = app_icon();
 
-    iced::application(boot, State::update, State::view)
+    let mut app = iced::application(boot, State::update, State::view)
         .title(State::title)
         .theme(|state: &State| theme::theme(state.appearance))
         .subscription(State::subscription)
-        .window(iced::window::Settings {
-            icon: Some(icon),
-            ..Default::default()
-        })
-        .run()
+        .window(window_settings(icon));
+    for face in crate::ui::fonts::BUNDLED {
+        app = app.font(face);
+    }
+    app.run()
+}
+
+/// Wayland has no window-icon API (winit only applies `icon` on X11), so
+/// compositors there resolve the taskbar icon by matching an app id against
+/// an installed `.desktop` file's basename instead. `PlatformSpecific` only
+/// carries an `application_id` field on Linux, hence the `cfg`.
+fn window_settings(icon: iced::window::Icon) -> iced::window::Settings {
+    let settings = iced::window::Settings {
+        icon: Some(icon),
+        ..Default::default()
+    };
+    #[cfg(target_os = "linux")]
+    let settings = iced::window::Settings {
+        platform_specific: iced::window::settings::PlatformSpecific {
+            application_id: "markdown-preview-rust".to_string(),
+            ..settings.platform_specific
+        },
+        ..settings
+    };
+    settings
 }
 
 /// Builds the initial state and asks the window for its size, which `iced`

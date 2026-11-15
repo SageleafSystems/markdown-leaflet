@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Rendering of the current state; no transitions live here.
 
-use crate::app::{Message, Mode, State, chrome_size};
+use crate::app::{Dialog, Message, Mode, State, chrome_size};
 use crate::domain::folder::matching_files;
 use crate::layout::spacing;
 use crate::ui::theme;
@@ -20,12 +20,13 @@ mod gutters;
 #[cfg(not(target_os = "macos"))]
 mod menu;
 mod menu_list;
+mod new_item;
 mod panels;
 mod toolbar;
 
-pub(crate) use document::{PREVIEW_INSET, render_markdown};
+pub(crate) use document::{PREVIEW_INSET, TextSetting, render_markdown};
 pub(crate) use folder_panes::search_bar;
-pub(crate) use gutters::gutter_card;
+pub(crate) use gutters::{docked_margin, gutter_card, overlay_margin};
 pub(crate) use panels::{inspector_panel, outline_sidebar};
 
 /// Width of the logo on the welcome screen; its height keeps the artwork's 1100 × 300 ratio.
@@ -35,7 +36,11 @@ impl State {
     pub(crate) fn view(&self) -> Element<'_, Message> {
         let toolbar = self.toolbar();
 
-        let body: Element<'_, Message> = match &self.mode {
+        let (body, left_overlay, right_overlay): (
+            Element<'_, Message>,
+            Option<Element<'_, Message>>,
+            Option<Element<'_, Message>>,
+        ) = match &self.mode {
             Mode::Welcome => {
                 let mut welcome = column![
                     svg(svg::Handle::from_memory(
@@ -80,14 +85,17 @@ impl State {
                         );
                     }
                 }
-                center(welcome).into()
+                (center(welcome).into(), None, None)
             }
             Mode::Folder {
                 root,
                 files,
                 query,
                 selected,
-            } => self.folder_panes(root, files, query, selected.as_ref()),
+            } => {
+                let folder = self.folder_panes(root, files, query, selected.as_ref());
+                (folder.content, folder.left_overlay, folder.right_overlay)
+            }
         };
 
         let content: Element<'_, Message> = if let Some(error) = &self.error {
@@ -146,7 +154,11 @@ impl State {
                 .style(move |_| theme::footer_divider(self.appearance)),
             row![
                 footer_label(status).width(Fill),
-                footer_label(format!("Markdown Preview · v{}", env!("CARGO_PKG_VERSION"))),
+                footer_label(format!(
+                    "Markdown Preview · v{} ({})",
+                    env!("CARGO_PKG_VERSION"),
+                    env!("MP_BUILD_REV")
+                )),
             ]
             .spacing(spacing::units(1.5))
             .align_y(Alignment::Center)
@@ -154,14 +166,28 @@ impl State {
         ])
         .width(Fill)
         .style(move |_| theme::footer_panel(self.appearance));
+        // The toolbar and content form the "chrome" block that the open gutters' floating cards
+        // are stacked over: this is what lets a card's top reach above the toolbar and bump into
+        // it, while its bottom still lands exactly at the content's bottom (flush with the
+        // footer), with no separate math for "how tall is the footer." The in-window menu row
+        // (non-macOS) sits outside this stack, always visible and clickable, above it — it is
+        // chrome in its own right, the same way the native macOS menu bar is, not a surface the
+        // nav should visually float over.
+        let chrome = column![toolbar, container(content).height(Fill)].height(Fill);
+        let mut upper = Stack::new().push(chrome).width(Fill).height(Fill);
+        // Always one ghost layer, so the cards after it keep their place in the stack.
+        upper = upper.push(self.toolbar_ghost());
+        // Each card arrives already pinned at its slid position (`State::slid_card`).
+        if let Some(card) = left_overlay {
+            upper = upper.push(card);
+        }
+        if let Some(card) = right_overlay {
+            upper = upper.push(card);
+        }
         #[cfg(not(target_os = "macos"))]
-        let layout = column![self.menu_bar()];
+        let layout = column![self.menu_bar(), upper, footer];
         #[cfg(target_os = "macos")]
-        let layout = column![];
-        let layout = layout
-            .push(toolbar)
-            .push(container(content).height(Fill))
-            .push(footer);
+        let layout = column![upper, footer];
         let main = container(layout).style(move |_| container::Style {
             background: Some(iced::Background::Color(
                 theme::colors(self.appearance).background,
@@ -196,7 +222,11 @@ impl State {
             Some(menu) => self.with_context_menu(root, menu),
             None => root,
         };
-        if let Some(dialog) = self.menus.dialog {
+        // A draft that has no room inline is named in a dialog instead.
+        let dialog = self.menus.dialog.or_else(|| {
+            (self.nav.draft.is_some() && !self.draft_inline()).then_some(Dialog::NewItem)
+        });
+        if let Some(dialog) = dialog {
             root.push(center(self.dialog_view(dialog)).width(Fill).height(Fill))
         } else {
             root

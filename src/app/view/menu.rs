@@ -4,7 +4,8 @@ use crate::app::view::menu_list::{
     MENU_WIDTH, menu_divider, menu_panel, menu_row, menu_row_with_hover,
 };
 use crate::app::{AppMenu, Message, Mode, State, chrome_size};
-use crate::config::AppearanceChoice;
+use crate::config::{AppearanceChoice, FontChoice};
+use crate::domain::keymap::{self, Command};
 use crate::gutter::{GutterSide, RightTab};
 use crate::layout::breakpoint::MenuLayout;
 use crate::layout::spacing;
@@ -58,13 +59,16 @@ impl State {
             return Space::new().into();
         };
         let appearance = self.appearance;
+        // This module only builds on non-macOS targets (see the native menu
+        // for macOS's own labels), so the keymap is always asked for them.
+        let mac = false;
         let mut items = column![].spacing(spacing::menu::ROW_GAP);
         match menu {
             AppMenu::File => {
                 items = items
                     .push(menu_row_with_hover(
                         "Open File…",
-                        Some("Ctrl+O"),
+                        keymap::label_for(Command::OpenFile, mac).as_deref(),
                         false,
                         Message::MenuAction(MenuAction::OpenFile),
                         Message::CloseRecentMenu,
@@ -72,7 +76,7 @@ impl State {
                     ))
                     .push(menu_row_with_hover(
                         "Open Folder…",
-                        Some("Ctrl+Shift+O"),
+                        keymap::label_for(Command::OpenFolder, mac).as_deref(),
                         false,
                         Message::MenuAction(MenuAction::OpenFolder),
                         Message::CloseRecentMenu,
@@ -93,7 +97,7 @@ impl State {
                 if matches!(self.mode, Mode::Folder { .. }) {
                     items = items.push(menu_row_with_hover(
                         "Close Current",
-                        Some("Ctrl+W"),
+                        keymap::label_for(Command::CloseCurrent, mac).as_deref(),
                         false,
                         Message::MenuAction(MenuAction::CloseCurrent),
                         Message::CloseRecentMenu,
@@ -104,7 +108,7 @@ impl State {
                     .push(menu_divider(appearance))
                     .push(menu_row_with_hover(
                         "Quit",
-                        Some("Ctrl+Q"),
+                        keymap::label_for(Command::Quit, mac).as_deref(),
                         false,
                         Message::MenuAction(MenuAction::Quit),
                         Message::CloseRecentMenu,
@@ -116,14 +120,14 @@ impl State {
                     items = items
                         .push(menu_row(
                             "Show Files",
-                            None,
+                            keymap::label_for(Command::ToggleFiles, mac).as_deref(),
                             plan.shows(GutterSide::Left),
                             Some(Message::MenuAction(MenuAction::ShowFiles)),
                             appearance,
                         ))
                         .push(menu_row(
                             "Show Outline",
-                            None,
+                            keymap::label_for(Command::ShowOutline, mac).as_deref(),
                             plan.shows(GutterSide::Right)
                                 && self.gutters.right_tab == RightTab::Outline,
                             Some(Message::MenuAction(MenuAction::ShowOutline)),
@@ -131,7 +135,7 @@ impl State {
                         ))
                         .push(menu_row(
                             "Show Details",
-                            None,
+                            keymap::label_for(Command::ShowDetails, mac).as_deref(),
                             plan.shows(GutterSide::Right)
                                 && self.gutters.right_tab == RightTab::Details,
                             Some(Message::MenuAction(MenuAction::ShowDetails)),
@@ -154,9 +158,19 @@ impl State {
                         appearance,
                     ));
                 }
+                items = items.push(menu_divider(appearance));
+                for choice in FontChoice::ALL {
+                    items = items.push(menu_row(
+                        &format!("{} Font", choice.label()),
+                        None,
+                        self.config.preview.font == choice,
+                        Some(Message::MenuAction(MenuAction::PreviewFont(choice))),
+                        appearance,
+                    ));
+                }
                 items = items.push(menu_divider(appearance)).push(menu_row(
                     "Reload Theme",
-                    None,
+                    keymap::label_for(Command::ReloadTheme, mac).as_deref(),
                     false,
                     Some(Message::MenuAction(MenuAction::ReloadTheme)),
                     appearance,
@@ -166,7 +180,7 @@ impl State {
                 items = items
                     .push(menu_row(
                         "Keyboard Shortcuts",
-                        None,
+                        keymap::label_for(Command::ShowShortcuts, mac).as_deref(),
                         false,
                         Some(Message::MenuAction(MenuAction::Shortcuts)),
                         appearance,

@@ -8,6 +8,12 @@ pub trait Opener {
     fn open_link(&self, uri: &str) -> std::io::Result<()>;
     /// Opens a file with the program launched by `command`.
     fn open_with(&self, path: &Path, command: &str) -> std::io::Result<()>;
+    /// Shows `path` in the system file manager, selected where the platform can.
+    fn reveal(&self, path: &Path) -> std::io::Result<()>;
+    /// Moves `path` to the system Trash, where it can be restored.
+    fn trash(&self, path: &Path) -> std::io::Result<()>;
+    /// Starts another instance of this app on `path`.
+    fn open_new_window(&self, path: &Path) -> std::io::Result<()>;
 }
 
 /// Delegates to the `open` crate.
@@ -20,5 +26,46 @@ impl Opener for SystemOpener {
 
     fn open_with(&self, path: &Path, command: &str) -> std::io::Result<()> {
         open::with(path, command)
+    }
+
+    fn reveal(&self, path: &Path) -> std::io::Result<()> {
+        #[cfg(target_os = "macos")]
+        {
+            std::process::Command::new("open")
+                .arg("-R")
+                .arg(path)
+                .spawn()
+                .map(drop)
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let mut select = std::ffi::OsString::from("/select,");
+            select.push(path);
+            std::process::Command::new("explorer")
+                .arg(select)
+                .spawn()
+                .map(drop)
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            // No portable "select this file": show its folder (or the folder itself).
+            let target = if path.is_dir() {
+                Some(path)
+            } else {
+                path.parent()
+            };
+            open::that(target.unwrap_or(path))
+        }
+    }
+
+    fn trash(&self, path: &Path) -> std::io::Result<()> {
+        trash::delete(path).map_err(std::io::Error::other)
+    }
+
+    fn open_new_window(&self, path: &Path) -> std::io::Result<()> {
+        std::process::Command::new(std::env::current_exe()?)
+            .arg(path)
+            .spawn()
+            .map(drop)
     }
 }

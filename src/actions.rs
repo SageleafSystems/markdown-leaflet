@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! User-triggered menu commands shared by the in-window and native menus.
 
-use crate::config::AppearanceChoice;
+use crate::config::{AppearanceChoice, FontChoice};
 use crate::domain::recent::RecentItem;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,6 +16,7 @@ pub enum MenuAction {
     ShowOutline,
     ShowDetails,
     Appearance(AppearanceChoice),
+    PreviewFont(FontChoice),
     ReloadTheme,
     Shortcuts,
 }
@@ -37,6 +38,10 @@ impl std::fmt::Display for MenuAction {
             Self::Appearance(AppearanceChoice::Dark) => "Appearance: Dark",
             Self::Appearance(AppearanceChoice::Nord) => "Appearance: Nord",
             Self::Appearance(AppearanceChoice::Solarized) => "Appearance: Solarized",
+            Self::PreviewFont(FontChoice::System) => "Preview Font: System",
+            Self::PreviewFont(FontChoice::Sans) => "Preview Font: Sans",
+            Self::PreviewFont(FontChoice::Serif) => "Preview Font: Serif",
+            Self::PreviewFont(FontChoice::Mono) => "Preview Font: Mono",
             Self::ReloadTheme => "Reload Theme",
             Self::Shortcuts => "Keyboard Shortcuts",
         };

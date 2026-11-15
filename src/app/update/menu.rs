@@ -2,15 +2,9 @@
 //! Menus and dialogs.
 
 use crate::actions::MenuAction;
-#[cfg(target_os = "macos")]
-use crate::app::OpenTarget;
 use crate::app::{Dialog, ErrorNotice, FindState, Message, Mode, State, detect_appearance};
 use crate::config::{Config, ConfigError};
 use crate::gutter::{GutterSide, RightTab};
-#[cfg(target_os = "macos")]
-use crate::platform::dialogs::pick_file;
-#[cfg(target_os = "macos")]
-use crate::platform::dialogs::pick_folder;
 use crate::ui::theme::Appearance;
 use iced::Task;
 
@@ -74,6 +68,16 @@ impl State {
                         }
                         Task::none()
                     }
+                    MenuAction::PreviewFont(choice) => {
+                        match Config::save_font(choice) {
+                            Ok(()) => {
+                                self.config.preview.font = choice;
+                                self.error = None;
+                            }
+                            Err(error) => self.error = Some(ErrorNotice::new(error, None)),
+                        }
+                        Task::none()
+                    }
                     MenuAction::ReloadTheme => {
                         match Config::load().and_then(|config| {
                             Appearance::from_config(&config, detect_appearance())
@@ -82,6 +86,7 @@ impl State {
                         }) {
                             Ok((config, appearance)) => {
                                 self.config.theme = config.theme;
+                                self.config.preview = config.preview;
                                 self.appearance = appearance;
                                 self.error = None;
                             }
@@ -137,18 +142,6 @@ impl State {
                     return self.update(Message::MenuAction(action));
                 }
                 Task::none()
-            }
-            #[cfg(target_os = "macos")]
-            Message::OpenRequested(OpenTarget::File) => {
-                Task::perform(pick_file(), Message::FileOpened)
-            }
-            #[cfg(target_os = "macos")]
-            Message::OpenRequested(OpenTarget::Folder) => {
-                Task::perform(pick_folder(self.config.clone()), Message::FolderOpened)
-            }
-            #[cfg(target_os = "macos")]
-            Message::OpenRequested(OpenTarget::Recent(item)) => {
-                self.update(Message::OpenRecent(item))
             }
             _ => unreachable!("menu messages are routed by State::update"),
         }
