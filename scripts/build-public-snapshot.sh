@@ -59,7 +59,7 @@ if [[ ${#public_files[@]} -eq 0 ]]; then
   exit 1
 fi
 
-staging=$(mktemp -d "$parent/.markdown-preview-snapshot.XXXXXXXX")
+staging=$(mktemp -d "$parent/.markdown-leaflet-snapshot.XXXXXXXX")
 trap 'if [[ -d "$staging" ]]; then rm -rf -- "$staging"; fi' EXIT
 
 git -C "$source_dir" archive --format=tar HEAD "${public_files[@]}" | tar -xf - -C "$staging"

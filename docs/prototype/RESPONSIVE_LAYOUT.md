@@ -73,7 +73,7 @@ Both panels docked. The preview takes the remainder and never drops under 420 px
 | |               | |xxxxxxxxxxxxxxxxxx              | |               | |
 | +---------------+ +--------------------------------+ +---------------+ |
 +------------------------------------------------------------------------+
-| 42 files - 12 headings                           Markdown Preview v0.x |
+| 42 files - 12 headings                           Markdown Leaflet v0.x |
 +------------------------------------------------------------------------+
 ```
 
@@ -90,7 +90,7 @@ Both closed: the preview fills the body.
 | |xxxxxxxxxxxx                                                        | |
 | +--------------------------------------------------------------------+ |
 +------------------------------------------------------------------------+
-| 42 files - 12 headings                           Markdown Preview v0.x |
+| 42 files - 12 headings                           Markdown Leaflet v0.x |
 +------------------------------------------------------------------------+
 ```
 
@@ -115,7 +115,7 @@ One docked panel at most. **Files has priority** over the right gutter for the d
 | |               | |xxxxxxxxxxxxxxxxxx                | |
 | +---------------+ +----------------------------------+ |
 +--------------------------------------------------------+
-| 42 files - 12 headings           Markdown Preview v0.x |
+| 42 files - 12 headings           Markdown Leaflet v0.x |
 +--------------------------------------------------------+
 ```
 
@@ -136,7 +136,7 @@ One docked panel at most. **Files has priority** over the right gutter for the d
 | |               | |::::::::::::::::|                 | |
 | +---------------+ +----------------+-----------------+ |
 +--------------------------------------------------------+
-| 42 files - 12 headings           Markdown Preview v0.x |
+| 42 files - 12 headings           Markdown Leaflet v0.x |
 +--------------------------------------------------------+
 ```
 
@@ -157,7 +157,7 @@ One docked panel at most. **Files has priority** over the right gutter for the d
 | |xxxxxxxxxxxxxxxxxx                | |               | |
 | +----------------------------------+ +---------------+ |
 +--------------------------------------------------------+
-| 42 files - 12 headings           Markdown Preview v0.x |
+| 42 files - 12 headings           Markdown Leaflet v0.x |
 +--------------------------------------------------------+
 ```
 
@@ -313,7 +313,7 @@ One centered column in every tier. Recents are capped at `min(420 px, width - 32
 |                       notes/        ~/code/notes                       |
 |                      spec.md       ~/code/spec.md                      |
 +------------------------------------------------------------------------+
-| 42 files - 12 headings                           Markdown Preview v0.x |
+| 42 files - 12 headings                           Markdown Leaflet v0.x |
 +------------------------------------------------------------------------+
 ```
 

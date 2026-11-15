@@ -27,7 +27,7 @@ pub enum MenuAction {
 impl std::fmt::Display for MenuAction {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let label = match self {
-            Self::About => "About Markdown Preview",
+            Self::About => "About Markdown Leaflet",
             Self::Quit => "Quit",
             Self::OpenFile => "Open File…",
             Self::OpenFolder => "Open Folder…",

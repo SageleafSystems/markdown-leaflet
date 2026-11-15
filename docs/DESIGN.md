@@ -1,5 +1,5 @@
 ---
-name: Markdown Preview
+name: Markdown Leaflet
 description: A native, macOS-Finder-inspired Markdown viewer with Light, Dark, Nord, and Solarized themes
 colors:
   background-dark: "#1C1C1F"
@@ -70,7 +70,7 @@ components:
     padding: "8px 12px"
 ---
 
-# Design System: Markdown Preview
+# Design System: Markdown Leaflet
 
 ## Overview
 
@@ -269,6 +269,6 @@ A 72 px raised panel just left of the preview's scrollbar, casting a soft shadow
 
 Headings, list bullets, and ordered-list numbers use the theme `accent`; body text, links, and code keep their own colors. Line height follows the golden ratio and tracks the width of the text column: body leading is `1 + fill/φ`, where `fill` is the column width over φ⁷ em (about 60–70 characters), clamped between 1.25 and φ (1.618). Headings and code lines use that leading scaled toward 1 by φ. Back and Forward chevrons follow the sidebar toggle in the toolbar and dim, with no press action, when there is nowhere to go. Links to a Markdown file inside the open folder replace the current document; other links open in the system handler.
 
-The preview pane has no padding at all. Its scrollbar sits on the pane's edge against the window edge, or 8 px (`RIGHT_GAP`, the same as the well) from a docked right gutter's card, rather than floating inside the pane, and the scrolled text runs under the toolbar and down to the window's bottom, so it is cut off at those edges with no gap. Only the scrolled content is inset, by 12 px on the left (`PREVIEW_INSET`) and 16 px on the right beside the scrollbar. The find bar uses the same left inset.
+The preview pane has no padding at all. Its scrollbar sits flush on the pane's edge, whether that edge is the window edge or a docked right gutter's card, rather than floating inside the pane, and the scrolled text runs under the toolbar and down to the window's bottom, so it is cut off at those edges with no gap. Only the scrolled content is inset, by 12 px on the left (`PREVIEW_INSET`) and 16 px on the right beside the scrollbar. The find bar uses the same left inset.
 
 Images are drawn at their natural size and shrink, keeping their aspect ratio, to the width of the text column; they never scale up. Raster images get the same corner radius as the spacing unit's half; SVGs are drawn as they are. While an image decodes, a muted "Loading image…" box in the code-block surface holds its place. An image that cannot be shown (missing, outside the open folder, remote, unsupported, too large, or corrupt) becomes that same surface with its alt text and a muted one-line reason; a working image shows no caption. The alt text stays selectable and searchable either way.

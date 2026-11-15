@@ -1,6 +1,9 @@
-# Markdown Preview
+# Markdown Leaflet
 
-<img src="assets/brand/markdown-preview-logo.svg" alt="Markdown Preview logo" width="640">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/markdown-leaflet-logo-dark.svg">
+  <img src="assets/brand/markdown-leaflet-logo.svg" alt="Markdown Leaflet logo" width="640">
+</picture>
 
 A native desktop viewer for reading Markdown files and browsing folders of Markdown. Open a file, follow its heading outline, or search a folder without moving into an editor.
 
@@ -29,13 +32,13 @@ To install a user-local executable in `~/.local/bin`, run:
 ./scripts/install.sh
 ```
 
-The script builds a release binary and replaces any previous copy installed at that location. Run `./scripts/install.sh remove` to remove it; `uninstall` is also accepted. Use `PREFIX=/some/path ./scripts/install.sh` to choose another prefix (the binary goes in its `bin/` subdirectory); use the same `PREFIX` when removing it. Ensure the chosen `bin/` directory is on your `PATH` to launch `markdown-preview-rust` by name.
+The script builds a release binary and replaces any previous copy installed at that location. Run `./scripts/install.sh remove` to remove it; `uninstall` is also accepted. Use `PREFIX=/some/path ./scripts/install.sh` to choose another prefix (the binary goes in its `bin/` subdirectory); use the same `PREFIX` when removing it. Ensure the chosen `bin/` directory is on your `PATH` to launch `markdown-leaflet` by name.
 
 To install it system-wide instead, for every user on the machine, run `./scripts/install.sh global`. It builds as you, then uses `sudo` to install into `/usr/local` (prompting for your password); `./scripts/install.sh global-remove` (or `global-uninstall`) removes it. `PREFIX` overrides `/usr/local` here too.
 
-On macOS, `./scripts/bundle-macos.sh` builds `target/macos/Markdown Preview.app` (with the app icon, signed ad hoc), and `./scripts/bundle-macos.sh dmg` also makes a `.dmg` with an Applications shortcut. Drag the app to `/Applications` to install it; it then appears under Open With for Markdown files and folders, and opens them from Finder or the Dock icon. Set `CODESIGN_IDENTITY` to sign with a Developer ID; notarization steps are in the script's header. An ad-hoc-signed app opens on the Mac that built it; on another Mac, Gatekeeper asks you to approve it in System Settings → Privacy & Security.
+On macOS, `./scripts/bundle-macos.sh` builds `target/macos/Markdown Leaflet.app` (with the app icon, signed ad hoc), and `./scripts/bundle-macos.sh dmg` also makes a `.dmg` with an Applications shortcut. Drag the app to `/Applications` to install it; it then appears under Open With for Markdown files and folders, and opens them from Finder or the Dock icon. Set `CODESIGN_IDENTITY` to sign with a Developer ID; notarization steps are in the script's header. An ad-hoc-signed app opens on the Mac that built it; on another Mac, Gatekeeper asks you to approve it in System Settings → Privacy & Security.
 
-To build without installing, run `cargo build --release --locked`; the binary is `target/release/markdown-preview-rust`. Linux builds need the native libraries used by `iced` and the file dialogs; the CI workflow is the reference for Ubuntu packages. The macOS CI job checks that the source builds there.
+To build without installing, run `cargo build --release --locked`; the binary is `target/release/markdown-leaflet`. Linux builds need the native libraries used by `iced` and the file dialogs; the CI workflow is the reference for Ubuntu packages. The macOS CI job checks that the source builds there.
 
 ## Use
 
@@ -69,7 +72,7 @@ Folders start collapsed. Folder search matches filenames or relative paths. Sele
 
 ### Configuration and themes
 
-The app skips common dependency, cache, and build folders such as `.git`, `node_modules`, and `target`. To include one of these, put this in the platform configuration directory at `markdown-preview-rust/config.toml`:
+The app skips common dependency, cache, and build folders such as `.git`, `node_modules`, and `target`. To include one of these, put this in the platform configuration directory at `markdown-leaflet/config.toml`:
 
 ```toml
 include = ["node_modules"]

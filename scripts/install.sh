@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-app_name=markdown-preview-rust
+app_name=markdown-leaflet
 source_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 user_prefix=${PREFIX:-"${HOME:?HOME must be set}/.local"}
 system_prefix=${PREFIX:-/usr/local}
@@ -15,6 +15,8 @@ bin_dir=
 installed_binary=
 icon_svg=
 icon_png=
+icon_16=
+icon_32=
 desktop_file=
 sudo_cmd=()
 
@@ -30,6 +32,8 @@ set_prefix() {
   installed_binary="$bin_dir/$app_name"
   icon_svg="$prefix/share/icons/hicolor/scalable/apps/$app_name.svg"
   icon_png="$prefix/share/icons/hicolor/1024x1024/apps/$app_name.png"
+  icon_16="$prefix/share/icons/hicolor/16x16/apps/$app_name.png"
+  icon_32="$prefix/share/icons/hicolor/32x32/apps/$app_name.png"
   desktop_file="$prefix/share/applications/$app_name.desktop"
 }
 
@@ -74,9 +78,12 @@ do_install() {
   esac
 
   if [[ "$(uname -s)" == Linux ]]; then
-    "${sudo_cmd[@]}" mkdir -p -- "$(dirname -- "$icon_svg")" "$(dirname -- "$icon_png")" "$(dirname -- "$desktop_file")"
-    "${sudo_cmd[@]}" install -m 644 "$source_dir/assets/brand/markdown-preview-icon.svg" "$icon_svg"
-    "${sudo_cmd[@]}" install -m 644 "$source_dir/assets/brand/markdown-preview-icon.png" "$icon_png"
+    "${sudo_cmd[@]}" mkdir -p -- "$(dirname -- "$icon_svg")" "$(dirname -- "$icon_png")" "$(dirname -- "$icon_16")" "$(dirname -- "$icon_32")" "$(dirname -- "$desktop_file")"
+    "${sudo_cmd[@]}" install -m 644 "$source_dir/assets/brand/markdown-leaflet-icon.svg" "$icon_svg"
+    "${sudo_cmd[@]}" install -m 644 "$source_dir/assets/brand/markdown-leaflet-icon.png" "$icon_png"
+    # Small sizes use the simplified icon, which stays legible where the full artwork would blur.
+    "${sudo_cmd[@]}" install -m 644 "$source_dir/assets/brand/markdown-leaflet-icon-16.png" "$icon_16"
+    "${sudo_cmd[@]}" install -m 644 "$source_dir/assets/brand/markdown-leaflet-icon-32.png" "$icon_32"
     "${sudo_cmd[@]}" install -m 644 "$source_dir/assets/linux/$app_name.desktop" "$desktop_file"
     refresh_desktop_caches
     printf 'Installed desktop icon and launcher entry\n'
@@ -92,7 +99,7 @@ do_remove() {
   fi
 
   if [[ "$(uname -s)" == Linux ]]; then
-    "${sudo_cmd[@]}" rm -f -- "$icon_svg" "$icon_png" "$desktop_file"
+    "${sudo_cmd[@]}" rm -f -- "$icon_svg" "$icon_png" "$icon_16" "$icon_32" "$desktop_file"
     refresh_desktop_caches
   fi
 }

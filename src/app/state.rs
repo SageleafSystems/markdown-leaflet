@@ -469,16 +469,16 @@ impl State {
 
     pub(crate) fn title(&self) -> String {
         match &self.mode {
-            Mode::Welcome => "Markdown Preview".to_string(),
+            Mode::Welcome => "Markdown Leaflet".to_string(),
             Mode::Folder {
                 selected: Some(doc),
                 ..
             } => format!(
-                "{} — Markdown Preview",
+                "{} — Markdown Leaflet",
                 doc.path.file_name().unwrap_or_default().to_string_lossy()
             ),
             Mode::Folder { root, .. } => format!(
-                "{} — Markdown Preview",
+                "{} — Markdown Leaflet",
                 root.file_name().unwrap_or_default().to_string_lossy()
             ),
         }

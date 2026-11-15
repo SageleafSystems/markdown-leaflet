@@ -1,4 +1,4 @@
-# Markdown Preview: image demo
+# Markdown Leaflet: image demo
 
 A longer document for trying out images next to ordinary text. Open the **repository folder** (`cargo run --locked -- .`) and pick this file from the sidebar, so the brand images below sit inside the open folder. Opening this file on its own limits images to its own folder, and the brand images will show as failures.
 
@@ -12,7 +12,7 @@ Images in a preview have to balance three things: they should look sharp at thei
 
 The horizontal logo is a 2200 × 600 PNG, much wider than the text column at most window sizes, so it should shrink to fit and keep its proportions:
 
-![Markdown Preview horizontal logo](../../../assets/brand/markdown-preview-logo.png)
+![Markdown Leaflet horizontal logo](../../../assets/brand/markdown-leaflet-logo.png)
 
 Resize the window, and open and close the gutters. The logo should follow the column width and never scale up past its natural size.
 
@@ -20,7 +20,7 @@ Resize the window, and open and close the gutters. The logo should follow the co
 
 The icon is a 1024 × 1024 PNG with transparent margins. It should sit at the column width at most, with the page color showing through the transparent corners:
 
-![Markdown Preview app icon](../../../assets/brand/markdown-preview-icon.png)
+![Markdown Leaflet app icon](../../../assets/brand/markdown-leaflet-icon.png)
 
 ## Natural size and small images
 
@@ -97,4 +97,4 @@ Search for the word *gradient* with Ctrl/⌘F. The count includes the alt text o
 - Animated GIFs show their first frame.
 - Editing only an image file does not refresh it until the Markdown file itself reloads.
 
-![The end: the logo again, at the bottom of a long page](../../../assets/brand/markdown-preview-logo.png)
+![The end: the logo again, at the bottom of a long page](../../../assets/brand/markdown-leaflet-logo.png)

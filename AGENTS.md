@@ -6,13 +6,13 @@ For each code change, run `cargo fmt --all -- --check`, `cargo clippy --locked -
 
 ## Issues and Gitea
 
-Gitea issues are the primary way this repo tracks work: features, UX fixes, and bugs. Check them before starting, work from one, and file a new issue for anything you find but do not fix. The repo is `SageleafSystems/markdown-preview-rust` on https://git.sageleafsystems.com. `origin` uses the SSH alias `gitea-sageleaf`, which covers git only; issues need the API through `tea`, logged in as `git.sageleafsystems.com`. Never print or store the access token.
+Gitea issues are the primary way this repo tracks work: features, UX fixes, and bugs. Check them before starting, work from one, and file a new issue for anything you find but do not fix. The repo is `SageleafSystems/markdown-leaflet` on https://git.sageleafsystems.com. `origin` uses the SSH alias `gitea-sageleaf`, which covers git only; issues need the API through `tea`, logged in as `git.sageleafsystems.com`. Never print or store the access token.
 
-- Always pass `--repo SageleafSystems/markdown-preview-rust`. `tea` cannot match the SSH-alias remote to its login, and prints a harmless "no login matched" note.
-- List and read: `tea issues list --repo … --state open`. For a body and its image attachments, use `tea api repos/SageleafSystems/markdown-preview-rust/issues/<n>`; screenshots download with `tea api -o <file> <attachment url>`.
+- Always pass `--repo SageleafSystems/markdown-leaflet`. `tea` cannot match the SSH-alias remote to its login, and prints a harmless "no login matched" note.
+- List and read: `tea issues list --repo … --state open`. For a body and its image attachments, use `tea api repos/SageleafSystems/markdown-leaflet/issues/<n>`; screenshots download with `tea api -o <file> <attachment url>`.
 - Create: `tea issues create --repo … -t "<title>" -d "<body>"`. Titles use a `feat:` or `UX:` prefix where it fits; add a `Kind/` label.
 - Status is tracked with labels, not the Development project board (Gitea's API cannot move board cards). Use `Status/In Progress` while working on an issue; remove it and close the issue when the fix is on `main`. Use `Status/Blocked` and `Status/Need More Info` as they read.
-- `tea issues edit -L <label>` reports success without applying the label. Add labels through the API using the label's id from `tea labels list`: `tea api -X POST repos/SageleafSystems/markdown-preview-rust/issues/<n>/labels -d '{"labels":[<id>]}'`. Remove one with `tea api -X DELETE …/issues/<n>/labels/<id>`.
+- `tea issues edit -L <label>` reports success without applying the label. Add labels through the API using the label's id from `tea labels list`: `tea api -X POST repos/SageleafSystems/markdown-leaflet/issues/<n>/labels -d '{"labels":[<id>]}'`. Remove one with `tea api -X DELETE …/issues/<n>/labels/<id>`.
 - Branch per issue off `main` (for example `issue-<n>-short-name`), and end the commit message body with `Refs #<n>`. When the work lands, comment with the fixing commit, remove the status label, and close the issue. Verify label and state changes by reading the issue back.
 
 ## Commit messages

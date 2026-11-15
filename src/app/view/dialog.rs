@@ -20,14 +20,14 @@ impl State {
         if matches!(dialog, Dialog::About) {
             content = content.push(
                 svg(svg::Handle::from_memory(
-                    include_bytes!("../../../assets/brand/markdown-preview-icon.svg").as_slice(),
+                    include_bytes!("../../../assets/brand/markdown-leaflet-icon.svg").as_slice(),
                 ))
                 .width(72)
                 .height(72),
             );
         }
         let (title, width): (&str, f32) = match dialog {
-            Dialog::About => ("About Markdown Preview", 390.0),
+            Dialog::About => ("About Markdown Leaflet", 390.0),
             Dialog::Shortcuts => ("Keyboard Shortcuts", 460.0),
             Dialog::NewItem | Dialog::ConfirmDelete | Dialog::ExternalLink => {
                 unreachable!("drawn above")

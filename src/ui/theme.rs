@@ -198,6 +198,12 @@ pub const fn colors(appearance: Appearance) -> Colors {
     appearance.colors
 }
 
+/// Whether the theme's window background is dark, so artwork can pick its light-on-dark variant.
+pub fn is_dark(appearance: Appearance) -> bool {
+    let bg = colors(appearance).background;
+    0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b < 0.5
+}
+
 pub fn palette(appearance: Appearance) -> iced::theme::Palette {
     let c = colors(appearance);
     iced::theme::Palette {
@@ -802,6 +808,19 @@ pub fn icon_button_ends(
             },
             ..button::Style::default()
         }
+    }
+}
+
+#[cfg(test)]
+mod is_dark_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_light_theme_is_light() {
+        assert!(!is_dark(Appearance::LIGHT));
+        assert!(is_dark(Appearance::DARK));
+        assert!(is_dark(Appearance::NORD));
+        assert!(is_dark(Appearance::SOLARIZED));
     }
 }
 

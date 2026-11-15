@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Builds "Markdown Preview.app" for macOS: a release binary, an .icns made from the brand icon,
+# Builds "Markdown Leaflet.app" for macOS: a release binary, an .icns made from the brand icon,
 # an Info.plist, and a code signature. Optionally wraps the bundle in a .dmg.
 #
-#   scripts/bundle-macos.sh           build and verify target/macos/Markdown Preview.app
-#   scripts/bundle-macos.sh dmg       also create target/macos/Markdown-Preview-<version>.dmg
+#   scripts/bundle-macos.sh           build and verify target/macos/Markdown Leaflet.app
+#   scripts/bundle-macos.sh dmg       also create target/macos/Markdown-Leaflet-<version>.dmg
 #
 # Environment:
 #   CODESIGN_IDENTITY   signing identity (e.g. "Developer ID Application: Name (TEAMID)").
 #                       Unset or "-" signs ad hoc: fine to run locally, but Gatekeeper warns
 #                       on other Macs. A real identity also enables the hardened runtime.
 #   TARGET              Rust target triple to build for (e.g. aarch64-apple-darwin).
-#   BUNDLE_ID           CFBundleIdentifier (default com.sageleafsystems.markdown-preview).
+#   BUNDLE_ID           CFBundleIdentifier (default com.sageleafsystems.markdown-leaflet).
 #
 # Notarization is not done here; it needs an Apple Developer account. After a signed .dmg:
 #   xcrun notarytool submit <dmg> --keychain-profile <profile> --wait
@@ -36,11 +36,13 @@ esac
 source_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd "$source_dir"
 
-binary_name=markdown-preview-rust
-app_title="Markdown Preview"
-bundle_id=${BUNDLE_ID:-com.sageleafsystems.markdown-preview}
+binary_name=markdown-leaflet
+app_title="Markdown Leaflet"
+bundle_id=${BUNDLE_ID:-com.sageleafsystems.markdown-leaflet}
 identity=${CODESIGN_IDENTITY:--}
-icon_source=assets/brand/markdown-preview-icon.png
+icon_source=assets/brand/markdown-leaflet-icon.png
+icon_16=assets/brand/markdown-leaflet-icon-16.png
+icon_32=assets/brand/markdown-leaflet-icon-32.png
 min_macos=11.0
 
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
@@ -71,18 +73,20 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
 # --- Icon ---------------------------------------------------------------------------------------
-# The brand PNG nearly fills its canvas. macOS app icons keep about 100 px of margin on a
-# 1024 px canvas (an 824 px artwork), so shrink it first or it looks oversized in the Dock.
+# The brand PNG is a 1024 px canvas with its own margin and shadow, as macOS app icons are drawn,
+# so it is used as the master unchanged.
 iconset="$work/AppIcon.iconset"
 mkdir "$iconset"
-master="$work/master.png"
-sips -z 824 824 "$icon_source" --out "$work/art.png" >/dev/null
-sips --padToHeightWidth 1024 1024 "$work/art.png" --out "$master" >/dev/null
+master="$icon_source"
 for size in 16 32 128 256 512; do
   sips -z "$size" "$size" "$master" --out "$iconset/icon_${size}x${size}.png" >/dev/null
   double=$((size * 2))
   sips -z "$double" "$double" "$master" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
+# The 16 and 32 px entries (and 16@2x) use the simplified icon, which stays legible at that size.
+cp "$icon_16" "$iconset/icon_16x16.png"
+cp "$icon_32" "$iconset/icon_16x16@2x.png"
+cp "$icon_32" "$iconset/icon_32x32.png"
 iconutil -c icns "$iconset" -o "$contents/Resources/AppIcon.icns"
 
 # --- Info.plist ---------------------------------------------------------------------------------
@@ -109,9 +113,9 @@ cat >"$contents/Info.plist" <<PLIST
     <dict>
       <key>CFBundleTypeName</key><string>Markdown document</string>
       <key>CFBundleTypeRole</key><string>Viewer</string>
-      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSHandlerRank</key><string>Default</string>
       <key>LSItemContentTypes</key>
-      <array><string>net.daringfireball.markdown</string></array>
+      <array><string>public.markdown</string><string>net.daringfireball.markdown</string></array>
       <key>CFBundleTypeExtensions</key>
       <array><string>md</string><string>markdown</string><string>mdown</string><string>mdx</string></array>
     </dict>
@@ -121,6 +125,22 @@ cat >"$contents/Info.plist" <<PLIST
       <key>LSHandlerRank</key><string>Alternate</string>
       <key>LSItemContentTypes</key>
       <array><string>public.folder</string></array>
+    </dict>
+  </array>
+  <key>UTImportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>net.daringfireball.markdown</string>
+      <key>UTTypeDescription</key><string>Markdown document</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.plain-text</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>md</string><string>markdown</string><string>mdown</string><string>mdx</string></array>
+        <key>public.mime-type</key>
+        <array><string>text/markdown</string></array>
+      </dict>
     </dict>
   </array>
   <key>NSHighResolutionCapable</key><true/>
@@ -153,7 +173,7 @@ printf 'App bundle: %s\n' "$app"
 
 # --- Disk image ---------------------------------------------------------------------------------
 if [[ $action == dmg ]]; then
-  dmg="$out_dir/Markdown-Preview-$version.dmg"
+  dmg="$out_dir/Markdown-Leaflet-$version.dmg"
   stage="$work/dmg"
   mkdir "$stage"
   cp -R "$app" "$stage/"

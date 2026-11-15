@@ -1,6 +1,6 @@
 # Architecture
 
-Markdown Preview is one Rust desktop binary built with `iced`. Its main boundary is between filesystem/document rules and the UI event loop.
+Markdown Leaflet is one Rust desktop binary built with `iced`. Its main boundary is between filesystem/document rules and the UI event loop.
 
 ```text
 path or file dialog ──→ folder scan ──→ folder browser ──→ selected path

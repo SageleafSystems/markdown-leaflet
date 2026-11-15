@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping improve Markdown Preview. For a bug or feature request, open a GitHub issue with the operating system, the behavior you saw, and a small Markdown example when relevant. Remove private content from examples and screenshots.
+Thanks for helping improve Markdown Leaflet. For a bug or feature request, open a GitHub issue with the operating system, the behavior you saw, and a small Markdown example when relevant. Remove private content from examples and screenshots.
 
 ## Development
 
@@ -21,7 +21,7 @@ The code map is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Folder navigati
 
 ## License and sign-off
 
-Markdown Preview is licensed under [GPL-3.0-or-later](LICENSE), copyright Sageleaf Systems. By contributing you agree that your work is released under the same license. There is no CLA; instead, certify the [Developer Certificate of Origin](https://developercertificate.org/) by signing off each commit:
+Markdown Leaflet is licensed under [GPL-3.0-or-later](LICENSE), copyright Sageleaf Systems. By contributing you agree that your work is released under the same license. There is no CLA; instead, certify the [Developer Certificate of Origin](https://developercertificate.org/) by signing off each commit:
 
 ```sh
 git commit -s -m "Describe the change"

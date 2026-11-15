@@ -96,12 +96,7 @@ impl LayoutPlan {
             .filter(|side| self.placement(*side) == Placement::Docked)
             .map(|side| self.width(side) + budget::gutter_overhead())
             .sum();
-        let gap = if self.right == Placement::Docked {
-            budget::RIGHT_GAP
-        } else {
-            0.0
-        };
-        (self.viewport.width - docked - budget::PREVIEW_PADDING - gap).max(0.0)
+        (self.viewport.width - docked - budget::PREVIEW_PADDING).max(0.0)
     }
 
     /// The widest `side` may be dragged while the preview keeps its minimum.
@@ -201,10 +196,7 @@ mod tests {
     #[test]
     fn text_measure_excludes_docked_gutters_only() {
         let both = at(1400.0, intent(true, true, GutterSide::Right));
-        assert_eq!(
-            both.text_measure(),
-            1400.0 - 260.0 - 360.0 - 32.0 - 28.0 - 8.0
-        );
+        assert_eq!(both.text_measure(), 1400.0 - 260.0 - 360.0 - 32.0 - 28.0);
         let none = at(1400.0, intent(false, false, GutterSide::Left));
         assert_eq!(none.text_measure(), 1372.0);
         let strip = at(600.0, intent(true, false, GutterSide::Left));

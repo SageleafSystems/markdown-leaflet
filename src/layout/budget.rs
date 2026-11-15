@@ -31,10 +31,6 @@ pub const SCROLLBAR_CLEARANCE: f32 = units(2.0);
 /// on the left and the 16 px beside the scrollbar on the right.
 pub const PREVIEW_PADDING: f32 = TEXT_INSET + SCROLLBAR_CLEARANCE;
 
-/// Space kept between the preview's scrollbar and a docked right gutter's card. It comes out of
-/// the preview pane, so it narrows the text column but not the gutter-fit rules.
-pub const RIGHT_GAP: f32 = UNIT;
-
 /// Layout width a docked gutter takes beyond its card: the outer margin plus the inner,
 /// resize-handle margin.
 pub fn gutter_overhead() -> f32 {
