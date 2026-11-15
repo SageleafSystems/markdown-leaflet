@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Folder tree selection, search, and keyboard navigation.
 
-use crate::app::{Message, Mode, NAV_DEBOUNCE, State};
+use crate::app::{Message, Mode, NAV_DEBOUNCE, SEARCH_INPUT, State};
 use crate::domain::folder::{FolderNode, NavEntry, matching_files, selection_target};
 use crate::gutter::GutterSide;
 use iced::Task;
@@ -37,6 +37,11 @@ impl State {
                     self.nav.invalidate_pending();
                 }
                 Task::none()
+            }
+            Message::SearchCleared => {
+                let cleared = self.update(Message::SearchChanged(String::new()));
+                // Clicking the × would otherwise leave the field unfocused; Escape keeps it.
+                Task::batch([cleared, iced::widget::operation::focus(SEARCH_INPUT)])
             }
             _ => unreachable!("navigation messages are routed by State::update"),
         }
@@ -200,6 +205,19 @@ mod tests {
         let _ = state.update_navigation(Message::SearchChanged("a".into()));
         state.gutters.reveal(GutterSide::Right);
         let _ = state.update_navigation(Message::SearchChanged(String::new()));
+        assert_eq!(state.gutters.active, GutterSide::Right);
+    }
+
+    #[test]
+    fn the_clear_button_empties_the_query_without_changing_the_active_panel() {
+        let mut state = folder_state();
+        let _ = state.update_navigation(Message::SearchChanged("abc".into()));
+        state.gutters.reveal(GutterSide::Right);
+        let _ = state.update_navigation(Message::SearchCleared);
+        let Mode::Folder { query, .. } = &state.mode else {
+            panic!("folder mode");
+        };
+        assert!(query.is_empty());
         assert_eq!(state.gutters.active, GutterSide::Right);
     }
 }

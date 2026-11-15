@@ -6,6 +6,7 @@ use crate::app::{Message, State};
 use iced::Task;
 
 mod context_menu;
+mod delete;
 mod files;
 mod find;
 mod gutters;
@@ -15,6 +16,7 @@ mod keyboard;
 mod layout;
 mod menu;
 mod navigation;
+mod new_item;
 mod selection;
 
 impl State {
@@ -34,8 +36,6 @@ impl State {
             Message::DismissDialog => self.update_menu(message),
             #[cfg(target_os = "macos")]
             Message::NativeMenuTick => self.update_menu(message),
-            #[cfg(target_os = "macos")]
-            Message::OpenRequested(..) => self.update_menu(message),
             Message::OpenRecent(..) => self.update_files(message),
             Message::OpenFileClicked => self.update_files(message),
             Message::OpenFolderClicked => self.update_files(message),
@@ -49,6 +49,7 @@ impl State {
             Message::NavCommit(..) => self.update_navigation(message),
             Message::ToggleFolder(..) => self.update_navigation(message),
             Message::SearchChanged(..) => self.update_navigation(message),
+            Message::SearchCleared => self.update_navigation(message),
             Message::FindChanged(..) => self.update_find(message),
             Message::FindNext => self.update_find(message),
             Message::FindPrevious => self.update_find(message),
@@ -76,7 +77,8 @@ impl State {
             Message::SidebarDragEnd => self.update_gutters(message),
             Message::ResizeZoneEntered(..) => self.update_gutters(message),
             Message::ResizeZoneExited(..) => self.update_gutters(message),
-            Message::ResizeFadeTick => self.update_gutters(message),
+            Message::AnimationTick => self.update_gutters(message),
+            Message::SearchFocused(..) => self.update_gutters(message),
             Message::WindowResized(..) => self.update_layout(message),
             Message::SelectionStarted(..) => self.update_selection(message),
             Message::SelectionExtended(..) => self.update_selection(message),
@@ -92,6 +94,26 @@ impl State {
             Message::CopyLink(..) => self.update_files(message),
             Message::ContextLinkPressed(..) => self.update_context_menu(message),
             Message::OpenContextMenu(..) => self.update_context_menu(message),
+            Message::NewMarkdownFile(..)
+            | Message::NewFolder(..)
+            | Message::RenameItem(..)
+            | Message::NewItemChanged(..)
+            | Message::NewItemSubmit
+            | Message::NewItemBlur
+            | Message::NewItemCancel
+            | Message::NewItemHover(..) => self.update_new_item(message),
+            Message::DeleteItem(..) | Message::ConfirmDelete | Message::CancelDelete => {
+                self.update_delete(message)
+            }
+            Message::RevealInFileManager(..)
+            | Message::OpenInNewWindow(..)
+            | Message::OpenExternally(..)
+            | Message::CopyPath(..) => self.update_files(message),
+            Message::OpenNewDropdown(..)
+            | Message::OpenRecentDropdown(..)
+            | Message::OpenFontDropdown(..)
+            | Message::OpenThemeDropdown(..)
+            | Message::OpenEditorDropdown(..) => self.update_context_menu(message),
             Message::ContextMenuPick(..) => self.update_context_menu(message),
             Message::DismissContextMenu | Message::ContextMenuInert => {
                 self.update_context_menu(message)

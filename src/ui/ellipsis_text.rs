@@ -43,6 +43,17 @@ impl EllipsisText {
         self.color = Some(color);
         self
     }
+
+    pub fn font(mut self, font: iced::Font) -> Self {
+        self.format.font = Some(font);
+        self
+    }
+
+    /// Takes the text's own width (up to what it is offered) instead of all of it.
+    pub fn shrink(mut self) -> Self {
+        self.format.width = Length::Shrink;
+        self
+    }
 }
 
 #[derive(Default)]

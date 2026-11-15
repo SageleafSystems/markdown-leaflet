@@ -56,6 +56,52 @@ impl iced::advanced::widget::Operation<Option<f32>> for LocateHeading {
     }
 }
 
+/// Fraction of the viewport height a page scroll moves, leaving a sliver of
+/// overlap so the reader keeps their place (the usual PageUp/PageDown feel).
+const PAGE_OVERLAP: f32 = 0.9;
+
+/// Scrolls the preview up or down by about one page, measured against its
+/// own viewport height rather than a fixed pixel count.
+pub struct PageScroll {
+    direction: f32,
+}
+
+impl PageScroll {
+    pub fn down() -> Self {
+        Self { direction: 1.0 }
+    }
+
+    pub fn up() -> Self {
+        Self { direction: -1.0 }
+    }
+}
+
+impl iced::advanced::widget::Operation for PageScroll {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) {
+        operate(self);
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&iced::advanced::widget::Id>,
+        bounds: iced::Rectangle,
+        content_bounds: iced::Rectangle,
+        _translation: iced::Vector,
+        state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        if id == Some(&iced::advanced::widget::Id::new(DOC_SCROLL)) {
+            state.scroll_by(
+                iced::advanced::widget::operation::scrollable::AbsoluteOffset {
+                    x: 0.0,
+                    y: self.direction * bounds.height * PAGE_OVERLAP,
+                },
+                bounds,
+                content_bounds,
+            );
+        }
+    }
+}
+
 /// Reads the preview's current vertical scroll offset.
 pub struct ReadScroll {
     offset: Option<f32>,

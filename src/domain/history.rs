@@ -40,6 +40,16 @@ impl History {
         self.index = self.entries.len() - 1;
     }
 
+    /// Repoints every entry at or inside `from` to the same place under `to`, after a file or
+    /// folder was renamed.
+    pub fn rename(&mut self, from: &std::path::Path, to: &std::path::Path) {
+        for entry in &mut self.entries {
+            if let Some(moved) = crate::domain::create::rebase(&entry.path, from, to) {
+                entry.path = moved;
+            }
+        }
+    }
+
     pub fn current(&self) -> Option<&Entry> {
         self.entries.get(self.index)
     }
@@ -80,6 +90,16 @@ impl History {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn renaming_a_file_repoints_its_entries() {
+        let mut history = History::default();
+        history.visit(PathBuf::from("/a.md"));
+        history.visit(PathBuf::from("/b.md"));
+        history.rename(std::path::Path::new("/a.md"), std::path::Path::new("/c.md"));
+        assert_eq!(history.entry(0).unwrap().path, PathBuf::from("/c.md"));
+        assert_eq!(history.entry(1).unwrap().path, PathBuf::from("/b.md"));
+    }
+
     use super::*;
 
     fn history(names: &[&str]) -> History {

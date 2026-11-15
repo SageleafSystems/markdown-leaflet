@@ -34,6 +34,8 @@ pub struct FindViewer<'a> {
     /// Relative line height of body text; headings and code derive theirs
     /// from it (see `layout::typography`).
     body_ratio: f32,
+    /// Font of body text, which selection hit-testing measures with when a leaf names none.
+    body_font: iced::Font,
     /// The document's loaded images; without it every image shows its alt text.
     images: Option<&'a ImageStore>,
 }
@@ -48,6 +50,12 @@ impl<'a> FindViewer<'a> {
     /// Sets the body line height, as a multiple of the font size.
     pub fn with_body_ratio(mut self, ratio: f32) -> Self {
         self.body_ratio = ratio;
+        self
+    }
+
+    /// Sets the font body text is set in.
+    pub fn with_font(mut self, font: iced::Font) -> Self {
+        self.body_font = font;
         self
     }
 
@@ -83,6 +91,7 @@ impl<'a> FindViewer<'a> {
             selection,
             drag,
             body_ratio: 1.3,
+            body_font: iced::Font::DEFAULT,
             images: None,
         }
     }
@@ -216,9 +225,17 @@ impl<'a> FindViewer<'a> {
         line_height: LineHeight,
         inner: impl Into<Element<'a, M>>,
     ) -> Element<'a, M> {
-        SelectableText::new(inner, spans, block, size, font, self.drag, M::from)
-            .line_height(line_height)
-            .into()
+        SelectableText::new(
+            inner,
+            spans,
+            block,
+            size,
+            font.or(Some(self.body_font)),
+            self.drag,
+            M::from,
+        )
+        .line_height(line_height)
+        .into()
     }
 
     /// The marker beside a list item, in the accent color and sharing the

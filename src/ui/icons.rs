@@ -39,6 +39,20 @@ pub const FILE: &str = r#"<path d="M14 2.5H7a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h10a2
 /// Folder and disclosure glyphs for the file tree.
 pub const FOLDER: &str =
     r#"<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>"#;
+/// Clock face for the recent-items menu.
+pub const HISTORY: &str =
+    r#"<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>"#;
+
+/// A capital T on a baseline, for the preview font menu.
+pub const FONT: &str = r#"<polyline points="5 8 5 5 19 5 19 8"/><line x1="12" y1="5" x2="12" y2="19"/><line x1="9" y1="19" x2="15" y2="19"/>"#;
+
+/// A circle half filled, for the theme cycle button.
+pub const THEME: &str =
+    r##"<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="#000"/>"##;
+
+/// A small filled corner triangle, marking a button whose right-click opens a dropdown.
+pub const CORNER_MARK: &str = r##"<path d="M22 8V22H8Z" fill="#000" stroke="none"/>"##;
+
 pub const CHEVRON_LEFT: &str = r#"<polyline points="15 6 9 12 15 18"/>"#;
 pub const CHEVRON_RIGHT: &str = r#"<polyline points="9 6 15 12 9 18"/>"#;
 pub const CHEVRON_DOWN: &str = r#"<polyline points="6 9 12 15 18 9"/>"#;
@@ -74,3 +88,6 @@ pub fn svg_icon<'a, Message: 'a>(fragment: &str, color: Color, size: f32) -> Ele
         .style(move |_theme, _status| svg::Style { color: Some(color) })
         .into()
 }
+
+/// A trash can, for moving a file to the Trash.
+pub const TRASH: &str = r#"<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>"#;

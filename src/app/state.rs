@@ -2,6 +2,7 @@
 use crate::actions::MenuAction;
 use crate::app::Message;
 use crate::config::{Config, ConfigError};
+use crate::domain::create::NewItem;
 use crate::domain::document::Document;
 use crate::domain::folder::expand_file_ancestors;
 use crate::domain::history::History;
@@ -9,6 +10,7 @@ use crate::domain::recent;
 use crate::domain::recent::{RecentItem, RecentKind};
 use crate::domain::selection::{BlockId, Selection};
 use crate::domain::workspace::{SelectionIssue, Workspace};
+use crate::gutter::motion::Eased;
 use crate::gutter::{GutterSide, GutterState};
 use crate::layout::{self, LayoutPlan, Viewport};
 use crate::platform::opener::{Opener, SystemOpener};
@@ -38,6 +40,10 @@ pub(crate) enum Mode {
 pub(crate) enum Dialog {
     About,
     Shortcuts,
+    /// Names the draft in `NavState::draft`; used when the tree has no room for an inline field.
+    NewItem,
+    /// Asks before moving `NavState::pending_delete` to the Trash.
+    ConfirmDelete,
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -56,6 +62,10 @@ pub(crate) struct State {
     pub(crate) opener: Box<dyn Opener>,
     pub(crate) appearance: Appearance,
     pub(crate) gutters: GutterState,
+    /// Whether the toolbar search field has keyboard focus, as last reported by `FocusWatch`.
+    pub(crate) search_focused: bool,
+    /// How far the search field has expanded over the title: 0 at rest, 1 when focused.
+    pub(crate) search_expand: Eased,
     pub(crate) viewport: Viewport,
     pub(crate) nav: NavState,
     pub(crate) recents: Vec<RecentItem>,
@@ -94,6 +104,12 @@ pub(crate) struct NavState {
     /// The preview's last read vertical scroll offset, read just before a
     /// navigation so the document being left can be restored later.
     pub(crate) scroll_y: f32,
+    /// A new file or folder being named; nothing exists on disk until it is committed.
+    pub(crate) draft: Option<NewItem>,
+    /// Whether the pointer is over the draft's field, so a press elsewhere can be told apart.
+    pub(crate) draft_hover: bool,
+    /// The file the delete dialog is asking about.
+    pub(crate) pending_delete: Option<PathBuf>,
 }
 
 impl NavState {
@@ -122,6 +138,10 @@ pub(crate) struct MenuState {
 /// An open right-click menu: where it was opened and what it offers.
 pub(crate) struct ContextMenu {
     pub(crate) position: Point,
+    /// For a dropdown, the right edge of the control it hangs from: when the menu would cross
+    /// the window's right edge it right-aligns to this instead of flipping a whole menu-width
+    /// left of the control.
+    pub(crate) anchor_right: Option<f32>,
     pub(crate) entries: Vec<ContextEntry>,
 }
 
@@ -129,11 +149,15 @@ pub(crate) struct ContextMenu {
 pub(crate) enum ContextEntry {
     /// A row; a `None` message renders it disabled.
     Item {
-        label: &'static str,
+        label: std::borrow::Cow<'static, str>,
         /// An `ui::icons` fragment drawn in the leading column.
         icon: Option<&'static str>,
         shortcut: Option<&'static str>,
+        /// Draws a check in the leading column when there is no icon.
+        checked: bool,
         message: Option<Message>,
+        /// Why the row is disabled; drawn as an (i) icon whose tooltip says it.
+        info: Option<std::borrow::Cow<'static, str>>,
     },
     Divider,
 }
@@ -200,6 +224,8 @@ impl State {
             opener: Box::new(SystemOpener),
             appearance,
             gutters: GutterState::default(),
+            search_focused: false,
+            search_expand: Eased::default(),
             viewport: Viewport::default(),
             nav: NavState::default(),
             recents: recent::load(),
@@ -234,6 +260,8 @@ impl State {
             opener: Box::new(SystemOpener),
             appearance: Appearance::DARK,
             gutters: GutterState::default(),
+            search_focused: false,
+            search_expand: Eased::default(),
             viewport: Viewport::default(),
             nav: NavState::default(),
             recents: Vec::new(),
@@ -319,6 +347,7 @@ impl State {
         });
         let selected_path = selected.as_ref().map(|doc| doc.path.clone());
         self.nav.expanded.clear();
+        self.nav.draft = None;
         if let Some(doc) = &selected_path {
             expand_file_ancestors(&root, doc, &mut self.nav.expanded);
         }
@@ -368,11 +397,50 @@ impl State {
     /// The document currently on screen, regardless of mode — used by the
     /// toolbar actions (Open With, Share, Inspector) that don't care how
     /// the user got here.
+    /// The open folder's root, when a folder (or a file's parent) is open.
+    pub(crate) fn root(&self) -> Option<&std::path::Path> {
+        match &self.mode {
+            Mode::Welcome => None,
+            Mode::Folder { root, .. } => Some(root),
+        }
+    }
+
     pub(crate) fn current_document(&self) -> Option<&Document> {
         match &self.mode {
             Mode::Welcome => None,
             Mode::Folder { selected, .. } => selected.as_ref(),
         }
+    }
+
+    /// The active input surfaces, innermost first, for `keymap::resolve`.
+    /// Mirrors today's Escape precedence: a context/app menu closes before
+    /// a dialog would, and either closes before the Find bar or a leftover
+    /// selection. `View` and `Global` are always present.
+    pub(crate) fn input_scopes(&self) -> Vec<crate::domain::keymap::Scope> {
+        use crate::domain::keymap::Scope;
+        let mut scopes = Vec::with_capacity(5);
+        #[cfg(not(target_os = "macos"))]
+        let menu_open =
+            self.menus.context.is_some() || self.menus.active.is_some() || self.menus.recent_open;
+        #[cfg(target_os = "macos")]
+        let menu_open = self.menus.context.is_some();
+        if menu_open {
+            scopes.push(Scope::Menu);
+        }
+        if self.menus.dialog.is_some() {
+            scopes.push(Scope::Dialog);
+        }
+        // The focused search field is the keyboard's innermost surface after a menu or dialog,
+        // so it also outranks an open Find bar.
+        if self.search_focused {
+            scopes.push(Scope::Search);
+        }
+        if self.find.visible {
+            scopes.push(Scope::Find);
+        }
+        scopes.push(Scope::View);
+        scopes.push(Scope::Global);
+        scopes
     }
 
     /// Clears any selection and recomputes `leaves` from the current

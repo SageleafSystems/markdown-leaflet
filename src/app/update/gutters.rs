@@ -2,15 +2,50 @@
 //! Side gutters: visibility, tabs, and resizing.
 
 use crate::app::{Message, State};
-use crate::gutter::{GutterSide, ResizeDrag, resize};
+use crate::app::{SEARCH_COLLAPSE_DURATION, SEARCH_EXPAND_DURATION};
+use crate::gutter::motion::Easing;
+use crate::gutter::{GutterSide, Held, ResizeDrag, resize};
+use crate::layout::{Placement, budget};
 use iced::Task;
 
 impl State {
+    /// Whether a card in this placement slides. The compact strip is not a card, and a disabled
+    /// `[animation]` setting makes every change instant.
+    fn slides(&self, placement: Placement) -> bool {
+        self.config.animation.enabled && matches!(placement, Placement::Docked | Placement::Overlay)
+    }
+
+    /// Starts `side`'s card sliding out of the window, if the plan shows it as a card. Call it
+    /// before the gutter is closed, while the plan still has the card.
+    fn slide_out(&mut self, side: GutterSide) {
+        let plan = self.layout_plan();
+        let placement = plan.placement(side);
+        if self.slides(placement) {
+            self.gutters.slide_close(
+                side,
+                Held {
+                    placement,
+                    width: plan.width(side),
+                },
+            );
+        }
+    }
+
+    /// Opens `side` and, if that brings in a card that was not shown, slides it in.
+    fn reveal_with_slide(&mut self, side: GutterSide) {
+        let was_shown = self.layout_plan().shows(side);
+        self.gutters.reveal(side);
+        if !was_shown && self.slides(self.layout_plan().placement(side)) {
+            self.gutters.slide_open(side);
+        }
+    }
+
     pub(crate) fn update_gutters(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::TogglePanel(side) => {
                 let plan = self.layout_plan();
                 if plan.shows(side) {
+                    self.slide_out(side);
                     self.gutters.close(side);
                     // The other gutter may be open but squeezed out of the window. Closing
                     // the one in view must not make it pop up in its place.
@@ -18,13 +53,13 @@ impl State {
                         self.gutters.close(side.other());
                     }
                 } else {
-                    self.gutters.reveal(side);
+                    self.reveal_with_slide(side);
                 }
                 Task::none()
             }
             Message::SelectRightTab(tab) => {
                 self.gutters.right_tab = tab;
-                self.gutters.reveal(GutterSide::Right);
+                self.reveal_with_slide(GutterSide::Right);
                 Task::none()
             }
             Message::ResizeDragStart(side, origin_x) => {
@@ -50,6 +85,7 @@ impl State {
                         cursor_x,
                         direction,
                         drag.max_width,
+                        budget::min_width(drag.side),
                     );
                     self.gutters.set_width(drag.side, width);
                 }
@@ -57,7 +93,11 @@ impl State {
             }
             Message::SidebarDragEnd => {
                 if let Some(drag) = self.gutters.drag.take() {
-                    let settled = resize::settle(self.gutters.width(drag.side), drag.max_width);
+                    let settled = resize::settle(
+                        self.gutters.width(drag.side),
+                        drag.max_width,
+                        budget::min_width(drag.side),
+                    );
                     self.gutters.set_width(drag.side, settled);
                 }
                 for side in [GutterSide::Left, GutterSide::Right] {
@@ -81,8 +121,29 @@ impl State {
                 );
                 Task::none()
             }
-            Message::ResizeFadeTick => {
-                self.gutters.advance_cues();
+            Message::AnimationTick => {
+                self.gutters.advance_animations();
+                self.search_expand.advance(std::time::Instant::now());
+                Task::none()
+            }
+            Message::SearchFocused(focused) => {
+                self.search_focused = focused;
+                let target = if focused { 1.0 } else { 0.0 };
+                if self.config.animation.enabled {
+                    let (duration, easing) = if focused {
+                        (SEARCH_EXPAND_DURATION, Easing::Out)
+                    } else {
+                        (SEARCH_COLLAPSE_DURATION, Easing::InOut)
+                    };
+                    self.search_expand.set_target(
+                        target,
+                        std::time::Instant::now(),
+                        duration,
+                        easing,
+                    );
+                } else {
+                    self.search_expand.snap_to(target);
+                }
                 Task::none()
             }
             _ => unreachable!("gutters messages are routed by State::update"),
@@ -102,6 +163,73 @@ mod tests {
         state.gutters.inspector_visible = true;
         state.gutters.active = active;
         state
+    }
+
+    #[test]
+    fn focusing_the_search_starts_expanding_it_and_blurring_turns_it_back() {
+        let mut state = State::blank();
+        assert_eq!(state.search_expand.value(), 0.0);
+        let _ = state.update_gutters(Message::SearchFocused(true));
+        assert!(state.search_focused);
+        assert!(state.search_expand.is_animating());
+        // The expansion eases in; it is not a jump.
+        assert_eq!(state.search_expand.value(), 0.0);
+        let _ = state.update_gutters(Message::SearchFocused(false));
+        assert!(!state.search_focused);
+        assert!(!state.search_expand.is_animating(), "it never left rest");
+    }
+
+    #[test]
+    fn disabling_animation_makes_the_search_expand_instantly() {
+        let mut state = State::blank();
+        state.config.animation.enabled = false;
+        let _ = state.update_gutters(Message::SearchFocused(true));
+        assert_eq!(state.search_expand.value(), 1.0);
+        assert!(!state.search_expand.is_animating());
+        let _ = state.update_gutters(Message::SearchFocused(false));
+        assert_eq!(state.search_expand.value(), 0.0);
+    }
+
+    #[test]
+    fn closing_a_docked_card_holds_it_while_it_slides_out() {
+        let mut state = state(1400.0, GutterSide::Left);
+        let _ = state.update_gutters(Message::TogglePanel(GutterSide::Left));
+        assert!(!state.layout_plan().shows(GutterSide::Left));
+        let held = state.gutters.slide_held(GutterSide::Left).expect("held");
+        assert_eq!(held.placement, Placement::Docked);
+        assert_eq!(held.width, state.gutters.sidebar_width);
+        assert!(state.gutters.is_animating());
+    }
+
+    #[test]
+    fn opening_a_card_slides_it_in_and_toggling_again_reverses_it() {
+        let mut state = state(1400.0, GutterSide::Left);
+        state.gutters.sidebar_visible = false;
+        let _ = state.update_gutters(Message::TogglePanel(GutterSide::Left));
+        assert!(state.gutters.is_animating());
+        assert!(state.gutters.slide_held(GutterSide::Left).is_none());
+        // Toggling mid-slide closes it again, still moving from where it was.
+        let _ = state.update_gutters(Message::TogglePanel(GutterSide::Left));
+        assert!(state.gutters.slide_held(GutterSide::Left).is_some());
+    }
+
+    #[test]
+    fn the_compact_strip_never_slides() {
+        let mut state = state(600.0, GutterSide::Left);
+        let _ = state.update_gutters(Message::TogglePanel(GutterSide::Left));
+        assert!(!state.gutters.is_animating());
+        let _ = state.update_gutters(Message::TogglePanel(GutterSide::Left));
+        assert!(!state.gutters.is_animating());
+    }
+
+    #[test]
+    fn disabling_animation_makes_toggles_instant() {
+        let mut state = state(1400.0, GutterSide::Left);
+        state.config.animation.enabled = false;
+        let _ = state.update_gutters(Message::TogglePanel(GutterSide::Left));
+        let _ = state.update_gutters(Message::TogglePanel(GutterSide::Left));
+        assert!(!state.gutters.is_animating());
+        assert!(state.gutters.slide_held(GutterSide::Left).is_none());
     }
 
     #[test]
@@ -158,6 +286,6 @@ mod tests {
     fn drag_budget_comes_from_the_stored_viewport() {
         let mut state = state(1120.0, GutterSide::Left);
         let _ = state.update_gutters(Message::ResizeDragStart(GutterSide::Right, 500.0));
-        assert_eq!(state.gutters.drag.map(|d| d.max_width), Some(424.0));
+        assert_eq!(state.gutters.drag.map(|d| d.max_width), Some(408.0));
     }
 }

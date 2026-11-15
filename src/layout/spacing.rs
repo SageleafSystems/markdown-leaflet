@@ -28,6 +28,17 @@ pub const GAP_SECTION: f32 = units(2.0);
 pub const CONTROL_PAD_V: f32 = UNIT;
 /// Horizontal padding inside a toolbar-height control with a text label.
 pub const CONTROL_PAD_H: f32 = units(1.5);
+/// Border width of the well behind the toolbar's left icon cluster.
+pub const WELL_BORDER: f32 = 1.0;
+/// Padding between that well's border and its buttons: deliberately tight, so off the grid.
+pub const WELL_PAD: f32 = 2.0;
+/// How far the well extends beyond its buttons on every side. Callers shave this much off the
+/// padding around the well so the buttons themselves stay put.
+pub const WELL_INSET: f32 = WELL_BORDER + WELL_PAD;
+/// The toolbar's search field at rest, in a full-width toolbar.
+pub const SEARCH_WIDTH: f32 = units(27.5);
+/// The widest the toolbar's document title grows.
+pub const TITLE_MAX_WIDTH: f32 = units(30.0);
 /// Space between a tooltip and the control it describes.
 pub const TOOLTIP_GAP: f32 = UNIT;
 /// Padding inside a gutter card.
@@ -60,6 +71,9 @@ pub mod menu {
 
 /// Sizes for the file tree, outline, and file chips. These are tighter than the grid.
 pub mod list {
+    /// Padding between a list card's edge and its rows. Rows carry their own 8 px, so this keeps
+    /// the highlight one unit from the card and the content two.
+    pub const CARD_PAD: f32 = super::UNIT;
     /// Gap between rows.
     pub const ROW_GAP: f32 = 2.0;
     /// Padding inside a file or folder row: vertical, horizontal.
@@ -67,7 +81,14 @@ pub mod list {
     /// Padding inside an outline heading row.
     pub const HEADING_ROW_PAD: [f32; 2] = [7.0, 8.0];
     /// Indent per folder level in the file tree.
-    pub const TREE_INDENT: f32 = 14.0;
+    pub const TREE_INDENT: f32 = super::units(2.0);
+    /// Gap between rows of the file tree, so neighbouring highlights stay distinct.
+    pub const TREE_ROW_GAP: f32 = super::HALF;
+    /// Width of a folder's chevron, and the blank slot that keeps a file's icon in line with
+    /// the folder icons beside it.
+    pub const CHEVRON_SLOT: f32 = 12.0;
+    /// Width of the file or folder icon column; the file icon is centred in it.
+    pub const ICON_SLOT: f32 = super::units(2.0);
     /// Indent per heading level in the outline.
     pub const HEADING_INDENT: f32 = 12.0;
     /// Padding inside one chip in the compact file strip.

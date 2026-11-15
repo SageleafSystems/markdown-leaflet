@@ -29,6 +29,16 @@ impl RecentItem {
         format!("{kind}: {name} — {}", parent.display())
     }
 
+    /// The file or folder name, shortened to fit a menu row; the kind is shown by an icon.
+    pub fn short_name(&self) -> String {
+        let name = self.path.file_name().unwrap_or_default().to_string_lossy();
+        let mut short = name.chars().take(24).collect::<String>();
+        if name.chars().count() > 24 {
+            short.push('…');
+        }
+        short
+    }
+
     /// Keep recent entries identifiable without letting a long path size every menu.
     pub fn compact_label(&self) -> String {
         let name = self.path.file_name().unwrap_or_default().to_string_lossy();

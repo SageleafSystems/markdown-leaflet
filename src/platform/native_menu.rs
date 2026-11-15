@@ -2,8 +2,10 @@
 //! macOS menu bar adapter. All actions still flow through `State::update`.
 
 use crate::actions::MenuAction;
-use crate::config::AppearanceChoice;
+use crate::config::{AppearanceChoice, FontChoice};
+use crate::domain::keymap::{self, Command, KeyName};
 use crate::domain::recent::RecentItem;
+use muda::accelerator::{Accelerator, CMD_OR_CTRL, Code, Modifiers};
 use muda::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use std::cell::{Cell, RefCell};
 
@@ -22,6 +24,81 @@ fn item(id: &'static str, label: &'static str) -> MenuItem {
     MenuItem::with_id(id, label, true, None)
 }
 
+/// A menu item with its accelerator taken from `command`'s keymap chord,
+/// when it has one that a menu accelerator can express (a single printable
+/// key, as today's commands all use).
+fn item_for(id: &'static str, label: &'static str, command: Command) -> MenuItem {
+    MenuItem::with_id(id, label, true, accelerator_for(command))
+}
+
+fn accelerator_for(command: Command) -> Option<Accelerator> {
+    let chord = keymap::chord_for(command)?;
+    let KeyName::Char(c) = chord.key else {
+        return None;
+    };
+    let code = match c {
+        'a'..='z' => {
+            const LETTERS: [Code; 26] = [
+                Code::KeyA,
+                Code::KeyB,
+                Code::KeyC,
+                Code::KeyD,
+                Code::KeyE,
+                Code::KeyF,
+                Code::KeyG,
+                Code::KeyH,
+                Code::KeyI,
+                Code::KeyJ,
+                Code::KeyK,
+                Code::KeyL,
+                Code::KeyM,
+                Code::KeyN,
+                Code::KeyO,
+                Code::KeyP,
+                Code::KeyQ,
+                Code::KeyR,
+                Code::KeyS,
+                Code::KeyT,
+                Code::KeyU,
+                Code::KeyV,
+                Code::KeyW,
+                Code::KeyX,
+                Code::KeyY,
+                Code::KeyZ,
+            ];
+            LETTERS[(c as u8 - b'a') as usize]
+        }
+        '0'..='9' => {
+            const DIGITS: [Code; 10] = [
+                Code::Digit0,
+                Code::Digit1,
+                Code::Digit2,
+                Code::Digit3,
+                Code::Digit4,
+                Code::Digit5,
+                Code::Digit6,
+                Code::Digit7,
+                Code::Digit8,
+                Code::Digit9,
+            ];
+            DIGITS[(c as u8 - b'0') as usize]
+        }
+        '/' => Code::Slash,
+        _ => return None,
+    };
+    let mut mods = Modifiers::empty();
+    if chord.primary {
+        mods |= CMD_OR_CTRL;
+    }
+    if chord.shift {
+        mods |= Modifiers::SHIFT;
+    }
+    if chord.alt {
+        mods |= Modifiers::ALT;
+    }
+    Some(Accelerator::new(Some(mods), code))
+}
+
 /// Installs the menu bar once. Call it after the event loop has launched:
 /// winit replaces the main menu with its own default when launching, so a
 /// menu installed during startup is lost.
@@ -34,22 +111,38 @@ pub fn install(recents: &[RecentItem]) {
         let app = Submenu::new("Markdown Preview", true);
         app.append(&item("about", "About Markdown Preview"))?;
         app.append(&PredefinedMenuItem::separator())?;
-        app.append(&item("quit", "Quit Markdown Preview"))?;
+        app.append(&item_for("quit", "Quit Markdown Preview", Command::Quit))?;
         menu.append(&app)?;
 
         let file = Submenu::new("File", true);
-        file.append(&item("open_file", "Open File…"))?;
-        file.append(&item("open_folder", "Open Folder…"))?;
+        file.append(&item_for("open_file", "Open File…", Command::OpenFile))?;
+        file.append(&item_for(
+            "open_folder",
+            "Open Folder…",
+            Command::OpenFolder,
+        ))?;
         let recent = Submenu::new("Open Recent", true);
         file.append(&recent)?;
         file.append(&PredefinedMenuItem::separator())?;
-        file.append(&item("close_current", "Close Current"))?;
+        file.append(&item_for(
+            "close_current",
+            "Close Current",
+            Command::CloseCurrent,
+        ))?;
         menu.append(&file)?;
 
         let view = Submenu::new("View", true);
-        view.append(&item("show_files", "Show Files"))?;
-        view.append(&item("show_outline", "Show Outline"))?;
-        view.append(&item("show_details", "Show Details"))?;
+        view.append(&item_for("show_files", "Show Files", Command::ToggleFiles))?;
+        view.append(&item_for(
+            "show_outline",
+            "Show Outline",
+            Command::ShowOutline,
+        ))?;
+        view.append(&item_for(
+            "show_details",
+            "Show Details",
+            Command::ShowDetails,
+        ))?;
         view.append(&PredefinedMenuItem::separator())?;
         let appearance = Submenu::new("Appearance", true);
         appearance.append(&item("appearance_system", "System"))?;
@@ -58,11 +151,25 @@ pub fn install(recents: &[RecentItem]) {
         appearance.append(&item("appearance_nord", "Nord"))?;
         appearance.append(&item("appearance_solarized", "Solarized"))?;
         view.append(&appearance)?;
-        view.append(&item("reload_theme", "Reload Theme"))?;
+        let font = Submenu::new("Preview Font", true);
+        font.append(&item("font_system", "System"))?;
+        font.append(&item("font_sans", "Sans"))?;
+        font.append(&item("font_serif", "Serif"))?;
+        font.append(&item("font_mono", "Mono"))?;
+        view.append(&font)?;
+        view.append(&item_for(
+            "reload_theme",
+            "Reload Theme",
+            Command::ReloadTheme,
+        ))?;
         menu.append(&view)?;
 
         let help = Submenu::new("Help", true);
-        help.append(&item("shortcuts", "Keyboard Shortcuts"))?;
+        help.append(&item_for(
+            "shortcuts",
+            "Keyboard Shortcuts",
+            Command::ShowShortcuts,
+        ))?;
         menu.append(&help)?;
         menu.init_for_nsapp();
         Ok(NativeMenu {
@@ -116,6 +223,10 @@ pub fn next_action(recents: &[RecentItem]) -> Option<MenuAction> {
         "appearance_dark" => MenuAction::Appearance(AppearanceChoice::Dark),
         "appearance_nord" => MenuAction::Appearance(AppearanceChoice::Nord),
         "appearance_solarized" => MenuAction::Appearance(AppearanceChoice::Solarized),
+        "font_system" => MenuAction::PreviewFont(FontChoice::System),
+        "font_sans" => MenuAction::PreviewFont(FontChoice::Sans),
+        "font_serif" => MenuAction::PreviewFont(FontChoice::Serif),
+        "font_mono" => MenuAction::PreviewFont(FontChoice::Mono),
         "reload_theme" => MenuAction::ReloadTheme,
         "shortcuts" => MenuAction::Shortcuts,
         _ => {

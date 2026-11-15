@@ -4,8 +4,13 @@
 //! A new menu is a `ContextTarget` variant plus a builder below; views open
 //! it by wrapping an element in `ui::context_area::ContextArea`.
 
+use crate::actions::MenuAction;
 use crate::app::{ContextEntry, ContextMenu, ContextTarget, Message, State};
-use crate::ui::icons;
+use crate::config::{AppearanceChoice, FontChoice};
+use crate::domain::create;
+use crate::domain::editors::EDITORS;
+use crate::domain::recent::{RecentItem, RecentKind};
+use crate::ui::{anchor_area, icons};
 use iced::Task;
 use iced::widget::markdown;
 use std::path::PathBuf;
@@ -24,7 +29,17 @@ impl State {
             Message::OpenContextMenu(target, position) => {
                 let link = self.menus.context_link.take();
                 let image = self.menus.context_image.take();
+                let root = self.root().map(PathBuf::from);
                 let entries = match (target, image) {
+                    (ContextTarget::NavFile(path), _) => file_entries(path),
+                    (ContextTarget::NavFolder(path), _) => {
+                        let blocker = create::folder_blocker(&path);
+                        folder_entries(path, blocker)
+                    }
+                    (ContextTarget::NavBlank, _) => match root {
+                        Some(root) => new_entries(root),
+                        None => return Task::none(),
+                    },
                     (ContextTarget::Preview, Some(path)) => image_entries(path),
                     (ContextTarget::Preview, None) => preview_entries(
                         link,
@@ -32,7 +47,40 @@ impl State {
                         !self.leaves.is_empty(),
                     ),
                 };
-                self.menus.context = Some(ContextMenu { position, entries });
+                self.menus.context = Some(ContextMenu {
+                    position,
+                    anchor_right: None,
+                    entries,
+                });
+                Task::none()
+            }
+            Message::OpenRecentDropdown(bounds) => {
+                self.menus.context = Some(dropdown(bounds, recent_entries(&self.recents)));
+                Task::none()
+            }
+            Message::OpenNewDropdown(bounds) => {
+                if let Some(root) = self.root().map(PathBuf::from) {
+                    // The button sits at the bottom of the nav, so the menu opens upward: `place`
+                    // flips a menu that would run past the window above the point it is given.
+                    let mut menu = dropdown(bounds, new_entries(root));
+                    menu.position.y = bounds.y - anchor_area::DROPDOWN_GAP;
+                    self.menus.context = Some(menu);
+                }
+                Task::none()
+            }
+            Message::OpenFontDropdown(bounds) => {
+                self.menus.context = Some(dropdown(bounds, font_entries(self.config.preview.font)));
+                Task::none()
+            }
+            Message::OpenThemeDropdown(bounds) => {
+                self.menus.context = Some(dropdown(
+                    bounds,
+                    theme_entries(self.config.theme.appearance),
+                ));
+                Task::none()
+            }
+            Message::OpenEditorDropdown(bounds) => {
+                self.menus.context = Some(dropdown(bounds, editor_entries()));
                 Task::none()
             }
             Message::ContextMenuPick(index) => {
@@ -66,11 +114,223 @@ fn item(
     message: Option<Message>,
 ) -> ContextEntry {
     ContextEntry::Item {
-        label,
+        label: label.into(),
         icon: Some(icon),
         shortcut,
+        checked: false,
         message,
+        info: None,
     }
+}
+
+/// Rows that create something new in `dir`.
+fn new_entries(dir: PathBuf) -> Vec<ContextEntry> {
+    vec![
+        item(
+            "New Markdown File",
+            icons::FILE,
+            None,
+            Some(Message::NewMarkdownFile(dir.clone())),
+        ),
+        item(
+            "New Folder",
+            icons::FOLDER,
+            None,
+            Some(Message::NewFolder(dir)),
+        ),
+    ]
+}
+
+fn reveal_label() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "Show in Finder"
+    } else if cfg!(target_os = "windows") {
+        "Show in Explorer"
+    } else {
+        "Show in File Manager"
+    }
+}
+
+/// A Rename or Trash row that is disabled, with an explanation, when `blocker` holds one.
+fn change_item(
+    label: &'static str,
+    icon: &'static str,
+    shortcut: &'static str,
+    message: Message,
+    blocker: &Option<String>,
+) -> ContextEntry {
+    ContextEntry::Item {
+        label: label.into(),
+        icon: Some(icon),
+        shortcut: Some(shortcut),
+        checked: false,
+        message: blocker.is_none().then_some(message),
+        info: blocker.clone().map(Into::into),
+    }
+}
+
+/// The menu for a right-clicked folder row. Renaming and trashing it are offered only when it
+/// holds nothing but Markdown; `blocker` says why not.
+fn folder_entries(path: PathBuf, blocker: Option<String>) -> Vec<ContextEntry> {
+    let mut entries = new_entries(path.clone());
+    entries.extend([
+        ContextEntry::Divider,
+        item(
+            reveal_label(),
+            icons::FOLDER,
+            None,
+            Some(Message::RevealInFileManager(path.clone())),
+        ),
+        item(
+            "Copy Path",
+            icons::COPY,
+            None,
+            Some(Message::CopyPath(path.clone())),
+        ),
+        ContextEntry::Divider,
+        change_item(
+            "Rename…",
+            icons::EDIT,
+            "F2",
+            Message::RenameItem(path.clone()),
+            &blocker,
+        ),
+        change_item(
+            "Move to Trash",
+            icons::TRASH,
+            "Delete",
+            Message::DeleteItem(path),
+            &blocker,
+        ),
+    ]);
+    entries
+}
+
+/// The menu for a right-clicked file row.
+fn file_entries(path: PathBuf) -> Vec<ContextEntry> {
+    vec![
+        item(
+            reveal_label(),
+            icons::FOLDER,
+            None,
+            Some(Message::RevealInFileManager(path.clone())),
+        ),
+        ContextEntry::Divider,
+        item(
+            "Open in New Window",
+            icons::SIDEBAR,
+            None,
+            Some(Message::OpenInNewWindow(path.clone())),
+        ),
+        item(
+            "Open with Default App",
+            icons::EXTERNAL,
+            None,
+            Some(Message::OpenExternally(path.clone())),
+        ),
+        ContextEntry::Divider,
+        item(
+            "Rename…",
+            icons::EDIT,
+            Some("F2"),
+            Some(Message::RenameItem(path.clone())),
+        ),
+        item(
+            "Copy Path",
+            icons::COPY,
+            None,
+            Some(Message::CopyPath(path.clone())),
+        ),
+        ContextEntry::Divider,
+        item(
+            "Move to Trash",
+            icons::TRASH,
+            Some("Delete"),
+            Some(Message::DeleteItem(path)),
+        ),
+    ]
+}
+
+/// The toolbar's Recent dropdown: one row per remembered file or folder, led by its kind's icon.
+fn recent_entries(recents: &[RecentItem]) -> Vec<ContextEntry> {
+    if recents.is_empty() {
+        return vec![ContextEntry::Item {
+            label: "No recent items".into(),
+            icon: Some(icons::HISTORY),
+            shortcut: None,
+            checked: false,
+            message: None,
+            info: None,
+        }];
+    }
+    recents
+        .iter()
+        .map(|item| ContextEntry::Item {
+            label: item.short_name().into(),
+            icon: Some(match item.kind {
+                RecentKind::File => icons::FILE,
+                RecentKind::Folder => icons::FOLDER,
+            }),
+            shortcut: None,
+            checked: false,
+            message: Some(Message::OpenRecent(item.clone())),
+            info: None,
+        })
+        .collect()
+}
+
+/// A menu hung beneath the control at `bounds`.
+fn dropdown(bounds: iced::Rectangle, entries: Vec<ContextEntry>) -> ContextMenu {
+    ContextMenu {
+        position: anchor_area::dropdown_origin(bounds),
+        anchor_right: Some(bounds.x + bounds.width),
+        entries,
+    }
+}
+
+/// The toolbar's Open With dropdown: one row per editor.
+fn editor_entries() -> Vec<ContextEntry> {
+    EDITORS
+        .iter()
+        .map(|editor| ContextEntry::Item {
+            label: editor.name.into(),
+            icon: None,
+            shortcut: None,
+            checked: false,
+            message: Some(Message::OpenWith(editor.clone())),
+            info: None,
+        })
+        .collect()
+}
+
+/// The toolbar's Font dropdown: one row per preview font, the current one checked.
+fn font_entries(current: FontChoice) -> Vec<ContextEntry> {
+    FontChoice::ALL
+        .into_iter()
+        .map(|choice| ContextEntry::Item {
+            label: format!("{} · {}", choice.label(), choice.family()).into(),
+            icon: None,
+            shortcut: None,
+            checked: choice == current,
+            message: Some(Message::MenuAction(MenuAction::PreviewFont(choice))),
+            info: None,
+        })
+        .collect()
+}
+
+/// The toolbar's Theme dropdown: one row per appearance, the current one checked.
+fn theme_entries(current: AppearanceChoice) -> Vec<ContextEntry> {
+    AppearanceChoice::ALL
+        .into_iter()
+        .map(|choice| ContextEntry::Item {
+            label: choice.label().into(),
+            icon: None,
+            shortcut: None,
+            checked: choice == current,
+            message: Some(Message::MenuAction(MenuAction::Appearance(choice))),
+            info: None,
+        })
+        .collect()
 }
 
 /// The menu for a right-clicked image.
@@ -158,14 +418,132 @@ fn preview_entries(
 mod tests {
     use super::*;
 
+    #[test]
+    fn nav_menus_offer_the_issue_38_actions() {
+        let dir = || PathBuf::from("/a/docs");
+        assert_eq!(
+            labels(&new_entries(dir())),
+            vec![("New Markdown File", true), ("New Folder", true)]
+        );
+        let folder_menu = folder_entries(dir(), None);
+        let folder = labels(&folder_menu);
+        assert_eq!(folder.len(), 8);
+        assert_eq!(folder[0].0, "New Markdown File");
+        assert_eq!(folder[4], ("Copy Path", true));
+        assert_eq!(folder[6], ("Rename…", true));
+        assert_eq!(folder[7], ("Move to Trash", true));
+        let file_menu = file_entries(PathBuf::from("/a/docs/x.md"));
+        let file = labels(&file_menu);
+        assert_eq!(
+            file.iter().map(|(label, _)| *label).collect::<Vec<_>>(),
+            [
+                reveal_label(),
+                "—",
+                "Open in New Window",
+                "Open with Default App",
+                "—",
+                "Rename…",
+                "Copy Path",
+                "—",
+                "Move to Trash"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_folder_with_other_files_gets_disabled_rename_and_trash_with_an_explanation() {
+        let menu = folder_entries(PathBuf::from("/a/docs"), Some("because".into()));
+        let labelled = labels(&menu);
+        assert_eq!(labelled[6], ("Rename…", false));
+        assert_eq!(labelled[7], ("Move to Trash", false));
+        for entry in &menu[6..] {
+            assert!(matches!(
+                entry,
+                ContextEntry::Item { info: Some(text), .. } if text == "because"
+            ));
+        }
+        // Creating and revealing stay available.
+        assert_eq!(labelled[0], ("New Markdown File", true));
+        assert!(labelled[3].1);
+    }
+
+    #[test]
+    fn right_clicking_nav_blank_space_needs_an_open_folder() {
+        let mut state = State::blank();
+        let _ = state.update(Message::OpenContextMenu(
+            ContextTarget::NavBlank,
+            iced::Point::ORIGIN,
+        ));
+        assert!(state.menus.context.is_none());
+    }
+
+    #[test]
+    fn font_dropdown_lists_every_font_and_checks_only_the_current_one() {
+        let entries = font_entries(FontChoice::Serif);
+        assert_eq!(entries.len(), FontChoice::ALL.len());
+        let checked: Vec<_> = entries
+            .iter()
+            .filter_map(|entry| match entry {
+                ContextEntry::Item { label, checked, .. } if *checked => Some(label.as_ref()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(checked, ["Serif · Source Serif 4"]);
+    }
+
+    #[test]
+    fn theme_dropdown_lists_every_theme_and_checks_only_the_current_one() {
+        let entries = theme_entries(AppearanceChoice::Nord);
+        assert_eq!(entries.len(), AppearanceChoice::ALL.len());
+        let checked: Vec<_> = entries
+            .iter()
+            .filter_map(|entry| match entry {
+                ContextEntry::Item { label, checked, .. } if *checked => Some(label.as_ref()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(checked, ["Nord"]);
+    }
+
     fn labels(entries: &[ContextEntry]) -> Vec<(&str, bool)> {
         entries
             .iter()
             .map(|entry| match entry {
-                ContextEntry::Item { label, message, .. } => (*label, message.is_some()),
+                ContextEntry::Item { label, message, .. } => (label.as_ref(), message.is_some()),
                 ContextEntry::Divider => ("—", false),
             })
             .collect()
+    }
+
+    #[test]
+    fn recent_menu_lists_each_item_with_its_kind_icon() {
+        use crate::domain::recent::{RecentItem, RecentKind};
+        let item = |kind, path: &str| RecentItem {
+            kind,
+            path: PathBuf::from(path),
+            selected: None,
+        };
+        let entries = recent_entries(&[
+            item(RecentKind::File, "/a/notes.md"),
+            item(RecentKind::Folder, "/a/docs"),
+        ]);
+        assert_eq!(labels(&entries), vec![("notes.md", true), ("docs", true)]);
+        assert!(matches!(
+            &entries[0],
+            ContextEntry::Item { icon: Some(i), .. } if *i == icons::FILE
+        ));
+        assert!(matches!(
+            &entries[1],
+            ContextEntry::Item { icon: Some(i), .. } if *i == icons::FOLDER
+        ));
+    }
+
+    #[test]
+    fn empty_recent_menu_shows_a_disabled_placeholder() {
+        assert_eq!(
+            labels(&recent_entries(&[])),
+            vec![("No recent items", false)]
+        );
     }
 
     #[test]
@@ -260,10 +638,7 @@ mod tests {
         let menu = state.menus.context.as_ref().unwrap();
         assert!(menu.entries.iter().any(|entry| matches!(
             entry,
-            ContextEntry::Item {
-                label: "Open Link",
-                ..
-            }
+            ContextEntry::Item { label, .. } if label == "Open Link"
         )));
     }
 }

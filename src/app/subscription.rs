@@ -46,6 +46,19 @@ impl State {
             _ => None,
         });
 
+        // While a new item is named inline, any left press (the field's own is told apart by
+        // its hover flag) finishes the edit.
+        let draft_blur = if self.nav.draft.is_some() && self.draft_inline() {
+            iced::event::listen_with(|event, _status, _window| match event {
+                iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+                    iced::mouse::Button::Left,
+                )) => Some(Message::NewItemBlur),
+                _ => None,
+            })
+        } else {
+            iced::Subscription::none()
+        };
+
         // Only live while a drag is in progress. Global move and release
         // events keep tracking after the cursor leaves the divider target.
         let sidebar_drag = if self.gutters.drag.is_some() {
@@ -62,8 +75,8 @@ impl State {
             iced::Subscription::none()
         };
 
-        let resize_fade = if self.gutters.is_animating() {
-            iced::time::every(gutter::FADE_FRAME).map(|_| Message::ResizeFadeTick)
+        let animation = if self.gutters.is_animating() || self.search_expand.is_animating() {
+            iced::time::every(gutter::ANIMATION_FRAME).map(|_| Message::AnimationTick)
         } else {
             iced::Subscription::none()
         };
@@ -83,8 +96,9 @@ impl State {
             folder_poll,
             keyboard,
             history_buttons,
+            draft_blur,
             sidebar_drag,
-            resize_fade,
+            animation,
             autoscroll,
         ];
         #[cfg(target_os = "macos")]

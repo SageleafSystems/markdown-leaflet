@@ -13,25 +13,6 @@ use iced::widget::markdown;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-#[cfg(target_os = "macos")]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum OpenTarget {
-    File,
-    Folder,
-    Recent(RecentItem),
-}
-
-#[cfg(target_os = "macos")]
-impl std::fmt::Display for OpenTarget {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::File => "Open File…",
-            Self::Folder => "Open Folder…",
-            Self::Recent(item) => return f.write_str(&item.compact_label()),
-        })
-    }
-}
-
 /// A document read and parsed off the UI thread. `Message` must be `Clone`, so the result sits
 /// behind a shared slot that the handler takes it from once.
 #[derive(Debug, Clone)]
@@ -60,15 +41,19 @@ impl LoadedDocument {
 }
 
 /// What was right-clicked, which decides the entries of the context menu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ContextTarget {
     Preview,
+    /// A file row in the nav.
+    NavFile(PathBuf),
+    /// A folder row in the nav.
+    NavFolder(PathBuf),
+    /// Empty space in the nav, which acts on the open folder's root.
+    NavBlank,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) enum Message {
-    #[cfg(target_os = "macos")]
-    OpenRequested(OpenTarget),
     OpenFileClicked,
     OpenFolderClicked,
     OpenRecent(RecentItem),
@@ -140,13 +125,53 @@ pub(crate) enum Message {
     /// A press on the menu panel itself (a disabled row or padding): swallowed so the
     /// click-away layer underneath does not close the menu.
     ContextMenuInert,
+    /// The toolbar's Recent button was pressed; the rectangle is the button's bounds.
+    OpenRecentDropdown(iced::Rectangle),
+    /// The toolbar's Theme button was right-clicked; the rectangle is the button's bounds.
+    OpenThemeDropdown(iced::Rectangle),
+    /// The toolbar's Font button was pressed; the rectangle is the button's bounds.
+    OpenFontDropdown(iced::Rectangle),
+    /// The nav's New button was pressed; the rectangle is the button's bounds.
+    OpenNewDropdown(iced::Rectangle),
+    /// Start naming a new Markdown file in this folder.
+    NewMarkdownFile(PathBuf),
+    /// Start naming a new folder (created with a blank Markdown file) in this folder.
+    NewFolder(PathBuf),
+    /// Start renaming this file or folder in place.
+    RenameItem(PathBuf),
+    /// Ask whether to move this file or folder to the Trash.
+    DeleteItem(PathBuf),
+    /// The delete dialog's confirm button.
+    ConfirmDelete,
+    CancelDelete,
+    NewItemChanged(String),
+    /// Enter: create the item and open it.
+    NewItemSubmit,
+    /// A press outside the field: create the item if its name is valid, else discard it.
+    NewItemBlur,
+    /// Escape or Cancel: discard the draft.
+    NewItemCancel,
+    NewItemHover(bool),
+    /// Show this path in the system file manager.
+    RevealInFileManager(PathBuf),
+    /// Open this file in a new app window.
+    OpenInNewWindow(PathBuf),
+    /// Open this file with the system's default program.
+    OpenExternally(PathBuf),
+    CopyPath(PathBuf),
+    /// The toolbar's Open With button was pressed; the rectangle is the button's bounds.
+    OpenEditorDropdown(iced::Rectangle),
     ResizeDragStart(GutterSide, f32),
     WindowResized(iced::Size),
     SidebarDragged(f32),
     SidebarDragEnd,
     ResizeZoneEntered(GutterSide),
     ResizeZoneExited(GutterSide),
-    ResizeFadeTick,
+    AnimationTick,
+    /// The toolbar search field gained or lost keyboard focus.
+    SearchFocused(bool),
+    /// Clear the toolbar search and keep keyboard focus in it (the × button, or Escape with text).
+    SearchCleared,
     DismissError,
     MenuAction(MenuAction),
     #[cfg(not(target_os = "macos"))]

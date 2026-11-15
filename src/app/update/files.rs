@@ -78,6 +78,14 @@ impl State {
                 if *root != scanned_root {
                     return Task::none();
                 }
+                if self
+                    .nav
+                    .draft
+                    .as_ref()
+                    .is_some_and(|draft| !draft.parent.is_dir())
+                {
+                    self.nav.draft = None;
+                }
                 if !scanned_root.is_dir() {
                     self.error = Some(ErrorNotice::new(
                         format!("Folder is unavailable: {}", scanned_root.display()),
@@ -241,6 +249,29 @@ impl State {
                 }
                 Task::none()
             }
+            Message::RevealInFileManager(path) => {
+                let result = self.opener.reveal(&path);
+                self.report_failure(
+                    result,
+                    "show",
+                    &path,
+                    Message::RevealInFileManager(path.clone()),
+                )
+            }
+            Message::OpenInNewWindow(path) => {
+                let result = self.opener.open_new_window(&path);
+                self.report_failure(
+                    result,
+                    "open in a new window",
+                    &path,
+                    Message::OpenInNewWindow(path.clone()),
+                )
+            }
+            Message::OpenExternally(path) => {
+                let result = self.opener.open_link(&path.to_string_lossy());
+                self.report_failure(result, "open", &path, Message::OpenExternally(path.clone()))
+            }
+            Message::CopyPath(path) => iced::clipboard::write(path.display().to_string()),
             Message::DismissError => {
                 self.error = None;
                 Task::none()
@@ -254,5 +285,24 @@ impl State {
             }
             _ => unreachable!("files messages are routed by State::update"),
         }
+    }
+}
+
+impl State {
+    /// Surfaces a failed OS hand-off as the error banner, with a retry.
+    fn report_failure(
+        &mut self,
+        result: std::io::Result<()>,
+        verb: &str,
+        path: &std::path::Path,
+        retry: Message,
+    ) -> Task<Message> {
+        if let Err(err) = result {
+            self.error = Some(ErrorNotice::new(
+                format!("Couldn't {verb} {}: {err}", path.display()),
+                Some(retry),
+            ));
+        }
+        Task::none()
     }
 }

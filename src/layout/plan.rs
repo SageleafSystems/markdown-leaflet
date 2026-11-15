@@ -121,6 +121,10 @@ pub fn plan(viewport: Viewport, intent: PanelIntent) -> LayoutPlan {
         left_width,
         right_width,
     } = intent;
+    // A stored width below a side's floor (an old setting, or the default) is raised to it
+    // before anything is budgeted, so the fit rules see the width the card will really take.
+    let left_width = left_width.max(budget::min_width(GutterSide::Left));
+    let right_width = right_width.max(budget::min_width(GutterSide::Right));
 
     // In a compact window Files becomes a strip that takes no width from the
     // preview, so it no longer competes with the right gutter for the space.
@@ -149,11 +153,19 @@ pub fn plan(viewport: Viewport, intent: PanelIntent) -> LayoutPlan {
         (true, _) => Placement::Docked,
     };
 
-    let fit = |stored: f32, placement: Placement| match placement {
+    // Rounded to a whole pixel even where nothing clamps it (both gutters docked, or an
+    // overlay): a card and the toolbar's reserved padding are two independently laid-out trees
+    // fed this same width, and letting a fractional one (from a drag, or a fractional window
+    // size) reach them lets each round to a different device pixel at the seam between them.
+    let fit = |stored: f32, min: f32, placement: Placement| match placement {
         Placement::Hidden | Placement::Strip => stored,
-        Placement::Overlay => stored.min((width - budget::OVERLAY_MARGIN).max(0.0)),
-        Placement::Docked if show_left && show_right => stored,
-        Placement::Docked => budget::effective_width(stored, budget::feasible_max(width, None)),
+        Placement::Overlay => stored
+            .min((width - budget::OVERLAY_MARGIN).max(0.0))
+            .round(),
+        Placement::Docked if show_left && show_right => stored.round(),
+        Placement::Docked => {
+            budget::effective_width(stored, budget::feasible_max(width, None), min)
+        }
     };
 
     LayoutPlan {
@@ -161,8 +173,8 @@ pub fn plan(viewport: Viewport, intent: PanelIntent) -> LayoutPlan {
         breakpoint,
         left,
         right,
-        left_width: fit(left_width, left),
-        right_width: fit(right_width, right),
+        left_width: fit(left_width, budget::MIN_WIDTH, left),
+        right_width: fit(right_width, budget::MIN_RIGHT_WIDTH, right),
         toolbar: ToolbarDensity::from_width(width),
         menu: MenuLayout::from_width(width),
     }
@@ -178,7 +190,7 @@ mod tests {
             right_open,
             active,
             left_width: 260.0,
-            right_width: 220.0,
+            right_width: 320.0,
         }
     }
 
@@ -191,7 +203,7 @@ mod tests {
         let both = at(1400.0, intent(true, true, GutterSide::Right));
         assert_eq!(
             both.text_measure(),
-            1400.0 - 260.0 - 220.0 - 16.0 - 28.0 - 8.0
+            1400.0 - 260.0 - 320.0 - 32.0 - 28.0 - 8.0
         );
         let none = at(1400.0, intent(false, false, GutterSide::Left));
         assert_eq!(none.text_measure(), 1372.0);
@@ -262,7 +274,7 @@ mod tests {
             (both.left, both.right),
             (Placement::Strip, Placement::Overlay)
         );
-        assert_eq!(both.right_width, 220.0);
+        assert_eq!(both.right_width, 320.0);
         let files = at(600.0, intent(true, false, GutterSide::Right));
         assert_eq!(
             (files.left, files.right),
@@ -300,16 +312,16 @@ mod tests {
         let mut big = intent(true, false, GutterSide::Left);
         big.left_width = 480.0;
         let narrow = at(800.0, big);
-        assert_eq!(narrow.left_width, 372.0); // 800 - 420 preview - 8 chrome
+        assert_eq!(narrow.left_width, 364.0); // 800 - 420 preview - 16 chrome
         assert_eq!(at(1400.0, big).left_width, 480.0);
     }
 
     #[test]
     fn drag_max_accounts_for_a_second_docked_gutter() {
         let plan = at(1120.0, intent(true, true, GutterSide::Left));
-        assert_eq!(plan.drag_max(GutterSide::Right), 424.0); // 1120 - 420 preview - 16 chrome - 260 left
+        assert_eq!(plan.drag_max(GutterSide::Right), 408.0); // 1120 - 420 preview - 32 chrome - 260 left
         let single = at(900.0, intent(true, true, GutterSide::Left));
-        assert_eq!(single.drag_max(GutterSide::Left), 472.0);
+        assert_eq!(single.drag_max(GutterSide::Left), 464.0);
     }
 
     /// Every docked gutter leaves the preview its minimum width.
@@ -343,12 +355,12 @@ mod tests {
                             .iter()
                             .map(|s| plan.width(*s) + budget::gutter_overhead())
                             .sum();
-                        // Gutters never fall below MIN_WIDTH, so the guarantee only
-                        // holds once the window can fit one at its minimum.
+                        // Gutters never fall below their minimum, so the guarantee only
+                        // holds once the window can fit the wider one at its minimum.
                         if width
                             >= budget::MIN_PREVIEW_WIDTH
                                 + budget::gutter_overhead()
-                                + budget::MIN_WIDTH
+                                + budget::MIN_RIGHT_WIDTH
                         {
                             assert!(
                                 width - used >= budget::MIN_PREVIEW_WIDTH,

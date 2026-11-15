@@ -1,16 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Side-gutter state that does not depend on widgets: which side, the drag in
-//! progress, and the fade of each divider's resize cue.
+//! progress, the fade of each divider's resize cue, and each card's slide.
 
+pub mod motion;
 pub mod resize;
 
 pub use crate::layout::GutterSide;
 
-use crate::layout::PanelIntent;
+use crate::layout::{PanelIntent, Placement};
+use motion::{Easing, Tween};
 use std::time::{Duration, Instant};
 
 pub const FADE_DURATION: Duration = Duration::from_millis(130);
-pub const FADE_FRAME: Duration = Duration::from_millis(16);
+/// A card arriving from its window edge.
+pub const SLIDE_OPEN_DURATION: Duration = Duration::from_millis(180);
+/// A card leaving toward its window edge.
+pub const SLIDE_CLOSE_DURATION: Duration = Duration::from_millis(180);
+/// How far into its slide a card is when the toolbar buttons it replaces have finished fading:
+/// they fade out over the first 60% of an opening slide and back in over the last 60% of a
+/// closing one.
+pub const TOOLBAR_FADE_SPAN: f32 = 0.6;
+/// The interval of the animation tick, which runs only while something is moving.
+pub const ANIMATION_FRAME: Duration = Duration::from_millis(16);
 
 /// Which tab the right gutter shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +44,7 @@ pub struct GutterState {
     pub drag: Option<ResizeDrag>,
     pub hovered: Option<GutterSide>,
     cues: [ResizeCue; 2],
+    slides: [Slide; 2],
 }
 
 impl Default for GutterState {
@@ -47,6 +59,7 @@ impl Default for GutterState {
             drag: None,
             hovered: None,
             cues: [ResizeCue::default(); 2],
+            slides: [Slide::default(); 2],
         }
     }
 }
@@ -70,6 +83,8 @@ impl GutterState {
             GutterSide::Right => self.inspector_visible = true,
         }
         self.active = side;
+        // Revealing a card that is still on its way out turns it around.
+        self.slides[side.index()].reopen_if_closing(Instant::now());
     }
 
     pub fn close(&mut self, side: GutterSide) {
@@ -101,15 +116,58 @@ impl GutterState {
         self.cues[side.index()].set_visible(visible, Instant::now());
     }
 
-    pub fn advance_cues(&mut self) {
+    /// Starts `side`'s card sliding in from its window edge.
+    pub fn slide_open(&mut self, side: GutterSide) {
+        self.slides[side.index()].open(Instant::now());
+    }
+
+    /// Starts `side`'s card sliding out. `held` is where the plan had it, so the view can keep
+    /// drawing it until it is gone.
+    pub fn slide_close(&mut self, side: GutterSide, held: Held) {
+        self.slides[side.index()].close(held, Instant::now());
+    }
+
+    /// Ends every slide where it stands, as a window resize does.
+    pub fn snap_slides(&mut self) {
+        for slide in &mut self.slides {
+            slide.snap();
+        }
+    }
+
+    /// How far `side`'s card has arrived: `0.0` off the window edge, `1.0` in place.
+    pub fn slide_progress(&self, side: GutterSide) -> f32 {
+        self.slides[side.index()].progress()
+    }
+
+    /// How visible the toolbar's own copy of this side's buttons is while the card slides: `1.0`
+    /// with the card away, `0.0` once it has covered them. `None` when no slide is running (the
+    /// toolbar then shows them, or not, as the plan says). It follows the card's position, so it
+    /// reverses with it.
+    pub fn toolbar_fade(&self, side: GutterSide) -> Option<f32> {
+        let slide = &self.slides[side.index()];
+        slide
+            .is_animating()
+            .then(|| (1.0 - slide.progress() / TOOLBAR_FADE_SPAN).clamp(0.0, 1.0))
+    }
+
+    /// Where a card that has left the plan is still sliding out, if it is.
+    pub fn slide_held(&self, side: GutterSide) -> Option<Held> {
+        self.slides[side.index()].held()
+    }
+
+    /// Moves every running cue and slide to the current time.
+    pub fn advance_animations(&mut self) {
         let now = Instant::now();
         for cue in &mut self.cues {
             cue.advance(now);
         }
+        for slide in &mut self.slides {
+            slide.advance(now);
+        }
     }
 
     pub fn is_animating(&self) -> bool {
-        self.cues.iter().any(ResizeCue::is_animating)
+        self.cues.iter().any(ResizeCue::is_animating) || self.slides.iter().any(Slide::is_animating)
     }
 }
 
@@ -126,14 +184,7 @@ pub struct ResizeDrag {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ResizeCue {
     opacity: f32,
-    transition: Option<Transition>,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Transition {
-    from: f32,
-    to: f32,
-    started: Instant,
+    tween: Option<Tween>,
 }
 
 impl ResizeCue {
@@ -142,39 +193,132 @@ impl ResizeCue {
     }
 
     pub fn is_animating(&self) -> bool {
-        self.transition.is_some()
+        self.tween.is_some()
     }
 
     /// Starts fading toward visible or hidden; a no-op if already heading there.
     pub fn set_visible(&mut self, visible: bool, now: Instant) {
         let to = if visible { 1.0 } else { 0.0 };
-        if self
-            .transition
-            .is_some_and(|transition| transition.to == to)
-            || (self.transition.is_none() && self.opacity == to)
+        if self.tween.is_some_and(|tween| tween.target() == to)
+            || (self.tween.is_none() && self.opacity == to)
         {
             return;
         }
-        self.transition = Some(Transition {
-            from: self.opacity,
-            to,
-            started: now,
-        });
+        self.tween = Some(Tween::new(self.opacity, to, now, FADE_DURATION, Easing::In));
     }
 
     pub fn advance(&mut self, now: Instant) {
-        let Some(transition) = self.transition else {
+        let Some(tween) = self.tween else {
             return;
         };
-        let progress = (now
-            .saturating_duration_since(transition.started)
-            .as_secs_f32()
-            / FADE_DURATION.as_secs_f32())
-        .min(1.0);
-        self.opacity = transition.from + (transition.to - transition.from) * progress * progress;
-        if progress >= 1.0 {
-            self.opacity = transition.to;
-            self.transition = None;
+        let (value, done) = tween.sample(now);
+        self.opacity = value;
+        if done {
+            self.tween = None;
+        }
+    }
+}
+
+/// Where the plan had a card when it began to leave, so the view can keep drawing it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Held {
+    pub placement: Placement,
+    pub width: f32,
+}
+
+/// One card's slide between its window edge and its place. Only a running slide has a position;
+/// an idle one is fully in place (when the plan shows the card) or not drawn (when it does not),
+/// so state set directly, such as a restored workspace, needs no matching slide state.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Slide {
+    /// The position while a tween runs: `0.0` off the edge, `1.0` in place.
+    value: f32,
+    tween: Option<Tween>,
+    held: Option<Held>,
+}
+
+impl Slide {
+    pub fn progress(&self) -> f32 {
+        if self.tween.is_some() {
+            self.value
+        } else {
+            1.0
+        }
+    }
+
+    pub fn is_animating(&self) -> bool {
+        self.tween.is_some()
+    }
+
+    pub fn held(&self) -> Option<Held> {
+        self.held
+    }
+
+    fn closing(&self) -> bool {
+        self.tween.is_some_and(|tween| tween.target() == 0.0)
+    }
+
+    /// Slides in from the current position, or from the edge when idle.
+    pub fn open(&mut self, now: Instant) {
+        if self.tween.is_some_and(|tween| tween.target() == 1.0) {
+            return;
+        }
+        let from = if self.tween.is_some() {
+            self.value
+        } else {
+            0.0
+        };
+        self.value = from;
+        self.held = None;
+        self.tween = Some(Tween::new(from, 1.0, now, SLIDE_OPEN_DURATION, Easing::Out));
+    }
+
+    /// Slides out from the current position, or from in place when idle. Closing twice keeps the
+    /// first `held`.
+    pub fn close(&mut self, held: Held, now: Instant) {
+        if self.closing() {
+            return;
+        }
+        let from = if self.tween.is_some() {
+            self.value
+        } else {
+            1.0
+        };
+        self.value = from;
+        self.held = Some(held);
+        self.tween = Some(Tween::new(
+            from,
+            0.0,
+            now,
+            SLIDE_CLOSE_DURATION,
+            Easing::InOut,
+        ));
+    }
+
+    /// Turns a card that is leaving back around, from where it is.
+    pub fn reopen_if_closing(&mut self, now: Instant) {
+        if self.closing() {
+            self.open(now);
+        }
+    }
+
+    /// Ends the slide where it stands: a card that was leaving is gone, one arriving is in place.
+    pub fn snap(&mut self) {
+        self.tween = None;
+        self.held = None;
+    }
+
+    pub fn advance(&mut self, now: Instant) {
+        let Some(tween) = self.tween else {
+            return;
+        };
+        let (value, done) = tween.sample(now);
+        self.value = value;
+        if done {
+            self.tween = None;
+            if tween.target() == 0.0 {
+                self.held = None;
+            }
         }
     }
 }
@@ -223,8 +367,147 @@ mod tests {
         cue.set_visible(false, start);
         assert!(!cue.is_animating());
         cue.set_visible(true, start);
-        let first = cue.transition.map(|t| t.started);
-        cue.set_visible(true, start + FADE_FRAME);
-        assert_eq!(cue.transition.map(|t| t.started), first);
+        // A second request to show must not restart the clock.
+        cue.set_visible(true, start + ANIMATION_FRAME);
+        cue.advance(start + FADE_DURATION);
+        assert_eq!(cue.opacity(), 1.0);
+        assert!(!cue.is_animating());
+    }
+
+    fn held() -> Held {
+        Held {
+            placement: Placement::Docked,
+            width: 260.0,
+        }
+    }
+
+    #[test]
+    fn an_idle_slide_is_in_place() {
+        let slide = Slide::default();
+        assert_eq!(slide.progress(), 1.0);
+        assert!(!slide.is_animating() && slide.held().is_none());
+    }
+
+    #[test]
+    fn opening_slides_in_from_the_edge_and_settles() {
+        let start = Instant::now();
+        let mut slide = Slide::default();
+        slide.open(start);
+        assert_eq!(slide.progress(), 0.0);
+        slide.advance(start + SLIDE_OPEN_DURATION / 2);
+        assert!(slide.progress() > 0.0 && slide.progress() < 1.0);
+        slide.advance(start + SLIDE_OPEN_DURATION);
+        assert_eq!(slide.progress(), 1.0);
+        assert!(!slide.is_animating());
+    }
+
+    #[test]
+    fn closing_keeps_the_card_held_until_it_is_gone() {
+        let start = Instant::now();
+        let mut slide = Slide::default();
+        slide.close(held(), start);
+        assert_eq!(slide.progress(), 1.0);
+        slide.advance(start + SLIDE_CLOSE_DURATION / 2);
+        assert!(slide.progress() > 0.0 && slide.progress() < 1.0);
+        assert_eq!(slide.held(), Some(held()));
+        slide.advance(start + SLIDE_CLOSE_DURATION);
+        assert!(!slide.is_animating());
+        assert!(slide.held().is_none());
+    }
+
+    #[test]
+    fn toggling_mid_slide_reverses_from_where_it_is() {
+        let start = Instant::now();
+        let mut slide = Slide::default();
+        slide.close(held(), start);
+        let halfway = start + SLIDE_CLOSE_DURATION / 2;
+        slide.advance(halfway);
+        let before = slide.progress();
+        slide.open(halfway);
+        assert_eq!(slide.progress(), before, "reversing must not jump");
+        assert!(slide.held().is_none());
+        slide.advance(halfway + SLIDE_OPEN_DURATION);
+        assert_eq!(slide.progress(), 1.0);
+    }
+
+    #[test]
+    fn closing_twice_keeps_the_first_hold_and_clock() {
+        let start = Instant::now();
+        let mut slide = Slide::default();
+        slide.close(held(), start);
+        let other = Held {
+            placement: Placement::Overlay,
+            width: 1.0,
+        };
+        slide.close(other, start + ANIMATION_FRAME);
+        assert_eq!(slide.held(), Some(held()));
+        slide.advance(start + SLIDE_CLOSE_DURATION);
+        assert!(!slide.is_animating());
+    }
+
+    #[test]
+    fn reopen_only_turns_a_closing_card_around() {
+        let start = Instant::now();
+        let mut slide = Slide::default();
+        slide.reopen_if_closing(start);
+        assert!(!slide.is_animating(), "an idle card has nothing to reverse");
+        slide.close(held(), start);
+        slide.reopen_if_closing(start + ANIMATION_FRAME);
+        slide.advance(start + ANIMATION_FRAME + SLIDE_OPEN_DURATION);
+        assert_eq!(slide.progress(), 1.0);
+        assert!(slide.held().is_none());
+    }
+
+    #[test]
+    fn snap_ends_a_slide_where_it_stands() {
+        let start = Instant::now();
+        let mut slide = Slide::default();
+        slide.close(held(), start);
+        slide.snap();
+        assert!(!slide.is_animating() && slide.held().is_none());
+    }
+
+    #[test]
+    fn gutter_state_reports_a_slide_as_animation() {
+        let mut gutters = GutterState::default();
+        assert!(!gutters.is_animating());
+        gutters.slide_close(GutterSide::Left, held());
+        assert!(gutters.is_animating());
+        assert_eq!(gutters.slide_held(GutterSide::Left), Some(held()));
+        assert!(gutters.slide_held(GutterSide::Right).is_none());
+        gutters.snap_slides();
+        assert!(!gutters.is_animating());
+    }
+
+    #[test]
+    fn toolbar_buttons_fade_out_as_a_card_arrives_and_back_in_as_it_leaves() {
+        let mut gutters = GutterState::default();
+        assert_eq!(gutters.toolbar_fade(GutterSide::Left), None);
+        let start = Instant::now();
+        let mut slide = Slide::default();
+        slide.open(start);
+        gutters.slides[0] = slide;
+        // At the start of an arrival the buttons are still fully there; by the end, gone.
+        assert_eq!(gutters.toolbar_fade(GutterSide::Left), Some(1.0));
+        gutters.slides[0].advance(start + SLIDE_OPEN_DURATION / 2);
+        let mid = gutters.toolbar_fade(GutterSide::Left).unwrap();
+        assert!(mid < 1.0);
+        gutters.slides[0].advance(start + SLIDE_OPEN_DURATION);
+        assert_eq!(gutters.toolbar_fade(GutterSide::Left), None);
+
+        // Leaving: the card covers them at first, then they return.
+        gutters.slide_close(GutterSide::Right, held());
+        assert_eq!(gutters.toolbar_fade(GutterSide::Right), Some(0.0));
+        gutters.slides[1].advance(start + SLIDE_CLOSE_DURATION * 100);
+        assert_eq!(gutters.toolbar_fade(GutterSide::Right), None);
+    }
+
+    #[test]
+    fn revealing_a_leaving_card_reverses_it() {
+        let mut gutters = GutterState::default();
+        gutters.slide_close(GutterSide::Left, held());
+        gutters.reveal(GutterSide::Left);
+        assert!(gutters.slide_held(GutterSide::Left).is_none());
+        assert!(gutters.is_animating());
     }
 }
