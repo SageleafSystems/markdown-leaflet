@@ -30,6 +30,6 @@ Open this file to check block images. Run from the folder `docs/fixtures/images`
 
 ![Remote image is not fetched](https://example.com/logo.png)
 
-![Outside the folder](../../../assets/brand/markdown-preview-icon.svg)
+![Outside the folder](../../../assets/brand/markdown-leaflet-icon.svg)
 
 ![Unsupported type](img/notes.txt)

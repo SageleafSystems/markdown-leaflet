@@ -37,12 +37,15 @@ const WELCOME_LOGO_WIDTH: f32 = 320.0;
 impl State {
     /// The welcome screen: the logo, the open buttons and the recent items.
     fn welcome_view(&self) -> Element<'_, Message> {
+        let logo: &'static [u8] = if theme::is_dark(self.appearance) {
+            include_bytes!("../../../assets/brand/markdown-leaflet-logo-dark.svg")
+        } else {
+            include_bytes!("../../../assets/brand/markdown-leaflet-logo.svg")
+        };
         let mut welcome = column![
-            svg(svg::Handle::from_memory(
-                include_bytes!("../../../assets/brand/markdown-preview-logo.svg").as_slice(),
-            ))
-            .width(WELCOME_LOGO_WIDTH)
-            .height(WELCOME_LOGO_WIDTH * 300.0 / 1100.0),
+            svg(svg::Handle::from_memory(logo))
+                .width(WELCOME_LOGO_WIDTH)
+                .height(WELCOME_LOGO_WIDTH * 300.0 / 1100.0),
             text("Open a Markdown file or folder to get started.").size(chrome_size(18.0)),
             row![
                 button(text("Open File…").size(chrome_size(13.0)))
@@ -153,7 +156,7 @@ impl State {
             row![
                 footer_label(status).width(Fill),
                 footer_label(format!(
-                    "Markdown Preview · v{} ({})",
+                    "Markdown Leaflet · v{} ({})",
                     env!("CARGO_PKG_VERSION"),
                     env!("MP_BUILD_REV")
                 )),

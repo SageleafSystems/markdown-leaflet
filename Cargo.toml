@@ -1,5 +1,5 @@
 [package]
-name = "markdown-preview-rust"
+name = "markdown-leaflet"
 version = "0.1.0"
 edition = "2024"
 description = "A native desktop viewer for Markdown files and folders"

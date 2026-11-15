@@ -32,4 +32,4 @@ Gates for every commit: `cargo fmt --all -- --check`, `cargo clippy --locked --a
 
 - **Symptom:** reported 2026-11-10: no File, View or Help menus on macOS.
 - **Cause and fix:** winit 0.30.13 replaces the main menu in `applicationDidFinishLaunching`, so the menu is installed on the first `NativeMenuTick` (`a1e4c32`) instead of in `State::new`.
-- **Check:** on macOS 26.6 `NSApp.mainMenu` held Markdown Preview, File, View and Help several seconds after launch (via `lldb`), and the maintainer confirmed the native menu bar shows correctly. No code change was needed; the earlier report predated or outlived the fix.
+- **Check:** on macOS 26.6 `NSApp.mainMenu` held Markdown Leaflet, File, View and Help several seconds after launch (via `lldb`), and the maintainer confirmed the native menu bar shows correctly. No code change was needed; the earlier report predated or outlived the fix.

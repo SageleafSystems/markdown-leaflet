@@ -201,7 +201,7 @@ impl State {
                     ))
                     .push(menu_divider(appearance))
                     .push(menu_row(
-                        "About Markdown Preview",
+                        "About Markdown Leaflet",
                         None,
                         false,
                         Some(Message::MenuAction(MenuAction::About)),

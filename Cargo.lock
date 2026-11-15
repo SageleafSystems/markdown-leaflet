@@ -2223,7 +2223,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "markdown-preview-rust"
+name = "markdown-leaflet"
 version = "0.1.0"
 dependencies = [
  "chrono",

@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Markdown Preview
+Name=Markdown Leaflet
 Comment=A native desktop viewer for Markdown files and folders
-Exec=markdown-preview-rust %f
-Icon=markdown-preview-rust
+Exec=markdown-leaflet %f
+Icon=markdown-leaflet
 Terminal=false
 Categories=Utility;TextEditor;
-StartupWMClass=markdown-preview-rust
+StartupWMClass=markdown-leaflet

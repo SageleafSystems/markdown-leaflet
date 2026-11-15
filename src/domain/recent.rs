@@ -65,7 +65,7 @@ fn store_path() -> Option<PathBuf> {
     if cfg!(test) {
         return None;
     }
-    Some(dirs::config_dir()?.join("markdown-preview-rust/recent.toml"))
+    Some(dirs::config_dir()?.join("markdown-leaflet/recent.toml"))
 }
 
 pub fn load() -> Vec<RecentItem> {

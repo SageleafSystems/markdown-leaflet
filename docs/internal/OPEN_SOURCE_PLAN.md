@@ -1,20 +1,20 @@
 # Open-source launch plan
 
-Status: local release candidate prepared on 2026-11-07. The original private history remains intact. A separate public preview at `/tmp/markdown-preview-rust-public-preview` has one local root commit, `2182494`, and no remote. Use `scripts/build-public-snapshot.sh` to rebuild it from committed source in a new directory; its explicit allowlist excludes this planning file, the snapshot script, and the stale devlog. Publication waits for the license and display checks.
+Status: local release candidate prepared on 2026-11-07. The original private history remains intact. A separate public preview at `/tmp/markdown-leaflet-public-preview` has one local root commit, `2182494`, and no remote. Use `scripts/build-public-snapshot.sh` to rebuild it from committed source in a new directory; its explicit allowlist excludes this planning file, the snapshot script, and the stale devlog. Publication waits for the license and display checks.
 
 ## Build a local public snapshot
 
 Commit the source changes you want to include, then run:
 
 ```sh
-scripts/build-public-snapshot.sh /tmp/markdown-preview-rust-snapshot
+scripts/build-public-snapshot.sh /tmp/markdown-leaflet-snapshot
 ```
 
 The destination must be a new directory outside this repository. The script exports the allowlisted files from `HEAD`, creates a fresh `main` root commit using your configured Git author, and leaves the result local with no remote. Review its files and commit identity before any future publication. To rebuild, use another new destination directory.
 
 ## Current progress
 
-- Public target: GitHub repository named `markdown-preview-rust`; owner account still needs to be selected.
+- Public target: GitHub repository named `markdown-leaflet`; owner account still needs to be selected.
 - First release promise: Linux and macOS source builds. CI is configured for both but has not run on GitHub. The Linux debug and release builds, formatting, Clippy, and tests pass; GUI launch could not be visually checked because no compositor is available. macOS has not been checked locally. A repeatable display checklist is in `docs/MANUAL_TEST.md`.
 - Formatting, Clippy, and 6 unit tests pass. Folder navigation rules now live in `src/folder.rs`, with architecture and contributor guidance in the public snapshot.
 - A scan of all 67 historical file blobs found no credential markers, private home paths, or email addresses in file content. The 20 old commits carry the original author's name and email in metadata. This scan does not replace human review.

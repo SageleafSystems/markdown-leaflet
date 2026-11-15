@@ -293,7 +293,7 @@ impl ThemeConfig {
     }
 }
 
-/// User config at `<config dir>/markdown-preview-rust/config.toml`.
+/// User config at `<config dir>/markdown-leaflet/config.toml`.
 #[derive(serde::Deserialize, Default, Clone)]
 pub struct Config {
     /// Directory names to NOT ignore, overriding the default ignore list.
@@ -319,7 +319,7 @@ impl Config {
                 .join("config.toml"));
         }
         dirs::config_dir()
-            .map(|dir| dir.join("markdown-preview-rust/config.toml"))
+            .map(|dir| dir.join("markdown-leaflet/config.toml"))
             .ok_or(ConfigError::NoConfigDir)
     }
 

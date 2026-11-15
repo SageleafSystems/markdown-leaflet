@@ -108,10 +108,10 @@ pub fn install(recents: &[RecentItem]) {
     }
     let result = (|| -> muda::Result<NativeMenu> {
         let menu = Menu::new();
-        let app = Submenu::new("Markdown Preview", true);
-        app.append(&item("about", "About Markdown Preview"))?;
+        let app = Submenu::new("Markdown Leaflet", true);
+        app.append(&item("about", "About Markdown Leaflet"))?;
         app.append(&PredefinedMenuItem::separator())?;
-        app.append(&item_for("quit", "Quit Markdown Preview", Command::Quit))?;
+        app.append(&item_for("quit", "Quit Markdown Leaflet", Command::Quit))?;
         menu.append(&app)?;
 
         let file = Submenu::new("File", true);

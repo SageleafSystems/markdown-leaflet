@@ -542,12 +542,7 @@ impl State {
         if let Some(slot) = left_slot.filter(|_| left_docked) {
             panels = panels.push(Space::new().width(slot.width + budget::gutter_overhead()));
         }
-        // Keep the preview's scrollbar off a docked right gutter's card.
-        let gap = if right_docked { budget::RIGHT_GAP } else { 0.0 };
-        panels = panels.push(container(detail).width(Fill).padding(Padding {
-            right: gap,
-            ..Padding::ZERO
-        }));
+        panels = panels.push(container(detail).width(Fill));
         if let Some(slot) = right_slot.filter(|_| right_docked) {
             panels = panels.push(Space::new().width(slot.width + budget::gutter_overhead()));
         }
