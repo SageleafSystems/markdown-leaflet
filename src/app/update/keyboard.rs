@@ -7,7 +7,7 @@
 use crate::actions::MenuAction;
 use crate::app::{FIND_INPUT, Message, Mode, SEARCH_INPUT, State};
 use crate::domain::keymap::{self, Chord, Command, KeyName, Scope};
-use crate::gutter::{GutterSide, RightTab};
+use crate::gutter::{GutterSide, LeftTab, RightTab};
 use crate::platform::dialogs::{pick_file, pick_folder};
 use crate::ui::locate_heading::PageScroll;
 use iced::Task;
@@ -127,6 +127,16 @@ impl State {
                 };
                 self.update(Message::SelectRightTab(next))
             }
+            Command::CycleLeftTab => {
+                if !matches!(self.mode, Mode::Folder { .. }) {
+                    return Task::none();
+                }
+                let next = match self.gutters.left_tab {
+                    LeftTab::Files => LeftTab::Recent,
+                    LeftTab::Recent => LeftTab::Files,
+                };
+                self.update(Message::SelectLeftTab(next))
+            }
             Command::ShowShortcuts => self.update(Message::MenuAction(MenuAction::Shortcuts)),
             Command::ReloadTheme => self.update(Message::MenuAction(MenuAction::ReloadTheme)),
             Command::FindInDocument => {
@@ -223,7 +233,7 @@ impl State {
 mod tests {
     use crate::app::{ContextTarget, Message, State};
     use crate::domain::selection::BlockId;
-    use crate::gutter::RightTab;
+    use crate::gutter::{LeftTab, RightTab};
     use iced::keyboard::{Key, Modifiers, key::Named};
 
     fn with_text() -> State {
@@ -373,6 +383,27 @@ mod tests {
         );
         assert_eq!(state.gutters.right_tab, RightTab::Outline);
         assert!(state.gutters.inspector_visible);
+    }
+
+    #[test]
+    fn ctrl_shift_page_down_cycles_the_left_tab() {
+        let mut state = browsing();
+        assert_eq!(state.gutters.left_tab, LeftTab::Files);
+        press(
+            &mut state,
+            Key::Named(Named::PageDown),
+            Modifiers::CTRL | Modifiers::SHIFT,
+            false,
+        );
+        assert_eq!(state.gutters.left_tab, LeftTab::Recent);
+        assert!(state.gutters.sidebar_visible);
+        press(
+            &mut state,
+            Key::Named(Named::PageDown),
+            Modifiers::CTRL | Modifiers::SHIFT,
+            false,
+        );
+        assert_eq!(state.gutters.left_tab, LeftTab::Files);
     }
 
     #[test]

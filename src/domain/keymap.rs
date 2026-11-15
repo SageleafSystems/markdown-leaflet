@@ -23,6 +23,7 @@ pub enum Command {
     ShowOutline,
     ShowDetails,
     CycleRightTab,
+    CycleLeftTab,
     /// Move focus to the next / previous control inside the open dialog.
     DialogFocusNext,
     DialogFocusPrevious,
@@ -338,6 +339,20 @@ pub fn defaults() -> &'static [Binding] {
             Global,
             Group::Panels,
             "Cycle right tab",
+        ),
+        binding(
+            CycleLeftTab,
+            Chord::new(PageUp).with_primary().with_shift(),
+            Global,
+            Group::Panels,
+            "Cycle left tab",
+        ),
+        binding(
+            CycleLeftTab,
+            Chord::new(PageDown).with_primary().with_shift(),
+            Global,
+            Group::Panels,
+            "Cycle left tab",
         ),
         binding(
             ShowShortcuts,

@@ -3,8 +3,10 @@
 //! every rendered heading, paragraph, code line, and image caption
 //! selectable (see `ui::selectable_text`).
 
+use crate::app::TaskToggleEvent;
 use crate::domain::find;
 use crate::domain::selection::{BlockId, Selection};
+use crate::domain::tasks::{self, TaskId};
 use crate::layout::typography;
 use crate::ui::context_area::ContextArea;
 use crate::ui::images::{ImageMenu, ImageStore, Loaded, Slot};
@@ -12,7 +14,8 @@ use crate::ui::selectable_text::{Drag, SelectableText, SelectionEvent};
 use crate::ui::theme::Appearance;
 use iced::widget::text::LineHeight;
 use iced::widget::{
-    checkbox, column, container, image, markdown, rich_text, row, scrollable, svg, text,
+    checkbox, column, container, image, markdown, progress_bar, rich_text, row, scrollable, svg,
+    text,
 };
 use iced::{ContentFit, Element, Fill, Length, Padding, Pixels, alignment};
 use std::cell::{Cell, RefCell};
@@ -24,6 +27,10 @@ pub struct FindViewer<'a> {
     count: Cell<usize>,
     item_index: usize,
     next_leaf: Cell<usize>,
+    /// How many `Bullet::Task`s have been rendered under this item so far, in document order
+    /// (both `unordered_list` and `ordered_list` increment it), matching `domain::tasks`'
+    /// counting.
+    next_task: Cell<usize>,
     /// Plain text of each leaf rendered so far, in render order; read back
     /// as `leaf_texts` once rendering of this item is done.
     log: RefCell<Vec<String>>,
@@ -87,6 +94,7 @@ impl<'a> FindViewer<'a> {
             count: Cell::new(0),
             item_index,
             next_leaf: Cell::new(0),
+            next_task: Cell::new(0),
             log: RefCell::new(Vec::new()),
             selection,
             drag,
@@ -246,10 +254,64 @@ impl<'a> FindViewer<'a> {
             .line_height(self.body_height())
             .color(self.appearance.colors.accent)
     }
+
+    /// Assigns the next checkbox's `TaskId`, in the same document order `domain::tasks` counts
+    /// them in.
+    fn next_task(&self) -> TaskId {
+        let task = self.next_task.get();
+        self.next_task.set(task + 1);
+        TaskId {
+            item: self.item_index,
+            task,
+        }
+    }
+
+    /// A task bullet's interactive checkbox: clicking it reports `TaskToggleEvent` rather than
+    /// changing anything itself (`app::update::tasks` owns the actual toggle and write).
+    fn task_checkbox<M: From<TaskToggleEvent> + 'a>(
+        &self,
+        done: bool,
+        settings: markdown::Settings,
+    ) -> Element<'a, M> {
+        let id = self.next_task();
+        container(
+            checkbox(done)
+                .size(settings.text_size)
+                .on_toggle(move |_| M::from(TaskToggleEvent(id))),
+        )
+        .center_y(self.body_height().to_absolute(settings.text_size))
+        .into()
+    }
+
+    /// A list's progress row, shown only when `bullets` holds at least one task (issue #68):
+    /// the completed/total count, which doubles as the accessible text equivalent, beside a
+    /// compact bar.
+    fn progress_row<M: 'a>(
+        &self,
+        bullets: &[markdown::Bullet],
+        size: Pixels,
+    ) -> Option<Element<'a, M>> {
+        let progress = tasks::progress_of(bullets)?;
+        Some(
+            row![
+                text(format!("{}/{} completed", progress.done, progress.total))
+                    .size(size * 0.85)
+                    .color(self.appearance.colors.text_muted),
+                progress_bar(0.0..=100.0, progress.percent())
+                    .length(Length::Fixed(crate::layout::spacing::units(10.0)))
+                    .girth(Length::Fixed(crate::layout::spacing::HALF)),
+            ]
+            .spacing(crate::layout::spacing::UNIT)
+            .align_y(alignment::Vertical::Center)
+            .into(),
+        )
+    }
 }
 
-impl<'a, M: From<markdown::Uri> + From<SelectionEvent> + From<ImageMenu> + 'a>
-    markdown::Viewer<'a, M> for FindViewer<'a>
+impl<
+    'a,
+    M: From<markdown::Uri> + From<SelectionEvent> + From<ImageMenu> + From<TaskToggleEvent> + 'a,
+> markdown::Viewer<'a, M> for FindViewer<'a>
 {
     fn on_link_click(url: markdown::Uri) -> M {
         M::from(url)
@@ -433,14 +495,56 @@ impl<'a, M: From<markdown::Uri> + From<SelectionEvent> + From<ImageMenu> + 'a>
         settings: markdown::Settings,
         bullets: &'a [markdown::Bullet],
     ) -> Element<'a, M> {
-        column(bullets.iter().map(|bullet| {
+        let mut list = column(bullets.iter().map(|bullet| {
             let marker: Element<'a, M> = match bullet {
                 markdown::Bullet::Point { .. } => {
                     self.marker("•".to_string(), settings.text_size).into()
                 }
+                markdown::Bullet::Task { done, .. } => self.task_checkbox(*done, settings),
+            };
+            row![
+                marker,
+                markdown::view_with(
+                    bullet_items(bullet),
+                    markdown::Settings {
+                        spacing: settings.spacing * 0.6,
+                        ..settings
+                    },
+                    self,
+                )
+            ]
+            .spacing(settings.spacing)
+            .into()
+        }))
+        .spacing(settings.spacing * 0.75)
+        .padding([0.0, settings.spacing.0]);
+        if let Some(progress) = self.progress_row(bullets, settings.text_size) {
+            list = list.push(progress);
+        }
+        list.into()
+    }
+
+    fn ordered_list(
+        &self,
+        settings: markdown::Settings,
+        start: u64,
+        bullets: &'a [markdown::Bullet],
+    ) -> Element<'a, M> {
+        let digits = ((start + bullets.len() as u64).max(1) as f32)
+            .log10()
+            .ceil();
+        let marker_width = settings.text_size * ((digits / 2.0).ceil() + 1.0);
+        let mut list = column(bullets.iter().enumerate().map(|(i, bullet)| {
+            let marker: Element<'a, M> = match bullet {
+                markdown::Bullet::Point { .. } => self
+                    .marker(format!("{}.", i as u64 + start), settings.text_size)
+                    .align_x(alignment::Horizontal::Right)
+                    .width(marker_width)
+                    .into(),
                 markdown::Bullet::Task { done, .. } => {
-                    container(checkbox(*done).size(settings.text_size))
-                        .center_y(self.body_height().to_absolute(settings.text_size))
+                    container(self.task_checkbox(*done, settings))
+                        .width(marker_width)
+                        .align_x(alignment::Horizontal::Right)
                         .into()
                 }
             };
@@ -458,39 +562,11 @@ impl<'a, M: From<markdown::Uri> + From<SelectionEvent> + From<ImageMenu> + 'a>
             .spacing(settings.spacing)
             .into()
         }))
-        .spacing(settings.spacing * 0.75)
-        .padding([0.0, settings.spacing.0])
-        .into()
-    }
-
-    fn ordered_list(
-        &self,
-        settings: markdown::Settings,
-        start: u64,
-        bullets: &'a [markdown::Bullet],
-    ) -> Element<'a, M> {
-        let digits = ((start + bullets.len() as u64).max(1) as f32)
-            .log10()
-            .ceil();
-        column(bullets.iter().enumerate().map(|(i, bullet)| {
-            row![
-                self.marker(format!("{}.", i as u64 + start), settings.text_size)
-                    .align_x(alignment::Horizontal::Right)
-                    .width(settings.text_size * ((digits / 2.0).ceil() + 1.0)),
-                markdown::view_with(
-                    bullet_items(bullet),
-                    markdown::Settings {
-                        spacing: settings.spacing * 0.6,
-                        ..settings
-                    },
-                    self,
-                )
-            ]
-            .spacing(settings.spacing)
-            .into()
-        }))
-        .spacing(settings.spacing * 0.75)
-        .into()
+        .spacing(settings.spacing * 0.75);
+        if let Some(progress) = self.progress_row(bullets, settings.text_size) {
+            list = list.push(progress);
+        }
+        list.into()
     }
 }
 

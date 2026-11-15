@@ -10,10 +10,9 @@ use crate::app::{
 use crate::domain::document::Document;
 use crate::domain::folder::{FolderNode, is_highlighted, matching_files, parent_key};
 use crate::domain::minimap::Marks;
-use crate::gutter::{GutterSide, RightTab};
+use crate::gutter::{GutterSide, LeftTab, RightTab};
 use crate::layout::spacing;
 use crate::layout::{LayoutPlan, Placement, budget};
-use crate::ui::anchor_area::AnchorArea;
 use crate::ui::context_area::ContextArea;
 use crate::ui::ellipsis_text::{ElidedTooltip, EllipsisText};
 use crate::ui::icons::svg_icon;
@@ -289,31 +288,15 @@ impl State {
         }
     }
 
-    /// The nav's sticky footer: the name field while an item is being named, above a New button
-    /// that opens the create menu over itself.
-    fn nav_footer(&self) -> Element<'static, Message> {
-        let appearance = self.appearance;
-        let new = AnchorArea::new(
-            button(text("+ New").size(chrome_size(12.0)))
-                .padding([spacing::CONTROL_PAD_V, spacing::CONTROL_PAD_H])
-                .height(TOOLBAR_CONTROL_HEIGHT)
-                .style(theme::create_button(appearance))
-                // The `AnchorArea` around it opens the menu; this keeps hover and press feedback.
-                .on_press(Message::ContextMenuInert),
-            Message::OpenNewDropdown,
-        );
-        // Shrink-wrapped and floated left, not stretched across the nav.
-        let button_row = row![new, Space::new().width(Fill)];
-        let mut footer = column![].spacing(spacing::GAP);
-        if let Some(draft) = self
-            .nav
+    /// The name field while a new item is being named, pinned to the top of the nav so it's never
+    /// scrolled out of view by a long tree. The New button that used to sit here lives in the nav
+    /// header now (`State::new_item_button`).
+    fn nav_new_item_field(&self) -> Element<'static, Message> {
+        self.nav
             .draft
             .as_ref()
             .filter(|draft| draft.rename.is_none() && self.draft_inline())
-        {
-            footer = footer.push(self.draft_footer(draft));
-        }
-        footer.push(button_row).into()
+            .map_or_else(|| Space::new().into(), |draft| self.draft_footer(draft))
     }
 
     /// The Find bar above the preview: the query, the match counter and the step and close buttons.
@@ -420,13 +403,17 @@ impl State {
         selected: Option<&'a Document>,
     ) -> FolderBody<'a> {
         let plan = self.layout_plan();
-        let left: Element<'a, Message> = column![
-            self.file_list(root, files, query, selected),
-            self.nav_footer()
-        ]
-        .spacing(spacing::GAP)
-        .height(Fill)
-        .into();
+        let left: Element<'a, Message> = if self.gutters.left_tab == LeftTab::Recent {
+            self.recent_panel()
+        } else {
+            column![
+                self.nav_new_item_field(),
+                self.file_list(root, files, query, selected),
+            ]
+            .spacing(spacing::GAP)
+            .height(Fill)
+            .into()
+        };
         let right: Element<'_, Message> = if self.gutters.right_tab == RightTab::Outline {
             selected.map_or_else(
                 || text("Select a file to see its outline.").into(),

@@ -168,7 +168,7 @@ pub fn plan(viewport: Viewport, intent: PanelIntent) -> LayoutPlan {
         breakpoint,
         left,
         right,
-        left_width: fit(left_width, budget::MIN_WIDTH, left),
+        left_width: fit(left_width, budget::MIN_LEFT_WIDTH, left),
         right_width: fit(right_width, budget::MIN_RIGHT_WIDTH, right),
         toolbar: ToolbarDensity::from_width(width),
         menu: MenuLayout::from_width(width),
@@ -184,7 +184,7 @@ mod tests {
             left_open,
             right_open,
             active,
-            left_width: 260.0,
+            left_width: budget::MIN_LEFT_WIDTH,
             right_width: 360.0,
         }
     }
@@ -196,7 +196,10 @@ mod tests {
     #[test]
     fn text_measure_excludes_docked_gutters_only() {
         let both = at(1400.0, intent(true, true, GutterSide::Right));
-        assert_eq!(both.text_measure(), 1400.0 - 260.0 - 360.0 - 32.0 - 28.0);
+        assert_eq!(
+            both.text_measure(),
+            1400.0 - budget::MIN_LEFT_WIDTH - 360.0 - 32.0 - 28.0
+        );
         let none = at(1400.0, intent(false, false, GutterSide::Left));
         assert_eq!(none.text_measure(), 1372.0);
         let strip = at(600.0, intent(true, false, GutterSide::Left));
@@ -216,11 +219,13 @@ mod tests {
 
     #[test]
     fn two_gutters_stay_docked_just_below_the_threshold_after_a_resize() {
-        let held = Viewport::new(1200.0).resized(1100.0);
+        // 1118 sits in the hold window (>= 1120 - 32) and still clears both_fit's own floor
+        // (300 + 360 + 32 + 420 = 1112) with both gutters at their default widths.
+        let held = Viewport::new(1200.0).resized(1118.0);
         let plan = super::plan(held, intent(true, true, GutterSide::Left));
         assert!(plan.both_docked());
         // The stateless viewport at that width has no history, so only one fits.
-        assert!(!at(1100.0, intent(true, true, GutterSide::Left)).both_docked());
+        assert!(!at(1118.0, intent(true, true, GutterSide::Left)).both_docked());
     }
 
     #[test]
@@ -311,7 +316,7 @@ mod tests {
     #[test]
     fn drag_max_accounts_for_a_second_docked_gutter() {
         let plan = at(1120.0, intent(true, true, GutterSide::Left));
-        assert_eq!(plan.drag_max(GutterSide::Right), 408.0); // 1120 - 420 preview - 32 chrome - 260 left
+        assert_eq!(plan.drag_max(GutterSide::Right), 368.0); // 1120 - 420 preview - 32 chrome - 300 left
         let single = at(900.0, intent(true, true, GutterSide::Left));
         assert_eq!(single.drag_max(GutterSide::Left), 464.0);
     }

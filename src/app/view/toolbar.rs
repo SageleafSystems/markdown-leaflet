@@ -2,14 +2,15 @@
 use crate::actions::MenuAction;
 use crate::app::view::search_bar;
 use crate::app::{ICON_SIZE, Message, Mode, State, TOOLBAR_CONTROL_HEIGHT, chrome_size};
+use crate::domain::document::Document;
 use crate::domain::keymap::{self, Command};
-use crate::gutter::GutterSide;
+use crate::gutter::{GutterSide, LeftTab, RightTab};
 use crate::layout::Placement;
 use crate::layout::ToolbarDensity;
 use crate::layout::budget;
 use crate::layout::spacing;
 use crate::ui::anchor_area::AnchorArea;
-use crate::ui::ellipsis_text::{ElidedTooltip, EllipsisText};
+use crate::ui::ellipsis_text::{ElidedTooltip, EllipsisText, truncate_middle};
 use crate::ui::focus_watch::FocusWatch;
 use crate::ui::icons::svg_icon;
 use crate::ui::slide::Collapse;
@@ -39,6 +40,26 @@ pub(super) fn tip<'a>(
         .into()
 }
 
+/// Wraps `content` in a tooltip, unless `menu_open` — then the tooltip is simply not built,
+/// since a hovering tooltip tends to cover a dropdown or right-click menu that just opened right
+/// beside or under it. App-wide: every control with a tooltip goes through this instead of
+/// calling `tooltip` directly, with `self.menus.context.is_some()` as `menu_open`.
+pub(super) fn maybe_tooltip<'a>(
+    content: impl Into<Element<'a, Message>>,
+    tip_content: Element<'a, Message>,
+    position: tooltip::Position,
+    menu_open: bool,
+) -> Element<'a, Message> {
+    let content = content.into();
+    if menu_open {
+        content
+    } else {
+        tooltip(content, tip_content, position)
+            .gap(spacing::TOOLTIP_GAP)
+            .into()
+    }
+}
+
 /// Wraps the right icon cluster in a recessed well. The well grows outward by
 /// [`spacing::WELL_INSET`], so callers trim that much from the padding around it.
 pub(super) fn icon_well<'a>(
@@ -51,8 +72,25 @@ pub(super) fn icon_well<'a>(
         .into()
 }
 
+/// The toolbar icon color, dimmed when `enabled` is false. The SVG tint ignores alpha, so this
+/// dims by blending the text color toward the toolbar surface instead.
+fn dimmed_text_color(appearance: theme::Appearance, enabled: bool) -> Color {
+    let c = theme::colors(appearance);
+    if enabled {
+        c.text
+    } else {
+        let t = 0.25;
+        Color::from_rgb(
+            c.surface.r + (c.text.r - c.surface.r) * t,
+            c.surface.g + (c.text.g - c.surface.g) * t,
+            c.surface.b + (c.text.b - c.surface.b) * t,
+        )
+    }
+}
+
 /// `button` with a tiny triangle in its bottom-right corner, the mark for a control whose
-/// right-click opens a dropdown. The triangle takes no events, so the button still works.
+/// right-click opens a dropdown (Theme, Font, the combined Open button, New). The triangle takes
+/// no events, so the button still works.
 fn with_dropdown_mark<'a>(
     button: impl Into<Element<'a, Message>>,
     appearance: theme::Appearance,
@@ -105,16 +143,17 @@ impl State {
     /// and inside the topbar when it is closed (so it's always reachable).
     pub(crate) fn sidebar_toggle(&self, active: bool) -> Element<'_, Message> {
         let appearance = self.appearance;
-        tooltip(
-            button(svg_icon(
-                icons::SIDEBAR,
-                theme::colors(appearance).text,
-                ICON_SIZE,
-            ))
-            .padding(spacing::CONTROL_PAD_V)
-            .height(TOOLBAR_CONTROL_HEIGHT)
-            .style(move |t, s| theme::icon_button(appearance, active)(t, s))
-            .on_press(Message::TogglePanel(GutterSide::Left)),
+        let button = button(svg_icon(
+            icons::SIDEBAR,
+            theme::colors(appearance).text,
+            ICON_SIZE,
+        ))
+        .padding(spacing::CONTROL_PAD_V)
+        .height(TOOLBAR_CONTROL_HEIGHT)
+        .style(move |t, s| theme::icon_button(appearance, active)(t, s))
+        .on_press(Message::TogglePanel(GutterSide::Left));
+        maybe_tooltip(
+            button,
             tip(
                 if active {
                     "Hide file list"
@@ -125,29 +164,27 @@ impl State {
                 appearance,
             ),
             tooltip::Position::Bottom,
+            self.menus.context.is_some(),
         )
-        .gap(spacing::TOOLTIP_GAP)
-        .into()
     }
 
     /// The right gutter's own toggle, shown inside its header when open and
     /// inside the topbar when closed.
     pub(crate) fn right_gutter_toggle(&self, active: bool, ends: Ends) -> Element<'_, Message> {
         let appearance = self.appearance;
-        tooltip(
-            button(svg_icon(
-                icons::SIDEBAR_RIGHT,
-                theme::colors(appearance).text,
-                ICON_SIZE,
-            ))
-            .padding(spacing::CONTROL_PAD_V)
-            .height(TOOLBAR_CONTROL_HEIGHT)
-            .style(move |t, s| {
-                theme::icon_button_ends(appearance, active, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(
-                    t, s,
-                )
-            })
-            .on_press(Message::TogglePanel(GutterSide::Right)),
+        let button = button(svg_icon(
+            icons::SIDEBAR_RIGHT,
+            theme::colors(appearance).text,
+            ICON_SIZE,
+        ))
+        .padding(spacing::CONTROL_PAD_V)
+        .height(TOOLBAR_CONTROL_HEIGHT)
+        .style(move |t, s| {
+            theme::icon_button_ends(appearance, active, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+        })
+        .on_press(Message::TogglePanel(GutterSide::Right));
+        maybe_tooltip(
+            button,
             tip(
                 if active {
                     "Hide right gutter"
@@ -158,9 +195,8 @@ impl State {
                 appearance,
             ),
             tooltip::Position::Bottom,
+            self.menus.context.is_some(),
         )
-        .gap(spacing::TOOLTIP_GAP)
-        .into()
     }
 
     /// Back/Forward document history buttons, part of the left nav's own
@@ -196,83 +232,74 @@ impl State {
         enabled: bool,
     ) -> Element<'_, Message> {
         let appearance = self.appearance;
-        tooltip(
-            button(svg_icon(
-                icon,
-                {
-                    // The SVG tint ignores alpha, so dim by blending the
-                    // text color toward the toolbar surface instead.
-                    let c = theme::colors(appearance);
-                    if enabled {
-                        c.text
-                    } else {
-                        let t = 0.25;
-                        Color::from_rgb(
-                            c.surface.r + (c.text.r - c.surface.r) * t,
-                            c.surface.g + (c.text.g - c.surface.g) * t,
-                            c.surface.b + (c.text.b - c.surface.b) * t,
-                        )
-                    }
-                },
+        let button = button(svg_icon(
+            icon,
+            dimmed_text_color(appearance, enabled),
+            ICON_SIZE,
+        ))
+        .padding(spacing::CONTROL_PAD_V)
+        .height(TOOLBAR_CONTROL_HEIGHT)
+        .style(move |t, s| theme::icon_button(appearance, false)(t, s))
+        .on_press_maybe(enabled.then_some(message));
+        maybe_tooltip(
+            button,
+            tip(label, Some(command), appearance),
+            tooltip::Position::Bottom,
+            self.menus.context.is_some(),
+        )
+    }
+
+    /// The combined Open control, following Back/Forward: a left-click opens a file (the common
+    /// case), a right-click opens a dropdown offering both File and Folder — the same pattern as
+    /// the Theme and Font buttons. On Welcome, where there's no gutter to carry a Recent tab, a
+    /// separate Recent dropdown icon joins it, unchanged (tracked as a follow-up in #70: Welcome
+    /// gains the same left panel Folder mode has). In a folder, Recent has no toolbar button of
+    /// its own at all — not even while the gutter is closed: open the gutter (it opens on Files)
+    /// and switch to its Recent tab.
+    pub(crate) fn open_buttons(&self) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        let open_button = button(svg_icon(
+            icons::FILE,
+            theme::colors(appearance).text,
+            ICON_SIZE,
+        ))
+        .padding(spacing::CONTROL_PAD_V)
+        .height(TOOLBAR_CONTROL_HEIGHT)
+        .style(move |t, s| theme::icon_button(appearance, false)(t, s))
+        .on_press(Message::OpenFileClicked);
+        let menu_open = self.menus.context.is_some();
+        let open: Element<'static, Message> = maybe_tooltip(
+            AnchorArea::on_right_press(with_dropdown_mark(open_button, appearance), |bounds| {
+                Message::OpenFileOrFolderDropdown(bounds)
+            }),
+            tip("Open file…", Some(Command::OpenFile), appearance),
+            tooltip::Position::Bottom,
+            menu_open,
+        );
+        let mut buttons = row![open]
+            .spacing(spacing::GAP_TIGHT)
+            .align_y(Alignment::Center);
+        if matches!(self.mode, Mode::Welcome) {
+            let recent_button = button(svg_icon(
+                icons::HISTORY,
+                theme::colors(appearance).text,
                 ICON_SIZE,
             ))
             .padding(spacing::CONTROL_PAD_V)
             .height(TOOLBAR_CONTROL_HEIGHT)
             .style(move |t, s| theme::icon_button(appearance, false)(t, s))
-            .on_press_maybe(enabled.then_some(message)),
-            tip(label, Some(command), appearance),
-            tooltip::Position::Bottom,
-        )
-        .gap(spacing::TOOLTIP_GAP)
-        .into()
-    }
-
-    /// Open File, Open Folder, and the Recent menu, in that order, following Back/Forward.
-    pub(crate) fn open_buttons(&self) -> Element<'_, Message> {
-        let appearance = self.appearance;
-        let icon_button = |icon: &'static str, command: Option<Command>| {
-            button(svg_icon(icon, theme::colors(appearance).text, ICON_SIZE))
-                .padding(spacing::CONTROL_PAD_V)
-                .height(TOOLBAR_CONTROL_HEIGHT)
-                .style(move |t, s| theme::icon_button(appearance, false)(t, s))
-                .on_press(match command {
-                    Some(Command::OpenFile) => Message::OpenFileClicked,
-                    Some(Command::OpenFolder) => Message::OpenFolderClicked,
-                    // Recent is opened by the `AnchorArea` around it, which knows where to place
-                    // the dropdown; this press only makes the button react to hover and click.
-                    _ => Message::ContextMenuInert,
-                })
-                .into()
-        };
-        let tipped =
-            |button: Element<'static, Message>, label: &'static str, command: Option<Command>| {
-                tooltip(
-                    button,
-                    tip(label, command, appearance),
-                    tooltip::Position::Bottom,
-                )
-                .gap(spacing::TOOLTIP_GAP)
-            };
-        let recent = AnchorArea::new(
-            icon_button(icons::HISTORY, None),
-            Message::OpenRecentDropdown,
-        );
-        row![
-            tipped(
-                icon_button(icons::FILE, Some(Command::OpenFile)),
-                "Open file…",
-                Some(Command::OpenFile)
-            ),
-            tipped(
-                icon_button(icons::FOLDER, Some(Command::OpenFolder)),
-                "Open folder…",
-                Some(Command::OpenFolder)
-            ),
-            tipped(recent.into(), "Open recent", None),
-        ]
-        .spacing(spacing::GAP_TIGHT)
-        .align_y(Alignment::Center)
-        .into()
+            // The `AnchorArea` around it opens the dropdown; this press only makes the
+            // button react to hover and click.
+            .on_press(Message::ContextMenuInert);
+            let recent = maybe_tooltip(
+                AnchorArea::new(recent_button, Message::OpenRecentDropdown),
+                tip("Open recent", None, appearance),
+                tooltip::Position::Bottom,
+                menu_open,
+            );
+            buttons = buttons.push(recent);
+        }
+        buttons.into()
     }
 
     /// The Open With button; opens a dropdown of editors like the Recent button.
@@ -290,13 +317,12 @@ impl State {
         })
         // The `AnchorArea` opens the dropdown; this press only gives hover and click feedback.
         .on_press(Message::ContextMenuInert);
-        tooltip(
+        maybe_tooltip(
             AnchorArea::new(button, Message::OpenEditorDropdown),
             tip("Open with…", None, appearance),
             tooltip::Position::Bottom,
+            self.menus.context.is_some(),
         )
-        .gap(spacing::TOOLTIP_GAP)
-        .into()
     }
 
     /// Cycles the active theme to the next choice in menu order (System, Light, Dark, Nord,
@@ -315,15 +341,15 @@ impl State {
             theme::icon_button_ends(appearance, false, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
         })
         .on_press(Message::MenuAction(MenuAction::Appearance(next)));
-        tooltip(
+        let active = truncate_middle(self.config.theme.appearance.label(), 24);
+        maybe_tooltip(
             AnchorArea::on_right_press(with_dropdown_mark(button, appearance), |bounds| {
                 Message::OpenThemeDropdown(bounds)
             }),
-            tip("Cycle theme · right-click for list", None, appearance),
+            tip(format!("Theme: {active}"), None, appearance),
             tooltip::Position::Bottom,
+            self.menus.context.is_some(),
         )
-        .gap(spacing::TOOLTIP_GAP)
-        .into()
     }
 
     /// The preview font button: a click cycles to the next font, a right-click opens the list
@@ -342,19 +368,15 @@ impl State {
             theme::icon_button_ends(appearance, false, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
         })
         .on_press(Message::MenuAction(MenuAction::PreviewFont(next)));
-        tooltip(
+        let active = truncate_middle(self.config.preview.font.family(), 24);
+        maybe_tooltip(
             AnchorArea::on_right_press(with_dropdown_mark(button, appearance), |bounds| {
                 Message::OpenFontDropdown(bounds)
             }),
-            tip(
-                "Cycle preview font · right-click for list",
-                None,
-                appearance,
-            ),
+            tip(format!("Font: {active}"), None, appearance),
             tooltip::Position::Bottom,
+            self.menus.context.is_some(),
         )
-        .gap(spacing::TOOLTIP_GAP)
-        .into()
     }
 
     /// The minimap toggle; lit while the minimap is on.
@@ -372,7 +394,7 @@ impl State {
             theme::icon_button_ends(appearance, on, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
         })
         .on_press(Message::MenuAction(MenuAction::ToggleMinimap));
-        tooltip(
+        maybe_tooltip(
             button,
             tip(
                 if on { "Hide minimap" } else { "Show minimap" },
@@ -380,26 +402,75 @@ impl State {
                 appearance,
             ),
             tooltip::Position::Bottom,
+            self.menus.context.is_some(),
         )
-        .gap(spacing::TOOLTIP_GAP)
-        .into()
     }
 
-    /// The left nav's header zone, shown above its content while it is open:
-    /// its own toggle plus document history. Mirrors [`State::right_gutter_header`].
+    /// The left nav's header zone, shown above its content while it is open: its own toggle,
+    /// document history, Open, and the icon-only Files|Recent capsule, all packed together —
+    /// unlike the right header, nothing pushes the tabs away to the opposite end, since that
+    /// read as the tabs being disconnected from the rest of the header's controls.
     pub(crate) fn left_nav_header(&self) -> Element<'_, Message> {
+        let tabs = self.gutter_tabs(vec![
+            (
+                icons::FOLDER,
+                "Files",
+                false,
+                self.gutters.left_tab == LeftTab::Files,
+                Message::SelectLeftTab(LeftTab::Files),
+            ),
+            (
+                icons::RECENT,
+                "Recent",
+                false,
+                self.gutters.left_tab == LeftTab::Recent,
+                Message::SelectLeftTab(LeftTab::Recent),
+            ),
+        ]);
         // Top-aligned, like the toolbar's own primary row (see `State::toolbar`): with matching
         // padding above both, that's what keeps the toggle sitting at the exact same pixel in
-        // either place, regardless of a taller sibling (the toolbar's search field) stretching
-        // one row's natural height past the other's and shifting a *centered* item within it.
+        // either place, regardless of a taller sibling (the toolbar's search field, or now the
+        // tabs capsule) stretching one row's natural height past the other's.
         row![
             self.sidebar_toggle(true),
             self.history_buttons(),
-            self.open_buttons()
+            self.open_buttons(),
+            self.new_item_button(),
+            tabs,
         ]
         .spacing(spacing::GAP)
         .align_y(Alignment::Start)
         .into()
+    }
+
+    /// The nav header's New button: a left-click creates a new Markdown file (the common case,
+    /// same pattern as the combined Open button), a right-click opens the same File/Folder menu
+    /// `nav_footer`'s button used to, now positioned under this button instead of flipped upward
+    /// to clear the nav's bottom edge. Open-panel only: there's no closed-toolbar copy the way
+    /// the toggle, history, and Open get one, since creating something needs the nav to be
+    /// showing a destination for it.
+    fn new_item_button(&self) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        let Some(root) = self.root().map(std::path::Path::to_path_buf) else {
+            return Space::new().into();
+        };
+        let button = button(svg_icon(
+            icons::ADD,
+            theme::colors(appearance).text,
+            ICON_SIZE,
+        ))
+        .padding(spacing::CONTROL_PAD_V)
+        .height(TOOLBAR_CONTROL_HEIGHT)
+        .style(move |t, s| theme::icon_button(appearance, false)(t, s))
+        .on_press(Message::NewMarkdownFile(root));
+        maybe_tooltip(
+            AnchorArea::on_right_press(with_dropdown_mark(button, appearance), |bounds| {
+                Message::OpenNewDropdown(bounds)
+            }),
+            tip("New .md or folder", None, appearance),
+            tooltip::Position::Bottom,
+            self.menus.context.is_some(),
+        )
     }
 
     /// The right gutter's header zone, shown above its content while it is
@@ -420,8 +491,24 @@ impl State {
         actions = actions
             .push(self.copy_path_button(ends(!has_document)))
             .push(self.right_gutter_toggle(true, Ends::Right));
+        let tabs = self.gutter_tabs(vec![
+            (
+                icons::OUTLINE,
+                "Outline",
+                true,
+                self.gutters.right_tab == RightTab::Outline,
+                Message::SelectRightTab(RightTab::Outline),
+            ),
+            (
+                icons::INFO,
+                "Details",
+                true,
+                self.gutters.right_tab == RightTab::Details,
+                Message::SelectRightTab(RightTab::Details),
+            ),
+        ]);
         row![
-            self.gutter_tabs(),
+            tabs,
             Space::new().width(Fill),
             icon_well(actions, self.appearance),
         ]
@@ -436,23 +523,23 @@ impl State {
     pub(crate) fn copy_path_button(&self, ends: Ends) -> Element<'_, Message> {
         let appearance = self.appearance;
         let has_document = self.current_document().is_some();
-        tooltip(
-            button(svg_icon(
-                icons::SHARE,
-                theme::colors(appearance).text,
-                ICON_SIZE,
-            ))
-            .padding(spacing::CONTROL_PAD_V)
-            .height(TOOLBAR_CONTROL_HEIGHT)
-            .style(move |t, s| {
-                theme::icon_button_ends(appearance, false, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
-            })
-            .on_press_maybe(has_document.then_some(Message::CopySource)),
+        let button = button(svg_icon(
+            icons::SHARE,
+            theme::colors(appearance).text,
+            ICON_SIZE,
+        ))
+        .padding(spacing::CONTROL_PAD_V)
+        .height(TOOLBAR_CONTROL_HEIGHT)
+        .style(move |t, s| {
+            theme::icon_button_ends(appearance, false, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+        })
+        .on_press_maybe(has_document.then_some(Message::CopySource));
+        maybe_tooltip(
+            button,
             tip("Copy source path", None, appearance),
             tooltip::Position::Bottom,
+            self.menus.context.is_some(),
         )
-        .gap(spacing::TOOLTIP_GAP)
-        .into()
     }
 
     /// `content` dimmed toward the toolbar's own fill by `1 - visibility`, so it fades without
@@ -506,14 +593,11 @@ impl State {
         )
     }
 
-    /// The open document's file name for the toolbar: one line, ending in an ellipsis when it
-    /// does not fit (the full name shows on hover), or nothing when no document is open.
+    /// The open document's title for the toolbar — its frontmatter `title` if it has one,
+    /// otherwise its file name (`Document::display_title`) — one line, ending in an ellipsis
+    /// when it does not fit (the full name shows on hover), or nothing when no document is open.
     fn toolbar_title(&self) -> Element<'_, Message> {
-        let Some(name) = self
-            .current_document()
-            .and_then(|doc| doc.path.file_name())
-            .map(|name| name.to_string_lossy().into_owned())
-        else {
+        let Some(name) = self.current_document().map(Document::display_title) else {
             return Space::new().into();
         };
         let text = EllipsisText::new(name.clone())
@@ -812,7 +896,11 @@ impl State {
                             }
                             // Open at rest: the card holds these buttons, and takes no gap.
                             _ if files_active && in_folder => Space::new().into(),
-                            _ => row![sidebar_toggle, Space::new().width(gap)].into(),
+                            // Closed: unlike the docked card's bordered edge, there's no well
+                            // behind this cluster, so it needs a wider gap to read as a separate
+                            // group from the title rather than crowding it.
+                            _ => row![sidebar_toggle, Space::new().width(spacing::GAP_SECTION - g)]
+                                .into(),
                         };
                     (
                         row![

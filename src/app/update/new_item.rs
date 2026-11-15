@@ -4,7 +4,7 @@
 use crate::app::{ErrorNotice, Message, Mode, NEW_ITEM_INPUT, State};
 use crate::domain::create::{self, ItemKind, NewItem};
 use crate::domain::folder::expand_file_ancestors;
-use crate::gutter::GutterSide;
+use crate::gutter::{GutterSide, LeftTab};
 use iced::Task;
 use std::path::PathBuf;
 
@@ -61,6 +61,8 @@ impl State {
             return Task::none();
         }
         self.menus.context = None;
+        // Switch back to Files so the field this opens is where it can be seen and used.
+        self.gutters.left_tab = LeftTab::Files;
         // Open the folder so the new file appears in it once created.
         self.nav.expanded.insert(dir.clone());
         self.start_draft(NewItem::new(kind, dir), None)

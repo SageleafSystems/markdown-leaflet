@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+use super::toolbar::{maybe_tooltip, tip};
 use crate::app::{Message, State, TOOLBAR_CONTROL_HEIGHT, chrome_size};
-use crate::gutter::{GutterSide, RightTab};
+use crate::gutter::GutterSide;
 use crate::layout::budget;
 use crate::layout::spacing;
 use crate::ui::icons::svg_icon;
 use crate::ui::press_area::PressArea;
+use crate::ui::theme;
 use crate::ui::theme::Appearance;
-use crate::ui::{icons, theme};
-use iced::widget::{Space, Stack, button, column, container, mouse_area, row, text};
+use iced::widget::{Space, Stack, button, column, container, mouse_area, row, text, tooltip};
 use iced::{Alignment, Element, Fill, Padding};
 
 impl State {
@@ -59,43 +60,79 @@ impl State {
         .into()
     }
 
-    pub(crate) fn gutter_tabs<'a>(&self) -> Element<'a, Message> {
+    /// A segmented capsule of tab chips, shared by the right gutter's Outline/Details and the
+    /// left gutter's Files/Recent. `chips` is `(icon, label, show_label, active, message)` per
+    /// tab, in order; the first and last get the capsule's rounded ends. `label` always names the
+    /// tab for its tooltip; `show_label` additionally prints it beside the icon (the right
+    /// gutter's tabs do, the left gutter's icon-only ones don't — there isn't room beside its
+    /// other header controls for both tabs to carry text and stay close to them). The left
+    /// gutter's icon-only tabs also use the toggle buttons' subtler active highlight (a tinted
+    /// background, not a filled one) rather than the right gutter's bolder filled segment —
+    /// `show_label` picks both at once, since they're the same two tabs either way.
+    pub(crate) fn gutter_tabs<'a>(
+        &self,
+        chips: Vec<(&'static str, &'static str, bool, bool, Message)>,
+    ) -> Element<'a, Message> {
         let appearance = self.appearance;
-        let tab = |icon, label, active, message| {
-            let color = if active {
-                theme::colors(appearance).on_accent
-            } else {
-                theme::colors(appearance).text
+        let menu_open = self.menus.context.is_some();
+        let last = chips.len().saturating_sub(1);
+        let mut tabs = row![].spacing(spacing::GAP_TIGHT);
+        for (index, (icon, label, show_label, active, message)) in chips.into_iter().enumerate() {
+            let ends = match index {
+                0 if last == 0 => theme::Ends::None,
+                0 => theme::Ends::Left,
+                i if i == last => theme::Ends::Right,
+                _ => theme::Ends::None,
             };
-            button(
+            let colors = theme::colors(appearance);
+            let color = if !active {
+                colors.text
+            } else if show_label {
+                colors.on_accent
+            } else {
+                colors.accent
+            };
+            let content: Element<'_, Message> = if show_label {
                 row![
                     svg_icon(icon, color, 14.0),
                     text(label).size(chrome_size(12.0))
                 ]
                 .spacing(spacing::GAP)
-                .align_y(Alignment::Center),
-            )
-            .padding([spacing::CONTROL_PAD_V, spacing::CONTROL_PAD_H])
-            .height(TOOLBAR_CONTROL_HEIGHT)
-            .style(theme::sidebar_row(appearance, active))
-            .on_press(message)
-        };
-        let tabs = row![
-            tab(
-                icons::OUTLINE,
-                "Outline",
-                self.gutters.right_tab == RightTab::Outline,
-                Message::SelectRightTab(RightTab::Outline)
-            ),
-            tab(
-                icons::INFO,
-                "Details",
-                self.gutters.right_tab == RightTab::Details,
-                Message::SelectRightTab(RightTab::Details),
-            )
-        ]
-        .spacing(spacing::GAP_TIGHT);
-        // A segmented control: both tabs in one capsule well, the active one filled.
+                .align_y(Alignment::Center)
+                .into()
+            } else {
+                svg_icon(icon, color, 14.0)
+            };
+            let padding = if show_label {
+                Padding::from([spacing::CONTROL_PAD_V, spacing::CONTROL_PAD_H])
+            } else {
+                Padding::from(spacing::CONTROL_PAD_V)
+            };
+            let end_radius = TOOLBAR_CONTROL_HEIGHT / 2.0;
+            let chip = button(content)
+                .padding(padding)
+                .height(TOOLBAR_CONTROL_HEIGHT);
+            let chip = if show_label {
+                chip.style(theme::segmented_tab(appearance, active, ends, end_radius))
+            } else {
+                chip.style(theme::icon_button_ends(
+                    appearance, active, ends, end_radius,
+                ))
+            }
+            .on_press(message);
+            let chip: Element<'_, Message> = if show_label {
+                chip.into()
+            } else {
+                maybe_tooltip(
+                    chip,
+                    tip(label, None, appearance),
+                    tooltip::Position::Bottom,
+                    menu_open,
+                )
+            };
+            tabs = tabs.push(chip);
+        }
+        // A segmented control: every chip in one capsule well, the active one filled.
         container(tabs)
             .padding(spacing::WELL_PAD)
             .style(move |_| theme::icon_well(appearance))

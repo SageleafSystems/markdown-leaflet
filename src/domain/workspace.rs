@@ -149,7 +149,13 @@ impl Workspace {
                 Err(error) => (None, Some(SelectionIssue::Unreadable(error))),
             },
             Some(path) => (None, Some(SelectionIssue::Unavailable(path))),
-            None => (None, None),
+            None => match default_selection(&root, &files) {
+                Some(path) => match Document::open(path) {
+                    Ok(doc) => (Some(doc), None),
+                    Err(_) => (None, None),
+                },
+                None => (None, None),
+            },
         };
         Ok(Self {
             root,
@@ -159,6 +165,24 @@ impl Workspace {
             unreadable,
         })
     }
+}
+
+/// The file to open automatically when a folder is opened with nothing selected: a `README.md`
+/// (any case) directly in `root`, or the only file in `files` when there is exactly one.
+fn default_selection(root: &Path, files: &[PathBuf]) -> Option<PathBuf> {
+    files
+        .iter()
+        .find(|path| {
+            path.parent() == Some(root)
+                && path
+                    .file_name()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("README.md"))
+        })
+        .or(match files {
+            [only] => Some(only),
+            _ => None,
+        })
+        .cloned()
 }
 
 /// Keeps a still-existing selected file in a fresh scan so rules that
@@ -224,6 +248,33 @@ mod tests {
         let ws = Workspace::open_folder(root.clone(), Some(gone.clone()), &rules).unwrap();
         assert!(ws.selected.is_none());
         assert!(matches!(ws.issue, Some(SelectionIssue::Unavailable(path)) if path == gone));
+    }
+
+    #[test]
+    fn open_folder_auto_selects_a_readme_when_nothing_is_requested() {
+        let root = crate::testutil::scratch_dir("workspace-readme");
+        std::fs::write(root.join("README.md"), "# readme").unwrap();
+        std::fs::write(root.join("other.md"), "# other").unwrap();
+        let real = std::fs::canonicalize(&*root).unwrap();
+        let ws = Workspace::open_folder(real.clone(), None, &ScanRules::default()).unwrap();
+        assert_eq!(ws.selected.unwrap().path, real.join("README.md"));
+    }
+
+    #[test]
+    fn open_folder_auto_selects_the_only_file_in_the_root() {
+        let root = crate::testutil::scratch_dir("workspace-only-file");
+        std::fs::write(root.join("notes.md"), "# notes").unwrap();
+        let real = std::fs::canonicalize(&*root).unwrap();
+        let ws = Workspace::open_folder(real.clone(), None, &ScanRules::default()).unwrap();
+        assert_eq!(ws.selected.unwrap().path, real.join("notes.md"));
+    }
+
+    #[test]
+    fn open_folder_leaves_nothing_selected_without_a_readme_or_single_file() {
+        let (_guard, root) = fixture("ambiguous");
+        std::fs::write(root.join("b.md"), "# b").unwrap();
+        let ws = Workspace::open_folder(root.clone(), None, &ScanRules::default()).unwrap();
+        assert!(ws.selected.is_none());
     }
 
     #[test]
