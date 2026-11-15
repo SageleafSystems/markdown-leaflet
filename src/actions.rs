@@ -19,6 +19,8 @@ pub enum MenuAction {
     Appearance(AppearanceChoice),
     PreviewFont(FontChoice),
     ReloadTheme,
+    /// Show the external-link dialog again instead of applying a remembered choice.
+    AskAboutExternalLinks,
     Shortcuts,
 }
 
@@ -45,6 +47,7 @@ impl std::fmt::Display for MenuAction {
             Self::PreviewFont(FontChoice::Serif) => "Preview Font: Serif",
             Self::PreviewFont(FontChoice::Mono) => "Preview Font: Mono",
             Self::ReloadTheme => "Reload Theme",
+            Self::AskAboutExternalLinks => "Ask About External Links",
             Self::Shortcuts => "Keyboard Shortcuts",
         };
         f.write_str(label)

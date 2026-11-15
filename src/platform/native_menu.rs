@@ -167,6 +167,8 @@ pub fn install(recents: &[RecentItem]) {
             "Reload Theme",
             Command::ReloadTheme,
         ))?;
+        view.append(&PredefinedMenuItem::separator())?;
+        view.append(&item("ask_external_links", "Ask About External Links"))?;
         menu.append(&view)?;
 
         let help = Submenu::new("Help", true);
@@ -234,6 +236,7 @@ pub fn next_action(recents: &[RecentItem]) -> Option<MenuAction> {
         "font_serif" => MenuAction::PreviewFont(FontChoice::Serif),
         "font_mono" => MenuAction::PreviewFont(FontChoice::Mono),
         "reload_theme" => MenuAction::ReloadTheme,
+        "ask_external_links" => MenuAction::AskAboutExternalLinks,
         "shortcuts" => MenuAction::Shortcuts,
         _ => {
             let index = id.strip_prefix("recent:")?.parse::<usize>().ok()?;

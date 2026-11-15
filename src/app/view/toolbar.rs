@@ -78,17 +78,26 @@ const DROPDOWN_MARK_SIZE: f32 = 7.0;
 const CONTENT_GAP: f32 = spacing::UNIT;
 
 /// A full-window layer holding `content` at `align` with `padding`, for pinning a ghost.
-fn ghost_layer<'a>(
-    content: Element<'a, Message>,
+fn ghost_layer(
+    content: Element<'_, Message>,
     padding: Padding,
     align: Alignment,
-) -> Element<'a, Message> {
+) -> Element<'_, Message> {
     container(content)
         .width(Fill)
         .height(Fill)
         .padding(padding)
         .align_x(align)
         .into()
+}
+
+/// The toolbar's right-hand controls, built together because they share one count of buttons.
+struct RightControls<'a> {
+    open_with: Element<'a, Message>,
+    right_cluster: Element<'a, Message>,
+    cluster_shown: bool,
+    open_with_shown: bool,
+    standalone_open_with: bool,
 }
 
 impl State {
@@ -518,45 +527,30 @@ impl State {
         ElidedTooltip::new(text, tip(name, None, self.appearance)).into()
     }
 
-    /// The unified toolbar: gutter toggles and a cluster
-    /// of actions (search, Open With, share) mirroring a
-    /// native macOS window's title-bar toolbar.
-    pub(crate) fn toolbar(&self) -> Element<'_, Message> {
-        let plan = self.layout_plan();
-        let appearance = self.appearance;
-        let has_document = self.current_document().is_some();
-        // Only a docked card carries the nav header; the compact strip has none, so the toolbar
-        // keeps the toggle, history, and Open buttons itself and reserves no card width.
-        let files_active = plan.left == Placement::Docked;
-        let right_showing = plan.shows(GutterSide::Right);
-        // While the left card slides, the toolbar's own copy of its buttons is drawn as a fading
-        // ghost (`State::toolbar_ghost`), not as part of this row.
-        let left_sliding = self.gutters.toolbar_fade(GutterSide::Left).is_some();
-        // The right cluster stays in the row while its card slides, collapsing and fading, so the
-        // controls beside it glide instead of jumping by its width.
-        let right_fade = self.gutters.toolbar_fade(GutterSide::Right);
-
-        // Back/Forward are document history, not nav-specific, so they stay reachable in the
-        // toolbar even while the nav (and its header, where they also live — see
-        // `State::left_nav_header`) is closed; only the toggle itself travels either way.
-        let sidebar_toggle: Element<'_, Message> =
-            if matches!(self.mode, Mode::Folder { .. }) && !files_active && !left_sliding {
-                row![
-                    self.sidebar_toggle(false),
-                    self.history_buttons(),
-                    self.open_buttons()
-                ]
-                .spacing(spacing::GAP)
-                .align_y(Alignment::Start)
-                .into()
-            } else if matches!(self.mode, Mode::Welcome) {
-                // No folder is open, so there is no nav header to hold the Open buttons.
+    /// The controls at the toolbar's left edge when the Files card is not docked to hold them: the
+    /// sidebar toggle, plus history and Open on a folder, or just Open on the welcome screen.
+    fn toolbar_leading(&self, files_active: bool, left_sliding: bool) -> Element<'_, Message> {
+        if matches!(self.mode, Mode::Folder { .. }) && !files_active && !left_sliding {
+            row![
+                self.sidebar_toggle(false),
+                self.history_buttons(),
                 self.open_buttons()
-            } else {
-                Space::new().into()
-            };
+            ]
+            .spacing(spacing::GAP)
+            .align_y(Alignment::Start)
+            .into()
+        } else if matches!(self.mode, Mode::Welcome) {
+            // No folder is open, so there is no nav header to hold the Open buttons.
+            self.open_buttons()
+        } else {
+            Space::new().into()
+        }
+    }
 
-        let search_widget: Element<'_, Message> = match &self.mode {
+    /// The folder search field, or nothing on the welcome screen.
+    fn toolbar_search(&self) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        match &self.mode {
             Mode::Folder { query, .. } => {
                 // Watched so the field can expand while it has focus (Full density; see below).
                 // With text in it, the first Escape clears it and keeps focus; the second, with
@@ -572,16 +566,24 @@ impl State {
                     watch.on_escape(|| Message::SearchCleared).into()
                 }
             }
-            _ => Space::new().into(),
-        };
+            Mode::Welcome => Space::new().into(),
+        }
+    }
 
-        // Theme and font are app-wide, so they stay in the toolbar even while the right card is
-        // open. The document actions (Open with, copy path, the card's toggle) collapse into the
-        // card's header (`State::right_gutter_header`) once it opens.
+    /// The right-hand controls: the cluster of theme, font, minimap and document actions, and
+    /// the Open with button that sits apart from it on narrower toolbars.
+    fn toolbar_right_controls(
+        &self,
+        density: ToolbarDensity,
+        has_document: bool,
+        right_showing: bool,
+        right_fade: Option<f32>,
+    ) -> RightControls<'_> {
+        let plan_toolbar = density;
         let in_folder = matches!(self.mode, Mode::Folder { .. });
         let docs_shown = !right_showing || right_fade.is_some();
         // Stacked puts Open with in its own well on the second row, apart from the cluster.
-        let joined = plan.toolbar != ToolbarDensity::Stacked;
+        let joined = plan_toolbar != ToolbarDensity::Stacked;
         let open_with_shown = has_document && docs_shown;
         let in_cluster_open_with = open_with_shown && joined && in_folder;
         let standalone_open_with = open_with_shown && !in_cluster_open_with;
@@ -641,15 +643,59 @@ impl State {
         } else {
             Space::new().into()
         };
+        RightControls {
+            open_with,
+            right_cluster,
+            cluster_shown,
+            open_with_shown,
+            standalone_open_with,
+        }
+    }
+
+    /// The unified toolbar: gutter toggles and a cluster
+    /// of actions (search, Open With, share) mirroring a
+    /// native macOS window's title-bar toolbar.
+    pub(crate) fn toolbar(&self) -> Element<'_, Message> {
+        let plan = self.layout_plan();
+        let appearance = self.appearance;
+        let has_document = self.current_document().is_some();
+        // Only a docked card carries the nav header; the compact strip has none, so the toolbar
+        // keeps the toggle, history, and Open buttons itself and reserves no card width.
+        let files_active = plan.left == Placement::Docked;
+        let right_showing = plan.shows(GutterSide::Right);
+        // While the left card slides, the toolbar's own copy of its buttons is drawn as a fading
+        // ghost (`State::toolbar_ghost`), not as part of this row.
+        let left_sliding = self.gutters.toolbar_fade(GutterSide::Left).is_some();
+        // The right cluster stays in the row while its card slides, collapsing and fading, so the
+        // controls beside it glide instead of jumping by its width.
+        let right_fade = self.gutters.toolbar_fade(GutterSide::Right);
+
+        // Back/Forward are document history, not nav-specific, so they stay reachable in the
+        // toolbar even while the nav (and its header, where they also live — see
+        // `State::left_nav_header`) is closed; only the toggle itself travels either way.
+        let sidebar_toggle = self.toolbar_leading(files_active, left_sliding);
+
+        let search_widget = self.toolbar_search();
+
+        // Theme and font are app-wide, so they stay in the toolbar even while the right card is
+        // open. The document actions (Open with, copy path, the card's toggle) collapse into the
+        // card's header (`State::right_gutter_header`) once it opens.
+        let RightControls {
+            open_with,
+            right_cluster,
+            cluster_shown,
+            open_with_shown,
+            standalone_open_with,
+        } = self.toolbar_right_controls(plan.toolbar, has_document, right_showing, right_fade);
 
         // Each right-hand cluster sits in a well that extends `WELL_INSET` past its buttons. The
         // trims below put the buttons back where they were without the well; `row_inset` is how far
         // a row grows on each of its sides.
-        fn well<'a>(
+        fn well(
             present: bool,
-            content: Element<'a, Message>,
+            content: Element<'_, Message>,
             appearance: theme::Appearance,
-        ) -> Element<'a, Message> {
+        ) -> Element<'_, Message> {
             if present {
                 icon_well(content, appearance)
             } else {

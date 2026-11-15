@@ -28,28 +28,8 @@ Gates for every commit: `cargo fmt --all -- --check`, `cargo clippy --locked --a
 
 ## Open issues
 
-### macOS menu bar missing (unresolved)
+### macOS menu bar missing (resolved 2026-11-15, #52)
 
-- **Symptom:** running on macOS shows no File, View or Help menus (reported 2026-11-10, after the refactor and after commit `a1e4c32`).
-- **Found:** winit 0.30.13 replaces the main menu in `applicationDidFinishLaunching`, after `State::new` had already installed muda's menu. A temporary in-process probe (`NSApp.mainMenu`) showed our four menus right after install and a single default `NSMenuItem` by the first poll tick.
-- **Fix tried:** `a1e4c32` installs the menu on the first `NativeMenuTick`. The same probe, run in a scratch copy, showed `["Markdown Preview", "File", "View", "Help"]` at ticks 1, 20 and 40.
-- **Status:** the maintainer still sees no menus on macOS after this fix, so the probe result does not match what is on screen. Not a confirmed regression from the refactor (the install timing predates it), but not ruled out. The original commit was never built for comparison.
-- **Next ideas:**
-  - Run the built binary as a `.app` bundle (the roadmap item "Package a macOS `.app`" was never done) and see whether the bar differs from a bare binary.
-  - Check whether the in-progress app-icon change (`iced::window::Settings`) alters launch order.
-  - Bisect from `60331eb` with `cargo run -- docs`, clicking the window to activate it.
-  - Re-run the probe checking `NSApp.mainMenu` vs `NSApp.menu` titles after a window focus change, and check macOS 26 menu-bar behavior for apps whose activation policy flips after start.
-  - Screen capture was not available to the agent: needs Screen Recording permission for the terminal and a Bash permission rule.
-
-### Other
-
-- Linux not yet checked at runtime (in-window menu). Clippy passes for `x86_64-unknown-linux-gnu`; the GUI has never been launched on Linux. See `docs/MANUAL_TEST.md`.
-- `docs/internal/OPEN_SOURCE_PLAN.md` still lists publication steps (repository owner, secret scan, snapshot rebuild) that are not done.
-- Untracked or uncommitted work at the time of writing belongs to the maintainer: app icon (`assets/brand/`, `src/app/mod.rs`, `view/dialog.rs`, `Cargo.toml`), `docs/nav-history.spec.md`, `scripts/install.sh`.
-
-## Tooling notes
-
-- `cargo install cargo-deny --locked` for the license check.
-- Linux target check from macOS: `rustup target add x86_64-unknown-linux-gnu`, then `cargo clippy --locked --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`.
-- Do not run `cargo fix` on macOS in this repo: it deletes imports that are used only under `cfg(not(target_os = "macos"))`.
-- Test fixtures canonicalize temp paths (`/var` is `/private/var` on macOS).
+- **Symptom:** reported 2026-11-10: no File, View or Help menus on macOS.
+- **Cause and fix:** winit 0.30.13 replaces the main menu in `applicationDidFinishLaunching`, so the menu is installed on the first `NativeMenuTick` (`a1e4c32`) instead of in `State::new`.
+- **Check:** on macOS 26.6 `NSApp.mainMenu` held Markdown Preview, File, View and Help several seconds after launch (via `lldb`), and the maintainer confirmed the native menu bar shows correctly. No code change was needed; the earlier report predated or outlived the fix.

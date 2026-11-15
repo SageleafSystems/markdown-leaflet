@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::actions::MenuAction;
-use crate::app::Message;
+use crate::app::{LoadedWorkspace, Message};
 use crate::config::{Config, ConfigError};
 use crate::domain::create::NewItem;
 use crate::domain::document::Document;
@@ -10,7 +10,7 @@ use crate::domain::minimap::{Block, Geometry};
 use crate::domain::recent;
 use crate::domain::recent::{RecentItem, RecentKind};
 use crate::domain::selection::{BlockId, Selection};
-use crate::domain::workspace::{SelectionIssue, Workspace};
+use crate::domain::workspace::{OpenError, OpenRequest, SelectionIssue, Workspace};
 use crate::gutter::motion::Eased;
 use crate::gutter::{GutterSide, GutterState};
 use crate::layout::{self, LayoutPlan, Viewport};
@@ -18,8 +18,8 @@ use crate::platform::opener::{Opener, SystemOpener};
 use crate::ui::find_viewer;
 use crate::ui::images::ImageStore;
 use crate::ui::theme::{Appearance, AppearanceKind};
-use iced::Point;
 use iced::widget::markdown;
+use iced::{Point, Task};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -45,6 +45,8 @@ pub(crate) enum Dialog {
     NewItem,
     /// Asks before moving `NavState::pending_delete` to the Trash.
     ConfirmDelete,
+    /// Asks what to do with the linked file in `NavState::pending_external`.
+    ExternalLink,
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -108,6 +110,12 @@ pub(crate) struct NavState {
     /// Identifies the latest pending cursor move, so a superseded delayed open is discarded.
     pub(crate) generation: u64,
     pub(crate) scan_in_flight: bool,
+    /// How long the last background folder rescan took; sets how often the next one runs.
+    pub(crate) last_scan: std::time::Duration,
+    /// Identifies the latest open of a folder or file, so a slower earlier one cannot replace it.
+    pub(crate) open_generation: u64,
+    /// The folder or file being opened in the background, shown in the footer until it is ready.
+    pub(crate) opening: Option<OpenRequest>,
     /// Identifies the latest file open, so a slower earlier load cannot replace a newer one.
     pub(crate) load_generation: u64,
     pub(crate) reload_in_flight: bool,
@@ -125,6 +133,10 @@ pub(crate) struct NavState {
     pub(crate) draft_hover: bool,
     /// The file the delete dialog is asking about.
     pub(crate) pending_delete: Option<PathBuf>,
+    /// The linked Markdown file, outside the open folder, that the external-link dialog is about.
+    pub(crate) pending_external: Option<PathBuf>,
+    /// The external-link dialog's "Always do this" checkbox.
+    pub(crate) external_always: bool,
 }
 
 impl NavState {
@@ -190,6 +202,24 @@ pub(crate) struct ErrorNotice {
     pub(crate) retry: Option<Message>,
 }
 
+/// Says that part of the opened tree could not be read, naming the first folder.
+fn unreadable_folders_notice(unreadable: &[PathBuf]) -> Option<ErrorNotice> {
+    let first = unreadable.first()?;
+    let name = first
+        .file_name()
+        .unwrap_or(first.as_os_str())
+        .to_string_lossy();
+    Some(ErrorNotice::new(
+        match unreadable.len() {
+            1 => format!("Couldn't read the folder “{name}”, so its files are not listed."),
+            count => format!(
+                "Couldn't read {count} folders, including “{name}”, so their files are not listed."
+            ),
+        },
+        None,
+    ))
+}
+
 impl ErrorNotice {
     pub(crate) fn new(message: impl std::fmt::Display, retry: Option<Message>) -> Self {
         Self {
@@ -229,7 +259,7 @@ impl State {
                 Some(ConfigError::from(error)),
             ),
         };
-        let mut state = Self {
+        let state = Self {
             mode: Mode::Welcome,
             find: FindState::default(),
             error: config_error.map(|error| {
@@ -254,16 +284,35 @@ impl State {
             images: ImageStore::default(),
         };
 
-        // Skip the picker when launched with a path argument.
-        if let Some(arg) = std::env::args().nth(1) {
-            let path = PathBuf::from(arg);
-            if path.is_dir() {
-                state.open_folder(path, None);
-            } else if path.is_file() {
-                state.open_file(path);
-            }
-        }
+        // Finder hands over files to open as an Apple Event, which may arrive before the first
+        // tick; register for it as early as possible.
+        #[cfg(target_os = "macos")]
+        crate::platform::macos_open::install();
+
         state
+    }
+
+    /// What a path on the command line asks to open, if it names a file or folder. Opened from
+    /// `boot`, after the window exists, so a large folder does not delay it.
+    pub(crate) fn startup_request() -> Option<OpenRequest> {
+        let item = Self::recent_for_path(PathBuf::from(std::env::args().nth(1)?))?;
+        Some(OpenRequest::from_recent(&item))
+    }
+
+    /// The recent-item to open for `path`, a file or a folder; `None` if it is neither.
+    pub(crate) fn recent_for_path(path: PathBuf) -> Option<RecentItem> {
+        let kind = if path.is_dir() {
+            RecentKind::Folder
+        } else if path.is_file() {
+            RecentKind::File
+        } else {
+            return None;
+        };
+        Some(RecentItem {
+            kind,
+            path,
+            selected: None,
+        })
     }
 
     /// A `State` with no disk access, for tests.
@@ -274,7 +323,7 @@ impl State {
             find: FindState::default(),
             error: None,
             config: Config::default(),
-            opener: Box::new(SystemOpener),
+            opener: Box::new(crate::testutil::RecordingOpener::default()),
             appearance: Appearance::DARK,
             gutters: GutterState::default(),
             search_focused: false,
@@ -307,44 +356,63 @@ impl State {
         crate::platform::native_menu::refresh(&self.recents);
     }
 
-    pub(crate) fn open_file(&mut self, path: PathBuf) {
-        let path = recent::absolute(&path);
-        match Workspace::open_file(path.clone(), &self.config.scan_rules()) {
+    /// Starts opening a folder or file on a worker, so a big tree does not freeze the window. The
+    /// result arrives as `Message::WorkspaceOpened`; until then the current view stays and the
+    /// footer says what is opening.
+    pub(crate) fn request_open(&mut self, request: OpenRequest) -> Task<Message> {
+        self.nav.open_generation = self.nav.open_generation.wrapping_add(1);
+        let generation = self.nav.open_generation;
+        self.nav.opening = Some(request.clone());
+        let rules = self.config.scan_rules();
+        Task::perform(
+            LoadedWorkspace::load(request.clone(), rules),
+            move |loaded| Message::WorkspaceOpened(generation, request, loaded),
+        )
+    }
+
+    /// Shows the opened workspace, or reports why it could not be opened, with a way to retry.
+    pub(crate) fn finish_open(
+        &mut self,
+        request: OpenRequest,
+        result: Result<Workspace, OpenError>,
+    ) {
+        self.nav.opening = None;
+        match result {
             Ok(workspace) => {
-                let opened = workspace.selected.as_ref().map(|doc| doc.path.clone());
+                let opened = match request {
+                    OpenRequest::File(_) => workspace.selected.as_ref().map(|doc| doc.path.clone()),
+                    OpenRequest::Folder { .. } => None,
+                };
                 self.show_workspace(workspace);
                 if let Some(opened) = opened {
                     self.remember(RecentKind::File, opened, None);
                 }
-                self.error = None;
             }
             Err(err) => {
-                self.error = Some(ErrorNotice::new(
-                    err.to_string(),
-                    Some(Message::FileOpened(Some(path))),
-                ))
+                let retry = match request {
+                    OpenRequest::File(path) => Message::FileOpened(Some(path)),
+                    OpenRequest::Folder { root, selected } => Message::OpenRecent(RecentItem {
+                        kind: RecentKind::Folder,
+                        path: root,
+                        selected,
+                    }),
+                };
+                self.error = Some(ErrorNotice::new(err.to_string(), Some(retry)));
             }
         }
     }
 
-    pub(crate) fn open_folder(&mut self, root: PathBuf, selected_path: Option<PathBuf>) {
-        match Workspace::open_folder(
-            root.clone(),
-            selected_path.clone(),
-            &self.config.scan_rules(),
-        ) {
-            Ok(workspace) => self.show_workspace(workspace),
-            Err(err) => {
-                self.error = Some(ErrorNotice::new(
-                    err.to_string(),
-                    Some(Message::OpenRecent(RecentItem {
-                        kind: RecentKind::Folder,
-                        path: root,
-                        selected: selected_path,
-                    })),
-                ));
-            }
-        }
+    /// Finishes the open in progress right away, for tests, which cannot run a `Task`.
+    #[cfg(test)]
+    pub(crate) fn complete_pending_open(&mut self) {
+        let request = self.nav.opening.clone().expect("an open should be pending");
+        let result = request.run(&self.config.scan_rules());
+        let generation = self.nav.open_generation;
+        let _ = self.update(Message::WorkspaceOpened(
+            generation,
+            request,
+            LoadedWorkspace::ready(result),
+        ));
     }
 
     pub(crate) fn show_workspace(&mut self, workspace: Workspace) {
@@ -353,6 +421,7 @@ impl State {
             files,
             selected,
             issue,
+            unreadable,
         } = workspace;
         self.find = FindState::default();
         let restore_error = issue.map(|issue| {
@@ -364,6 +433,7 @@ impl State {
             };
             ErrorNotice::new(issue.to_string(), retry)
         });
+        let restore_error = restore_error.or_else(|| unreadable_folders_notice(&unreadable));
         let selected_path = selected.as_ref().map(|doc| doc.path.clone());
         self.nav.expanded.clear();
         self.nav.draft = None;
@@ -387,6 +457,7 @@ impl State {
         self.nav.cursor = selected_path;
         self.nav.invalidate_pending();
         self.nav.scan_in_flight = false;
+        self.nav.last_scan = std::time::Duration::ZERO;
         self.error = restore_error;
         self.refresh_selection();
     }
@@ -487,5 +558,46 @@ mod tests {
         let before = nav.generation;
         nav.invalidate_pending();
         assert_ne!(nav.generation, before);
+    }
+
+    #[test]
+    fn a_requested_path_opens_as_a_file_or_folder_and_a_missing_one_is_refused() {
+        let dir = crate::testutil::scratch_dir("recent-for");
+        let file = dir.join("a.md");
+        std::fs::write(&file, "# a").unwrap();
+        let folder = State::recent_for_path(dir.to_path_buf()).expect("a folder opens");
+        assert_eq!(
+            (folder.kind, folder.path),
+            (RecentKind::Folder, dir.to_path_buf())
+        );
+        let item = State::recent_for_path(file.clone()).expect("a file opens");
+        assert_eq!((item.kind, item.path), (RecentKind::File, file));
+        assert!(State::recent_for_path(dir.join("gone.md")).is_none());
+    }
+
+    #[test]
+    fn unreadable_folders_are_named_in_a_notice_and_a_clean_scan_has_none() {
+        assert!(unreadable_folders_notice(&[]).is_none());
+        let one = unreadable_folders_notice(&[PathBuf::from("/notes/private")]).unwrap();
+        assert!(
+            one.message.contains("“private”") && one.message.contains("Couldn't read the folder")
+        );
+        let many =
+            unreadable_folders_notice(&[PathBuf::from("/a/x"), PathBuf::from("/a/y")]).unwrap();
+        assert!(many.message.contains("2 folders") && many.message.contains("“x”"));
+    }
+
+    #[test]
+    fn opening_a_tree_with_an_unreadable_folder_shows_the_notice() {
+        let mut state = State::blank();
+        let mut ws = crate::domain::workspace::Workspace::new(PathBuf::from("/notes"), vec![]);
+        ws.unreadable = vec![PathBuf::from("/notes/private")];
+        state.show_workspace(ws);
+        assert!(state.error.as_ref().unwrap().message.contains("“private”"));
+        state.show_workspace(crate::domain::workspace::Workspace::new(
+            PathBuf::from("/notes"),
+            vec![],
+        ));
+        assert!(state.error.is_none());
     }
 }

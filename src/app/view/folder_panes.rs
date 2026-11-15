@@ -316,6 +316,102 @@ impl State {
         footer.push(button_row).into()
     }
 
+    /// The Find bar above the preview: the query, the match counter and the step and close buttons.
+    fn find_bar(&self) -> Element<'_, Message> {
+        let position = if self.find.matches.is_empty() {
+            0
+        } else {
+            self.find.active + 1
+        };
+        container(
+            row![
+                // No `.on_submit`: Enter and Shift+Enter are
+                // keymap bindings (`Scope::Find`), so the
+                // global key handler tells them apart.
+                text_input("Find in document", &self.find.query)
+                    .id(FIND_INPUT)
+                    .on_input(Message::FindChanged)
+                    .width(Fill),
+                text(format!("{position}/{}", self.find.matches.len())).size(chrome_size(12.0)),
+                button(svg_icon(
+                    icons::CHEVRON_UP,
+                    theme::colors(self.appearance).text,
+                    14.0
+                ))
+                .on_press(Message::FindPrevious),
+                button(svg_icon(
+                    icons::CHEVRON_DOWN,
+                    theme::colors(self.appearance).text,
+                    14.0
+                ))
+                .on_press(Message::FindNext),
+                button(svg_icon(
+                    icons::CLOSE,
+                    theme::colors(self.appearance).text,
+                    14.0
+                ))
+                .on_press(Message::CloseFind),
+            ]
+            .align_y(Alignment::Center)
+            .spacing(8),
+        )
+        .padding(Padding {
+            top: 8.0,
+            right: PREVIEW_INSET,
+            bottom: 8.0,
+            left: PREVIEW_INSET,
+        })
+        .into()
+    }
+
+    /// The preview's scrolled content, with the minimap strip laid over it when it is turned on.
+    fn with_minimap<'a>(&'a self, scroller: Element<'a, Message>) -> Element<'a, Message> {
+        let geometry = self.minimap.geometry;
+        if self.config.preview.minimap {
+            // The strip is always in the layout while the minimap is on, blank when
+            // there is nothing to show, so a document switch never resizes the preview.
+            let scrolls = geometry.content_height > geometry.viewport_height
+                && !self.minimap.blocks.is_empty();
+            let marks = if scrolls {
+                let searching: &[usize] = if self.find.visible {
+                    &self.find.matches
+                } else {
+                    &[]
+                };
+                Marks::new(
+                    &self.minimap.blocks,
+                    geometry.offset,
+                    searching,
+                    self.find.active,
+                )
+            } else {
+                Marks::default()
+            };
+            let (bars, slider) = if scrolls {
+                (geometry.bars(&self.minimap.blocks), geometry.slider())
+            } else {
+                (Vec::new(), (0.0, 0.0))
+            };
+            // The scrollbar stays on the preview's right edge; the strip is laid over
+            // the scrollable just inside it, and the text keeps clear of it.
+            let strip = row![
+                Space::new().width(Fill),
+                Minimap::new(
+                    bars,
+                    slider,
+                    theme::colors(self.appearance),
+                    Message::MinimapSeek,
+                )
+                .with_marks(marks),
+                Space::new().width(minimap::SCROLLBAR_WIDTH),
+            ];
+            // Only the scrollable is stacked, so the find bar above it stays clear.
+            stack![scroller, strip].width(Fill).height(Fill).into()
+        } else {
+            scroller
+        }
+    }
+
     pub(crate) fn folder_panes<'a>(
         &'a self,
         root: &'a Path,
@@ -346,52 +442,7 @@ impl State {
             Some(doc) => {
                 let mut preview = column![].height(Fill);
                 if self.find.visible {
-                    let position = if self.find.matches.is_empty() {
-                        0
-                    } else {
-                        self.find.active + 1
-                    };
-                    preview = preview.push(
-                        container(
-                            row![
-                                // No `.on_submit`: Enter and Shift+Enter are
-                                // keymap bindings (`Scope::Find`), so the
-                                // global key handler tells them apart.
-                                text_input("Find in document", &self.find.query)
-                                    .id(FIND_INPUT)
-                                    .on_input(Message::FindChanged)
-                                    .width(Fill),
-                                text(format!("{position}/{}", self.find.matches.len()))
-                                    .size(chrome_size(12.0)),
-                                button(svg_icon(
-                                    icons::CHEVRON_UP,
-                                    theme::colors(self.appearance).text,
-                                    14.0
-                                ))
-                                .on_press(Message::FindPrevious),
-                                button(svg_icon(
-                                    icons::CHEVRON_DOWN,
-                                    theme::colors(self.appearance).text,
-                                    14.0
-                                ))
-                                .on_press(Message::FindNext),
-                                button(svg_icon(
-                                    icons::CLOSE,
-                                    theme::colors(self.appearance).text,
-                                    14.0
-                                ))
-                                .on_press(Message::CloseFind),
-                            ]
-                            .align_y(Alignment::Center)
-                            .spacing(8),
-                        )
-                        .padding(Padding {
-                            top: 8.0,
-                            right: PREVIEW_INSET,
-                            bottom: 8.0,
-                            left: PREVIEW_INSET,
-                        }),
-                    );
+                    preview = preview.push(self.find_bar());
                 }
                 let scroller = render_markdown(
                     &doc.items,
@@ -417,50 +468,7 @@ impl State {
                 // runs under the toolbar and to the window's bottom, so it is cut off cleanly
                 // instead of leaving a gap. The text inset lives in the scrolled content (see
                 // `render_markdown`).
-                let geometry = self.minimap.geometry;
-                if self.config.preview.minimap {
-                    // The strip is always in the layout while the minimap is on, blank when
-                    // there is nothing to show, so a document switch never resizes the preview.
-                    let scrolls = geometry.content_height > geometry.viewport_height
-                        && !self.minimap.blocks.is_empty();
-                    let marks = if scrolls {
-                        let searching: &[usize] = if self.find.visible {
-                            &self.find.matches
-                        } else {
-                            &[]
-                        };
-                        Marks::new(
-                            &self.minimap.blocks,
-                            geometry.offset,
-                            searching,
-                            self.find.active,
-                        )
-                    } else {
-                        Marks::default()
-                    };
-                    let (bars, slider) = if scrolls {
-                        (geometry.bars(&self.minimap.blocks), geometry.slider())
-                    } else {
-                        (Vec::new(), (0.0, 0.0))
-                    };
-                    // The scrollbar stays on the preview's right edge; the strip is laid over
-                    // the scrollable just inside it, and the text keeps clear of it.
-                    let strip = row![
-                        Space::new().width(Fill),
-                        Minimap::new(
-                            bars,
-                            slider,
-                            theme::colors(self.appearance),
-                            Message::MinimapSeek,
-                        )
-                        .with_marks(marks),
-                        Space::new().width(minimap::SCROLLBAR_WIDTH),
-                    ];
-                    // Only the scrollable is stacked, so the find bar above it stays clear.
-                    preview = preview.push(stack![scroller, strip].width(Fill).height(Fill));
-                } else {
-                    preview = preview.push(scroller);
-                }
+                preview = preview.push(self.with_minimap(scroller));
                 container(preview).width(Fill).height(Fill).into()
             }
             None => center(

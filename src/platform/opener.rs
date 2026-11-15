@@ -69,3 +69,21 @@ impl Opener for SystemOpener {
             .map(drop)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_system_opener_never_deletes_files_itself() {
+        // Delete goes to the Trash so it can be undone. Guard the production code (the part
+        // above the test module) against a direct, permanent delete creeping in.
+        let source = include_str!("opener.rs");
+        let production = source.split("#[cfg(test)]").next().unwrap();
+        for forbidden in [["remove", "_dir_all"], ["remove", "_file"]] {
+            let call = forbidden.concat();
+            assert!(
+                !production.contains(&call),
+                "opener.rs must not call {call}"
+            );
+        }
+    }
+}

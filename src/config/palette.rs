@@ -110,4 +110,22 @@ mod tests {
         assert!(parse_color("#12345").is_err());
         assert!(parse_color("123456").is_err());
     }
+
+    mod properties {
+        use super::super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn color_parsing_never_panics_on_arbitrary_text(text in "\\PC{0,20}") {
+                let _ = parse_color(&text);
+            }
+
+            #[test]
+            fn every_six_digit_hex_color_round_trips(r in any::<u8>(), g in any::<u8>(), b in any::<u8>()) {
+                let parsed = parse_color(&format!("#{r:02x}{g:02X}{b:02x}"));
+                prop_assert_eq!(parsed.ok(), Some(Rgb(r, g, b)));
+            }
+        }
+    }
 }

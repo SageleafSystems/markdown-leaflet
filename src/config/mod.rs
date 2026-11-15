@@ -114,6 +114,38 @@ pub struct PreviewConfig {
     pub minimap: bool,
 }
 
+/// What to do when a link points at a Markdown file outside the open folder.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExternalLinkAction {
+    /// Show the dialog every time.
+    #[default]
+    Ask,
+    /// Open the file's folder as the workspace.
+    Folder,
+    /// Open the file alone, leaving the open folder as it is.
+    Document,
+}
+
+impl ExternalLinkAction {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Ask => "ask",
+            Self::Folder => "folder",
+            Self::Document => "document",
+        }
+    }
+}
+
+/// The `[links]` table: how clicked links are handled.
+#[derive(Default, Clone, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LinksConfig {
+    /// What a link to a Markdown file outside the open folder does: `"ask"` (default),
+    /// `"folder"` or `"document"`.
+    pub external_markdown: ExternalLinkAction,
+}
+
 /// The `[animation]` table. Turning it off makes every transition an instant change, for people
 /// who find motion tiring (iced cannot read the OS "reduce motion" setting).
 #[derive(Clone, Copy, serde::Deserialize)]
@@ -238,6 +270,8 @@ pub enum UpdateError {
     ThemeNotTable,
     #[error("preview must be a TOML table")]
     PreviewNotTable,
+    #[error("links must be a TOML table")]
+    LinksNotTable,
     #[error(transparent)]
     Theme(#[from] ThemeError),
 }
@@ -271,10 +305,19 @@ pub struct Config {
     pub(crate) preview: PreviewConfig,
     #[serde(default)]
     pub(crate) animation: AnimationConfig,
+    #[serde(default)]
+    pub(crate) links: LinksConfig,
 }
 
 impl Config {
     pub fn path() -> Result<PathBuf, ConfigError> {
+        // Tests that save settings must never read or overwrite the developer's real config.
+        if cfg!(test) {
+            // A fixed name, so repeated runs reuse one folder instead of leaving a new one each time.
+            return Ok(std::env::temp_dir()
+                .join("mdp-test-config")
+                .join("config.toml"));
+        }
         dirs::config_dir()
             .map(|dir| dir.join("markdown-preview-rust/config.toml"))
             .ok_or(ConfigError::NoConfigDir)
@@ -302,6 +345,10 @@ impl Config {
 
     pub fn save_minimap(shown: bool) -> Result<(), ConfigError> {
         Self::save_with(|raw| update_minimap(raw, shown))
+    }
+
+    pub fn save_external_link_action(choice: ExternalLinkAction) -> Result<(), ConfigError> {
+        Self::save_with(|raw| update_external_link_action(raw, choice))
     }
 
     fn save_with(
@@ -377,6 +424,31 @@ fn update_font(raw: &str, choice: FontChoice) -> Result<String, UpdateError> {
         *value.decor_mut() = decor;
     }
     table.insert("font", font);
+    Ok(doc.to_string())
+}
+
+fn update_external_link_action(
+    raw: &str,
+    choice: ExternalLinkAction,
+) -> Result<String, UpdateError> {
+    let config: Config = toml::from_str(raw)?;
+    config.theme.parse()?;
+    let mut doc = raw.parse::<toml_edit::DocumentMut>()?;
+    if !doc.contains_key("links") {
+        doc["links"] = toml_edit::Item::Table(toml_edit::Table::new());
+    }
+    let table = doc["links"]
+        .as_table_mut()
+        .ok_or(UpdateError::LinksNotTable)?;
+    let decor = table
+        .get("external_markdown")
+        .and_then(toml_edit::Item::as_value)
+        .map(|value| value.decor().clone());
+    let mut action = toml_edit::value(choice.as_str());
+    if let (Some(decor), Some(value)) = (decor, action.as_value_mut()) {
+        *value.decor_mut() = decor;
+    }
+    table.insert("external_markdown", action);
     Ok(doc.to_string())
 }
 
@@ -490,5 +562,60 @@ mod tests {
             update_appearance("[theme.dark]\naccent = 'red'\n", AppearanceChoice::Light).is_err()
         );
         assert!(update_appearance("[theme\n", AppearanceChoice::Light).is_err());
+    }
+
+    #[test]
+    fn external_link_action_defaults_to_ask_and_round_trips() {
+        assert_eq!(
+            Config::default().links.external_markdown,
+            ExternalLinkAction::Ask
+        );
+        let raw =
+            "# keep\n[theme]\nappearance = 'dark'\n\n[links]\nexternal_markdown = 'ask' # why\n";
+        let updated = update_external_link_action(raw, ExternalLinkAction::Document).unwrap();
+        assert!(updated.contains("# keep") && updated.contains("# why"));
+        let config: Config = toml::from_str(&updated).unwrap();
+        assert_eq!(config.links.external_markdown, ExternalLinkAction::Document);
+        assert_eq!(config.theme.appearance, AppearanceChoice::Dark);
+        let back = update_external_link_action(&updated, ExternalLinkAction::Ask).unwrap();
+        let config: Config = toml::from_str(&back).unwrap();
+        assert_eq!(config.links.external_markdown, ExternalLinkAction::Ask);
+    }
+
+    #[test]
+    fn external_link_action_is_added_to_an_empty_file_and_rejects_other_values() {
+        let updated = update_external_link_action("", ExternalLinkAction::Folder).unwrap();
+        let config: Config = toml::from_str(&updated).unwrap();
+        assert_eq!(config.links.external_markdown, ExternalLinkAction::Folder);
+        assert!(toml::from_str::<Config>("[links]\nexternal_markdown = 'always'\n").is_err());
+        assert!(update_external_link_action("links = 3\n", ExternalLinkAction::Ask).is_err());
+    }
+
+    mod properties {
+        use super::super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(200))]
+
+            #[test]
+            fn config_parsing_never_panics_on_arbitrary_text(raw in "\\PC{0,200}") {
+                let _ = toml::from_str::<Config>(&raw);
+            }
+
+            #[test]
+            fn config_edits_never_panic_and_keep_the_file_valid(
+                raw in "(\\[[a-z]{1,8}\\]\n([a-z_]{1,8} = ('[a-z]{0,6}'|[0-9]{1,3}|true)\n){0,3}){0,3}"
+            ) {
+                let edits = [
+                    update_external_link_action(&raw, ExternalLinkAction::Folder),
+                    update_font(&raw, FontChoice::Mono),
+                    update_minimap(&raw, true),
+                ];
+                for updated in edits.into_iter().flatten() {
+                    prop_assert!(toml::from_str::<Config>(&updated).is_ok(), "{updated}");
+                }
+            }
+        }
     }
 }

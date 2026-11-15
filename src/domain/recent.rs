@@ -60,6 +60,11 @@ struct RecentStore {
 }
 
 fn store_path() -> Option<PathBuf> {
+    // Tests build a `State` and open files, which saves the list. They must never read or
+    // overwrite the developer's real Recent list.
+    if cfg!(test) {
+        return None;
+    }
     Some(dirs::config_dir()?.join("markdown-preview-rust/recent.toml"))
 }
 

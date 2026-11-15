@@ -157,10 +157,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SelectableText<'_
         let bounds = limits.max();
         let text = self.text(renderer, bounds);
 
-        if state.spans != self.spans {
-            state.paragraph = Paragraph::with_spans(text);
-            state.spans = self.spans.clone();
-        } else {
+        if state.spans == self.spans {
             match state.paragraph.compare(adv_text::Text {
                 content: (),
                 bounds,
@@ -176,6 +173,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SelectableText<'_
                 adv_text::Difference::Bounds => state.paragraph.resize(bounds),
                 adv_text::Difference::Shape => state.paragraph = Paragraph::with_spans(text),
             }
+        } else {
+            state.paragraph = Paragraph::with_spans(text);
+            state.spans.clone_from(&self.spans);
         }
 
         node

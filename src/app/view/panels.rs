@@ -13,7 +13,7 @@ use iced::{Alignment, Element, Fill, Font, font};
 use std::path::Path;
 
 /// A section label: small, uppercase, muted.
-fn section_label<'a>(label: &'a str, appearance: Appearance) -> Element<'a, Message> {
+fn section_label(label: &str, appearance: Appearance) -> Element<'_, Message> {
     text(label)
         .size(chrome_size(11.0))
         .color(theme::colors(appearance).text_muted)
@@ -186,7 +186,7 @@ fn path_row(doc: &Document, appearance: Appearance) -> Element<'_, Message> {
 }
 
 /// One count: a large figure over a small label, in its own rounded tile.
-fn stat_tile<'a>(label: &'a str, value: String, appearance: Appearance) -> Element<'a, Message> {
+fn stat_tile(label: &str, value: String, appearance: Appearance) -> Element<'_, Message> {
     let colors = theme::colors(appearance);
     container(
         column![

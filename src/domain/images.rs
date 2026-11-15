@@ -12,6 +12,11 @@ const SVG_EXTENSION: &str = "svg";
 
 /// Larger files are refused before they are read.
 pub const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
+/// SVG source larger than this is refused. Vector art is small; a big file is an attack or a
+/// mistake, and the renderer parses it on the interface thread.
+const MAX_SVG_BYTES: u64 = 4 * 1024 * 1024;
+/// Deepest element nesting accepted in an SVG.
+const MAX_SVG_DEPTH: usize = 128;
 /// A decoded side longer than this is refused, which bounds the pixel buffer.
 const MAX_SIDE: u32 = 12_000;
 /// Decoder allocation budget, in bytes.
@@ -36,6 +41,8 @@ pub enum ImageError {
     TooLarge(u64),
     #[error("couldn't read the file: {0}")]
     Io(#[from] std::io::Error),
+    #[error("the SVG was not drawn: {0}")]
+    UnsafeSvg(&'static str),
     #[error("couldn't decode the image: {0}")]
     Decode(#[from] image::ImageError),
 }
@@ -98,6 +105,63 @@ fn collect<'a>(items: &'a [markdown::Item], urls: &mut Vec<&'a str>) {
     }
 }
 
+/// Refuses SVG source the preview should not hand to the renderer: entity declarations (which can
+/// expand into enormous documents), references to anything but the same file or an inline
+/// `data:` URI (the renderer would otherwise read local files the SVG names), `@import`, and
+/// absurd nesting. Plain drawings pass. The reason is shown to the user.
+fn check_svg(bytes: &[u8]) -> Result<(), &'static str> {
+    let text = String::from_utf8_lossy(bytes).to_ascii_lowercase();
+    if text.contains("<!entity") {
+        return Err("it declares entities");
+    }
+    if text.contains("@import") {
+        return Err("it imports a stylesheet");
+    }
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find("href") {
+        rest = &rest[at + 4..];
+        let value = rest
+            .trim_start()
+            .strip_prefix('=')
+            .map(str::trim_start)
+            .and_then(|value| {
+                let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+                value[1..].split(quote).next()
+            });
+        if let Some(value) = value
+            && !(value.starts_with('#') || value.starts_with("data:"))
+        {
+            return Err("it refers to another file or address");
+        }
+    }
+    if text.contains("url(") {
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find("url(") {
+            rest = &rest[at + 4..];
+            let target = rest.trim_start().trim_start_matches(['"', '\'']);
+            if !(target.starts_with('#') || target.starts_with("data:")) {
+                return Err("it refers to another file or address");
+            }
+        }
+    }
+    let mut depth = 0_usize;
+    let mut tags = text.split('<').skip(1);
+    for tag in &mut tags {
+        if tag.starts_with('/') {
+            depth = depth.saturating_sub(1);
+        } else if !(tag.starts_with('?') || tag.starts_with('!')) {
+            let end = tag.find('>').unwrap_or(tag.len());
+            if !tag[..end].trim_end().ends_with('/') {
+                depth += 1;
+                if depth > MAX_SVG_DEPTH {
+                    return Err("its elements are nested too deeply");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Reads and decodes `path`, refusing oversized files and images.
 pub fn decode(path: &Path) -> Result<Decoded, ImageError> {
     let size = std::fs::metadata(path)?.len();
@@ -109,7 +173,12 @@ pub fn decode(path: &Path) -> Result<Decoded, ImageError> {
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case(SVG_EXTENSION));
     if is_svg {
-        return Ok(Decoded::Svg(std::fs::read(path)?));
+        if size > MAX_SVG_BYTES {
+            return Err(ImageError::UnsafeSvg("it is larger than 4 MB"));
+        }
+        let bytes = std::fs::read(path)?;
+        check_svg(&bytes).map_err(ImageError::UnsafeSvg)?;
+        return Ok(Decoded::Svg(bytes));
     }
     let mut reader = image::ImageReader::open(path)?.with_guessed_format()?;
     let mut limits = image::Limits::default();
@@ -130,18 +199,12 @@ mod tests {
     use super::*;
     use std::fs;
 
-    /// A throwaway folder under the system temp directory.
-    struct Dir(PathBuf);
+    /// A throwaway folder under the system temp directory, removed on drop.
+    struct Dir(crate::testutil::ScratchDir);
 
     impl Dir {
         fn new(name: &str) -> Self {
             Self(crate::testutil::scratch_dir(&format!("images-{name}")))
-        }
-    }
-
-    impl Drop for Dir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
         }
     }
 
@@ -214,7 +277,7 @@ mod tests {
                 assert_eq!((width, height), (3, 2));
                 assert_eq!(rgba.len(), 3 * 2 * 4);
             }
-            other => panic!("expected raster, got {other:?}"),
+            other @ Decoded::Svg(_) => panic!("expected raster, got {other:?}"),
         }
         assert!(matches!(
             decode(&dir.0.join("s.svg")).unwrap(),
@@ -262,5 +325,91 @@ mod tests {
                 "img/notes.txt"
             ]
         );
+    }
+
+    #[test]
+    fn plain_svg_passes_the_guard() {
+        let fixture = include_bytes!("../../docs/fixtures/images/img/shapes.svg");
+        assert_eq!(check_svg(fixture), Ok(()));
+        let inline =
+            br##"<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"/></defs>
+            <rect fill="url(#g)" style="fill:url('#g')"/><use href="#g"/>
+            <image href="data:image/png;base64,AAAA"/></svg>"##;
+        assert_eq!(check_svg(inline), Ok(()));
+    }
+
+    #[test]
+    fn svg_that_reaches_outside_itself_is_refused() {
+        let refuse = |svg: &str| check_svg(svg.as_bytes()).is_err();
+        assert!(refuse(r#"<svg><image href="/etc/hosts.png"/></svg>"#));
+        assert!(refuse(r#"<svg><image xlink:href="file:///x.png"/></svg>"#));
+        assert!(refuse(
+            r"<svg><image HREF = 'https://example.com/a.png'/></svg>"
+        ));
+        assert!(refuse(r#"<svg><use href="other.svg#a"/></svg>"#));
+        assert!(refuse(
+            r#"<svg><rect fill="url(http://example.com/x)"/></svg>"#
+        ));
+        assert!(refuse(r"<svg><style>@import url(x.css);</style></svg>"));
+        assert!(refuse(
+            r#"<!DOCTYPE svg [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;">]><svg>&b;</svg>"#
+        ));
+    }
+
+    #[test]
+    fn svg_nested_absurdly_deep_is_refused() {
+        let ok = format!("<svg>{}{}</svg>", "<g>".repeat(100), "</g>".repeat(100));
+        assert_eq!(check_svg(ok.as_bytes()), Ok(()));
+        let deep = format!("<svg>{}{}</svg>", "<g>".repeat(500), "</g>".repeat(500));
+        assert!(check_svg(deep.as_bytes()).is_err());
+        let flat = format!("<svg>{}</svg>", "<rect/>".repeat(10_000));
+        assert_eq!(check_svg(flat.as_bytes()), Ok(()));
+    }
+
+    #[test]
+    fn decode_refuses_an_unsafe_or_oversized_svg_file() {
+        let dir = Dir::new("svg-guard");
+        fs::write(
+            dir.0.join("bad.svg"),
+            r#"<svg><image href="/etc/hosts.png"/></svg>"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            decode(&dir.0.join("bad.svg")),
+            Err(ImageError::UnsafeSvg(_))
+        ));
+        let big = fs::File::create(dir.0.join("big.svg")).unwrap();
+        big.set_len(MAX_SVG_BYTES + 1).unwrap();
+        assert!(matches!(
+            decode(&dir.0.join("big.svg")),
+            Err(ImageError::UnsafeSvg(_))
+        ));
+    }
+
+    mod properties {
+        use super::super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn the_svg_guard_never_panics_on_arbitrary_bytes(bytes in proptest::collection::vec(any::<u8>(), 0..400)) {
+                let _ = check_svg(&bytes);
+            }
+
+            #[test]
+            fn an_href_to_anything_but_a_fragment_or_data_uri_is_refused(
+                target in "[a-z/.:]{1,12}", quote in prop_oneof![Just('"'), Just('\'')]
+            ) {
+                prop_assume!(!target.starts_with('#') && !target.starts_with("data:"));
+                let svg = format!("<svg><image href={quote}{target}{quote}/></svg>");
+                prop_assert!(check_svg(svg.as_bytes()).is_err());
+            }
+
+            #[test]
+            fn resolving_an_image_uri_never_panics(uri in "\\PC{0,60}") {
+                let root = Path::new("/nonexistent-root");
+                let _ = resolve(&uri, root, root);
+            }
+        }
     }
 }

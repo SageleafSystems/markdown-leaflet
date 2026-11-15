@@ -80,7 +80,7 @@ impl State {
                 } else {
                     self.input_scopes()
                 };
-                let Some(command) = keymap::resolve(&scopes, &chord) else {
+                let Some(command) = keymap::resolve(&scopes, chord) else {
                     return Task::none();
                 };
                 self.run_command(command)
@@ -165,10 +165,10 @@ impl State {
                 }
             }
             Command::SelectAll => {
-                if !self.leaves.is_empty() {
-                    self.update(Message::SelectAll)
-                } else {
+                if self.leaves.is_empty() {
                     Task::none()
+                } else {
+                    self.update(Message::SelectAll)
                 }
             }
             Command::FindSelection => {

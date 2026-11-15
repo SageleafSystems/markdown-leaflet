@@ -7,6 +7,7 @@ use iced::Task;
 
 mod context_menu;
 mod delete;
+mod external_link;
 mod files;
 mod find;
 mod gutters;
@@ -43,7 +44,7 @@ impl State {
             Message::FileOpened(..) => self.update_files(message),
             Message::FolderOpened(..) => self.update_files(message),
             Message::FolderPoll => self.update_files(message),
-            Message::FolderScanned(..) => self.update_files(message),
+            Message::FolderScanned(..) | Message::WorkspaceOpened(..) => self.update_files(message),
             Message::FileSelected(..) => self.update_files(message),
             Message::DocumentLoaded(..) => self.update_files(message),
             Message::DocumentReloaded(..) => self.update_files(message),
@@ -111,6 +112,11 @@ impl State {
             Message::DeleteItem(..) | Message::ConfirmDelete | Message::CancelDelete => {
                 self.update_delete(message)
             }
+            Message::ExternalLinkAlways(..)
+            | Message::ExternalLinkOpenFolder
+            | Message::ExternalLinkOpenDocument
+            | Message::ExternalLinkOpenWith(..)
+            | Message::CancelExternalLink => self.update_external_link(message),
             Message::RevealInFileManager(..)
             | Message::OpenInNewWindow(..)
             | Message::OpenExternally(..)

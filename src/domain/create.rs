@@ -325,7 +325,7 @@ pub(crate) fn commit(parent: &Path, kind: ItemKind, text: &str) -> Result<PathBu
 mod tests {
     use super::*;
 
-    fn scratch(name: &str) -> PathBuf {
+    fn scratch(name: &str) -> crate::testutil::ScratchDir {
         crate::testutil::scratch_dir(&format!("create-{name}"))
     }
 
@@ -338,7 +338,6 @@ mod tests {
         std::fs::create_dir(dir.join("New Folder")).unwrap();
         assert_eq!(default_text(&dir, ItemKind::File), "Untitled 2");
         assert_eq!(default_text(&dir, ItemKind::Folder), "New Folder 2");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -357,7 +356,6 @@ mod tests {
             validate(&dir, ItemKind::File, "v1.2"),
             Err(NameError::NotMarkdown)
         );
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -367,7 +365,6 @@ mod tests {
             validate(&dir, ItemKind::Folder, "v1.2 notes").unwrap(),
             dir.join("v1.2 notes")
         );
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -385,7 +382,6 @@ mod tests {
         assert_eq!(err("nul"), NameError::Reserved);
         assert_eq!(err("Com1.txt"), NameError::Reserved);
         assert_eq!(err(&"x".repeat(256)), NameError::TooLong);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -396,7 +392,6 @@ mod tests {
             validate(&dir, ItemKind::File, "notes"),
             Err(NameError::Exists("notes.md".into()))
         );
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -411,7 +406,6 @@ mod tests {
             Err(NameError::Exists(_))
         ));
         assert_eq!(std::fs::read_to_string(path).unwrap(), "keep");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -420,7 +414,6 @@ mod tests {
         let file = commit(&dir, ItemKind::Folder, "Specs").unwrap();
         assert_eq!(file, dir.join("Specs").join("Untitled.md"));
         assert!(file.is_file());
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -449,7 +442,6 @@ mod tests {
         assert_eq!(validate_item(&item), Err(NameError::Exists("b.md".into())));
         item.text = "c".into();
         assert_eq!(validate_item(&item), Ok(dir.join("c.md")));
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -463,7 +455,6 @@ mod tests {
         assert_eq!(path, dir.join("renamed.md"));
         assert!(!a.exists());
         assert_eq!(std::fs::read_to_string(path).unwrap(), "body");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -473,7 +464,6 @@ mod tests {
         std::fs::write(&a, "body").unwrap();
         assert_eq!(commit_item(&NewItem::rename(a.clone())), Ok(a.clone()));
         assert_eq!(std::fs::read_to_string(a).unwrap(), "body");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -497,7 +487,6 @@ mod tests {
         std::fs::write(docs.join("deep").join("pic.png"), "").unwrap();
         let reason = folder_blocker(&docs).unwrap();
         assert!(reason.contains("pic.png"), "{reason}");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -512,7 +501,6 @@ mod tests {
         let path = commit_item(&item).unwrap();
         assert_eq!(path, dir.join("v1.2"));
         assert!(path.join("a.md").is_file() && !old.exists());
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -525,7 +513,6 @@ mod tests {
         item.text = "new".into();
         assert!(matches!(commit_item(&item), Err(NameError::Io(_))));
         assert!(old.is_dir());
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -545,11 +532,10 @@ mod tests {
     #[test]
     fn a_new_item_hints_md_only_for_an_extensionless_file() {
         let dir = scratch("hint");
-        let mut item = NewItem::new(ItemKind::File, dir.clone());
+        let mut item = NewItem::new(ItemKind::File, dir.to_path_buf());
         assert!(item.adds_extension());
         item.text = "a.md".into();
         assert!(!item.adds_extension());
-        assert!(!NewItem::new(ItemKind::Folder, dir.clone()).adds_extension());
-        std::fs::remove_dir_all(dir).unwrap();
+        assert!(!NewItem::new(ItemKind::Folder, dir.to_path_buf()).adds_extension());
     }
 }

@@ -109,21 +109,20 @@ impl State {
             }
         };
         self.cancel_draft();
-        match draft.rename {
-            Some(source) => self.apply_rename(&source, path),
-            None => {
-                if let Mode::Folder { root, files, .. } = &mut self.mode {
-                    if !files.contains(&path) {
-                        files.push(path.clone());
-                    }
-                    expand_file_ancestors(root, &path, &mut self.nav.expanded);
+        if let Some(source) = draft.rename {
+            self.apply_rename(&source, path)
+        } else {
+            if let Mode::Folder { root, files, .. } = &mut self.mode {
+                if !files.contains(&path) {
+                    files.push(path.clone());
                 }
-                if open {
-                    self.update(Message::FileSelected(path))
-                } else {
-                    self.nav.cursor = Some(path);
-                    Task::none()
-                }
+                expand_file_ancestors(root, &path, &mut self.nav.expanded);
+            }
+            if open {
+                self.update(Message::FileSelected(path))
+            } else {
+                self.nav.cursor = Some(path);
+                Task::none()
             }
         }
     }
@@ -167,13 +166,13 @@ mod tests {
     use super::*;
 
     /// A state showing a scratch folder that holds one Markdown file.
-    fn open_scratch(name: &str) -> (State, PathBuf) {
+    fn open_scratch(name: &str) -> (State, crate::testutil::ScratchDir) {
         let root = crate::testutil::scratch_dir(&format!("draft-{name}"));
         let existing = root.join("a.md");
         std::fs::write(&existing, "# a").unwrap();
         let mut state = State::blank();
         state.mode = Mode::Folder {
-            root: root.clone(),
+            root: root.to_path_buf(),
             files: vec![existing],
             query: String::new(),
             selected: None,
@@ -188,14 +187,13 @@ mod tests {
     #[test]
     fn starting_a_draft_defaults_the_name_and_writes_nothing() {
         let (mut state, root) = open_scratch("start");
-        let _ = state.update(Message::NewMarkdownFile(root.clone()));
+        let _ = state.update(Message::NewMarkdownFile(root.to_path_buf()));
         let draft = state.nav.draft.as_ref().unwrap();
         assert_eq!(
             (draft.text.as_str(), draft.parent.clone()),
-            ("Untitled", root.clone())
+            ("Untitled", root.to_path_buf())
         );
         assert!(!root.join("Untitled.md").exists());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -205,24 +203,22 @@ mod tests {
         std::fs::create_dir(&sub).unwrap();
         let _ = state.update(Message::NewFolder(sub.clone()));
         assert!(state.nav.expanded.contains(&sub));
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn escape_style_cancel_discards_without_touching_disk() {
         let (mut state, root) = open_scratch("cancel");
-        let _ = state.update(Message::NewMarkdownFile(root.clone()));
+        let _ = state.update(Message::NewMarkdownFile(root.to_path_buf()));
         type_name(&mut state, "plan");
         let _ = state.update(Message::NewItemCancel);
         assert!(state.nav.draft.is_none());
         assert!(!root.join("plan.md").exists());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn enter_on_a_valid_name_creates_the_file_and_lists_it() {
         let (mut state, root) = open_scratch("submit");
-        let _ = state.update(Message::NewMarkdownFile(root.clone()));
+        let _ = state.update(Message::NewMarkdownFile(root.to_path_buf()));
         type_name(&mut state, "plan");
         let _ = state.update(Message::NewItemSubmit);
         assert!(state.nav.draft.is_none());
@@ -232,13 +228,12 @@ mod tests {
         };
         assert!(files.contains(&root.join("plan.md")));
         assert_eq!(state.nav.cursor, Some(root.join("plan.md")));
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn enter_on_an_invalid_name_keeps_the_draft_open() {
         let (mut state, root) = open_scratch("invalid");
-        let _ = state.update(Message::NewMarkdownFile(root.clone()));
+        let _ = state.update(Message::NewMarkdownFile(root.to_path_buf()));
         type_name(&mut state, "a");
         // `a.md` exists already.
         let _ = state.update(Message::NewItemSubmit);
@@ -247,44 +242,41 @@ mod tests {
         let _ = state.update(Message::NewItemSubmit);
         assert!(state.nav.draft.is_some());
         assert!(!root.join("notes.txt").exists());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn clicking_away_commits_a_valid_name_without_opening_it() {
         let (mut state, root) = open_scratch("blur-valid");
-        let _ = state.update(Message::NewFolder(root.clone()));
+        let _ = state.update(Message::NewFolder(root.to_path_buf()));
         type_name(&mut state, "Specs");
         let _ = state.update(Message::NewItemBlur);
         assert!(state.nav.draft.is_none());
         assert!(root.join("Specs").join("Untitled.md").is_file());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn clicking_away_discards_an_invalid_name() {
         let (mut state, root) = open_scratch("blur-invalid");
-        let _ = state.update(Message::NewMarkdownFile(root.clone()));
+        let _ = state.update(Message::NewMarkdownFile(root.to_path_buf()));
         type_name(&mut state, "bad/name");
         let _ = state.update(Message::NewItemBlur);
         assert!(state.nav.draft.is_none());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn a_press_on_the_field_itself_is_not_clicking_away() {
         let (mut state, root) = open_scratch("hover");
-        let _ = state.update(Message::NewMarkdownFile(root.clone()));
+        let _ = state.update(Message::NewMarkdownFile(root.to_path_buf()));
         let _ = state.update(Message::NewItemHover(true));
         let _ = state.update(Message::NewItemBlur);
         assert!(state.nav.draft.is_some());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn a_failed_create_stays_open_with_the_reason() {
         let (mut state, root) = open_scratch("fail");
-        let _ = state.update(Message::NewMarkdownFile(root.clone()));
+        let _ = state.update(Message::NewMarkdownFile(root.to_path_buf()));
+        // Remove the folder under the draft so that creating the file fails.
         std::fs::remove_dir_all(&root).unwrap();
         let _ = state.update(Message::NewItemSubmit);
         assert!(state.nav.draft.as_ref().unwrap().failure.is_some());
@@ -293,13 +285,12 @@ mod tests {
     #[test]
     fn opening_another_folder_discards_the_draft() {
         let (mut state, root) = open_scratch("workspace");
-        let _ = state.update(Message::NewMarkdownFile(root.clone()));
+        let _ = state.update(Message::NewMarkdownFile(root.to_path_buf()));
         state.show_workspace(crate::domain::workspace::Workspace::new(
-            root.clone(),
+            root.to_path_buf(),
             vec![],
         ));
         assert!(state.nav.draft.is_none());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -320,7 +311,6 @@ mod tests {
         assert_eq!(files, &vec![new.clone()]);
         assert_eq!(state.nav.cursor, Some(new.clone()));
         assert_eq!(state.nav.history.current().unwrap().path, new);
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -346,7 +336,6 @@ mod tests {
         assert!(files.contains(&guides.join("x.md")));
         assert!(state.nav.expanded.contains(&guides));
         assert_eq!(state.nav.cursor, Some(guides.join("x.md")));
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -358,7 +347,6 @@ mod tests {
         let _ = state.update(Message::RenameItem(docs));
         assert!(state.nav.draft.is_none());
         assert!(state.error.is_some());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -369,6 +357,5 @@ mod tests {
         let _ = state.update(Message::NewItemBlur);
         assert!(state.nav.draft.is_none());
         assert!(old.is_file());
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

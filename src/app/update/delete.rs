@@ -85,42 +85,16 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::platform::opener::Opener;
     use std::path::PathBuf;
 
-    /// Deletes for real instead of using the Trash, which a test must not touch.
-    struct Removes;
-
-    impl Opener for Removes {
-        fn open_link(&self, _: &str) -> std::io::Result<()> {
-            Ok(())
-        }
-        fn open_with(&self, _: &Path, _: &str) -> std::io::Result<()> {
-            Ok(())
-        }
-        fn reveal(&self, _: &Path) -> std::io::Result<()> {
-            Ok(())
-        }
-        fn trash(&self, path: &Path) -> std::io::Result<()> {
-            if path.is_dir() {
-                std::fs::remove_dir_all(path)
-            } else {
-                std::fs::remove_file(path)
-            }
-        }
-        fn open_new_window(&self, _: &Path) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    fn state_with(name: &str) -> (State, PathBuf, PathBuf) {
+    fn state_with(name: &str) -> (State, crate::testutil::ScratchDir, PathBuf) {
         let root = crate::testutil::scratch_dir(&format!("delete-{name}"));
         let file = root.join("a.md");
         std::fs::write(&file, "# a").unwrap();
         let mut state = State::blank();
-        state.opener = Box::new(Removes);
+        state.opener = Box::new(crate::testutil::RecordingOpener::deleting());
         state.mode = Mode::Folder {
-            root: root.clone(),
+            root: root.to_path_buf(),
             files: vec![file.clone()],
             query: String::new(),
             selected: None,
@@ -130,19 +104,18 @@ mod tests {
 
     #[test]
     fn delete_asks_first_and_cancel_keeps_the_file() {
-        let (mut state, root, file) = state_with("cancel");
+        let (mut state, _root, file) = state_with("cancel");
         let _ = state.update(Message::DeleteItem(file.clone()));
         assert!(matches!(state.menus.dialog, Some(Dialog::ConfirmDelete)));
         assert!(file.exists());
         let _ = state.update(Message::CancelDelete);
         assert!(state.menus.dialog.is_none() && state.nav.pending_delete.is_none());
         assert!(file.exists());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn confirming_removes_the_file_from_disk_list_and_cursor() {
-        let (mut state, root, file) = state_with("confirm");
+        let (mut state, _root, file) = state_with("confirm");
         state.nav.cursor = Some(file.clone());
         let _ = state.update(Message::DeleteItem(file.clone()));
         let _ = state.update(Message::ConfirmDelete);
@@ -153,17 +126,15 @@ mod tests {
             panic!("folder mode");
         };
         assert!(files.is_empty());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn a_failed_delete_shows_the_error_with_a_retry() {
-        let (mut state, root, file) = state_with("fail");
+        let (mut state, _root, file) = state_with("fail");
         let _ = state.update(Message::DeleteItem(file.clone()));
         std::fs::remove_file(&file).unwrap();
         let _ = state.update(Message::ConfirmDelete);
         assert!(state.error.is_some());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -186,7 +157,6 @@ mod tests {
         };
         assert_eq!(files, &vec![file]);
         assert!(state.nav.cursor.is_none() && state.nav.expanded.is_empty());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -198,6 +168,5 @@ mod tests {
         let _ = state.update(Message::DeleteItem(docs.clone()));
         assert!(state.menus.dialog.is_none() && state.error.is_some());
         assert!(docs.join("pic.png").exists());
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

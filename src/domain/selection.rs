@@ -45,7 +45,7 @@ impl Selection {
     pub fn all<'a>(leaves: impl IntoIterator<Item = (BlockId, &'a str)>) -> Option<Self> {
         let mut leaves = leaves.into_iter();
         let (first, first_text) = leaves.next()?;
-        let (last, last_text) = leaves.fold((first, first_text), |end, leaf| end.max(leaf));
+        let (last, last_text) = leaves.fold((first, first_text), std::cmp::Ord::max);
         let start = Position {
             block: first,
             offset: 0,
