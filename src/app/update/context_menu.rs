@@ -30,7 +30,13 @@ impl State {
                 let link = self.menus.context_link.take();
                 let image = self.menus.context_image.take();
                 let root = self.root().map(PathBuf::from);
-                let entries = match (target, image) {
+                let in_nav = matches!(
+                    target,
+                    ContextTarget::NavFile(_)
+                        | ContextTarget::NavFolder(_)
+                        | ContextTarget::NavBlank
+                );
+                let mut entries = match (target, image) {
                     (ContextTarget::NavFile(path), _) => file_entries(path),
                     (ContextTarget::NavFolder(path), _) => {
                         let blocker = create::folder_blocker(&path);
@@ -47,6 +53,11 @@ impl State {
                         !self.leaves.is_empty(),
                     ),
                 };
+                // Every menu in the file nav can turn text files on or off (issue #79).
+                if in_nav {
+                    entries.push(ContextEntry::Divider);
+                    entries.push(show_text_entry(self.config.files.show_text));
+                }
                 self.menus.context = Some(ContextMenu {
                     position,
                     anchor_right: None,
@@ -119,6 +130,25 @@ fn item(
         shortcut,
         checked: false,
         message,
+        info: None,
+    }
+}
+
+/// The "Show Text Files" row at the foot of the nav menus (issue #79): checked, and reading
+/// "Hide Text Files", while text files are listed.
+fn show_text_entry(shown: bool) -> ContextEntry {
+    ContextEntry::Item {
+        label: if shown {
+            "Hide Text Files (.txt)"
+        } else {
+            "Show Text Files (.txt)"
+        }
+        .into(),
+        // No icon: a row only draws its checkmark in the icon's place.
+        icon: None,
+        shortcut: None,
+        checked: shown,
+        message: Some(Message::ToggleShowTextFiles),
         info: None,
     }
 }
@@ -661,6 +691,56 @@ mod tests {
         assert!(menu.entries.iter().any(|entry| matches!(
             entry,
             ContextEntry::Item { label, .. } if label == "Open Link"
+        )));
+    }
+
+    #[test]
+    fn every_nav_menu_ends_with_a_show_or_hide_text_files_row() {
+        let mut state = State::blank();
+        state.mode = crate::app::Mode::Folder {
+            root: PathBuf::from("/a"),
+            files: vec![],
+            query: String::new(),
+            selected: None,
+        };
+        let targets = || {
+            [
+                ContextTarget::NavBlank,
+                ContextTarget::NavFolder(PathBuf::from("/a/docs")),
+                ContextTarget::NavFile(PathBuf::from("/a/x.md")),
+            ]
+        };
+        for (shown, target) in [false, true]
+            .into_iter()
+            .flat_map(|shown| targets().map(move |target| (shown, target)))
+        {
+            state.config.files.show_text = shown;
+            let _ = state.update(Message::OpenContextMenu(target, iced::Point::ORIGIN));
+            let menu = state.menus.context.take().expect("menu opens");
+            assert!(matches!(
+                menu.entries.last(),
+                Some(ContextEntry::Item { label, icon: None, checked, message: Some(Message::ToggleShowTextFiles), .. })
+                    if label.as_ref() == if shown { "Hide Text Files (.txt)" } else { "Show Text Files (.txt)" }
+                        && *checked == shown
+            ));
+            assert!(matches!(
+                menu.entries[menu.entries.len() - 2],
+                ContextEntry::Divider
+            ));
+        }
+        // The New dropdown does not carry it, and neither does the preview's menu.
+        assert_eq!(new_entries(PathBuf::from("/a")).len(), 2);
+        let _ = state.update(Message::OpenContextMenu(
+            ContextTarget::Preview,
+            iced::Point::ORIGIN,
+        ));
+        let menu = state.menus.context.take().expect("menu opens");
+        assert!(!menu.entries.iter().any(|entry| matches!(
+            entry,
+            ContextEntry::Item {
+                message: Some(Message::ToggleShowTextFiles),
+                ..
+            }
         )));
     }
 }

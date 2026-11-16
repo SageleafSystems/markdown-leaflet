@@ -128,6 +128,8 @@ pub(crate) enum Message {
     FileOpened(Option<PathBuf>),
     FolderOpened(Option<(PathBuf, crate::domain::walk::Scan)>),
     FolderPoll,
+    /// The nav menu's "Show Text Files" row: list `.txt` files alongside Markdown, or stop.
+    ToggleShowTextFiles,
     FolderScanned(PathBuf, Vec<PathBuf>, std::time::Duration),
     /// A folder or file finished opening in the background. The number identifies the request, so
     /// a slower earlier open cannot replace a newer one.
@@ -270,6 +272,8 @@ pub(crate) enum Message {
     /// Clear the toolbar search and keep keyboard focus in it (the × button, or Escape with text).
     SearchCleared,
     DismissError,
+    /// Dismiss the toast with this id (issue #43).
+    DismissNotification(u64),
     MenuAction(MenuAction),
     #[cfg(not(target_os = "macos"))]
     ToggleMenu(AppMenu),

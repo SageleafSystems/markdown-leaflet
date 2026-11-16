@@ -15,6 +15,19 @@ impl State {
         self.menus.dialog = Some(dialog);
     }
 
+    /// Activates whichever button Enter should hit in the open dialog, since
+    /// `iced` buttons can't take keyboard focus for Tab/Space to reach. Only
+    /// a dialog with one unambiguous, non-destructive-by-default action gets
+    /// a binding; `ExternalLink` offers several open choices and no single
+    /// default, so it falls through to Cancel via Escape instead.
+    pub(crate) fn dialog_default_action(&mut self) -> Task<Message> {
+        match self.menus.dialog {
+            Some(Dialog::About | Dialog::Shortcuts) => self.update(Message::DismissDialog),
+            Some(Dialog::ConfirmDelete) => self.update(Message::ConfirmDelete),
+            Some(Dialog::NewItem | Dialog::ExternalLink) | None => Task::none(),
+        }
+    }
+
     /// Hides the dialog and hands focus back to whatever held it before it opened.
     pub(crate) fn close_dialog(&mut self) -> Task<Message> {
         self.menus.dialog = None;
@@ -74,6 +87,10 @@ impl State {
                 }
                 Task::none()
             }
+            MenuAction::ToggleSourceView => {
+                self.toggle_document_view();
+                Task::none()
+            }
             MenuAction::Appearance(choice) => {
                 let result = Config::load().and_then(|disk| {
                     let mut next = self.config.clone();
@@ -107,6 +124,18 @@ impl State {
                 self.remember_external_choice(ExternalLinkAction::Ask);
                 Task::none()
             }
+            MenuAction::ZoomIn => {
+                self.zoom_in();
+                Task::none()
+            }
+            MenuAction::ZoomOut => {
+                self.zoom_out();
+                Task::none()
+            }
+            MenuAction::ResetZoom => {
+                self.reset_zoom();
+                Task::none()
+            }
             MenuAction::ReloadTheme => {
                 match Config::load().and_then(|config| {
                     Appearance::from_config(&config, detect_appearance())
@@ -119,6 +148,7 @@ impl State {
                         self.config.links = config.links;
                         self.appearance = appearance;
                         self.error = None;
+                        self.notify("Theme reloaded.", None);
                     }
                     Err(error) => {
                         self.error = Some(ErrorNotice::new(

@@ -19,6 +19,7 @@ mod menu;
 mod minimap;
 mod navigation;
 mod new_item;
+mod notifications;
 mod selection;
 mod tasks;
 
@@ -44,7 +45,7 @@ impl State {
             Message::OpenFolderClicked => self.update_files(message),
             Message::FileOpened(..) => self.update_files(message),
             Message::FolderOpened(..) => self.update_files(message),
-            Message::FolderPoll => self.update_files(message),
+            Message::FolderPoll | Message::ToggleShowTextFiles => self.update_files(message),
             Message::FolderScanned(..) | Message::WorkspaceOpened(..) => self.update_files(message),
             Message::FileSelected(..) => self.update_files(message),
             Message::DocumentLoaded(..) => self.update_files(message),
@@ -82,6 +83,7 @@ impl State {
             Message::SelectLeftTab(..) => self.update_gutters(message),
             Message::OpenWith(..) => self.update_files(message),
             Message::DismissError => self.update_files(message),
+            Message::DismissNotification(..) => self.update_notifications(message),
             Message::CopySource => self.update_files(message),
             Message::ResizeDragStart(..) => self.update_gutters(message),
             Message::SidebarDragged(..) => self.update_gutters(message),

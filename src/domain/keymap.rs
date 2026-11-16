@@ -20,6 +20,7 @@ pub enum Command {
     ToggleFiles,
     ToggleRightGutter,
     ToggleMinimap,
+    ToggleSourceView,
     ShowOutline,
     ShowDetails,
     CycleRightTab,
@@ -27,6 +28,10 @@ pub enum Command {
     /// Move focus to the next / previous control inside the open dialog.
     DialogFocusNext,
     DialogFocusPrevious,
+    /// Activate the open dialog's safe default button (`iced` buttons
+    /// aren't focusable, so Tab can't reach them; this stands in for
+    /// clicking whichever button plain Enter would hit in a native dialog).
+    DialogDefaultAction,
     NavUp,
     NavDown,
     NavExpand,
@@ -52,6 +57,12 @@ pub enum Command {
     HistoryForward,
     ScrollPageUp,
     ScrollPageDown,
+    /// Grow the preview/source text one step (issue #76).
+    ZoomIn,
+    /// Shrink the preview/source text one step.
+    ZoomOut,
+    /// Return the preview/source text to its default size.
+    ZoomReset,
 }
 
 /// The active input surfaces, innermost first. `State::input_scopes` builds
@@ -313,6 +324,13 @@ pub fn defaults() -> &'static [Binding] {
             "Toggle minimap",
         ),
         binding(
+            ToggleSourceView,
+            Chord::primary(Char('s')).with_alt(),
+            Global,
+            Group::Panels,
+            "View source",
+        ),
+        binding(
             ShowOutline,
             Chord::primary(Char('1')).with_alt(),
             Global,
@@ -454,6 +472,13 @@ pub fn defaults() -> &'static [Binding] {
             "Dismiss menu or dialog",
         ),
         binding(
+            DialogDefaultAction,
+            Chord::new(Enter),
+            Dialog,
+            Group::App,
+            "Activate dialog's default button",
+        ),
+        binding(
             Dismiss,
             Chord::new(Escape),
             Global,
@@ -586,6 +611,34 @@ pub fn defaults() -> &'static [Binding] {
             Group::Navigation,
             "Scroll down a page",
         ),
+        binding(
+            ZoomIn,
+            Chord::primary(Char('=')),
+            Global,
+            Group::Panels,
+            "Zoom in",
+        ),
+        binding(
+            ZoomIn,
+            Chord::primary(Char('+')).with_shift(),
+            Global,
+            Group::Panels,
+            "Zoom in",
+        ),
+        binding(
+            ZoomOut,
+            Chord::primary(Char('-')),
+            Global,
+            Group::Panels,
+            "Zoom out",
+        ),
+        binding(
+            ZoomReset,
+            Chord::primary(Char('0')),
+            Global,
+            Group::Panels,
+            "Reset zoom",
+        ),
     ];
     DEFAULTS
 }
@@ -665,6 +718,19 @@ fn readme_rows() -> Vec<(&'static str, String)> {
         (
             "Toggle minimap",
             chord(Command::ToggleMinimap).display_combined(),
+        ),
+        (
+            "View source",
+            chord(Command::ToggleSourceView).display_combined(),
+        ),
+        (
+            "Zoom in / out / reset",
+            format!(
+                "{} / {} / {}",
+                chord(Command::ZoomIn).display_combined(),
+                chord(Command::ZoomOut).display_combined(),
+                chord(Command::ZoomReset).display_combined()
+            ),
         ),
         (
             "Show Outline",
@@ -791,6 +857,15 @@ mod tests {
     }
 
     #[test]
+    fn enter_in_a_dialog_activates_its_default_action() {
+        let scopes = [Scope::Dialog, Scope::View, Scope::Global];
+        assert_eq!(
+            resolve(&scopes, Chord::new(KeyName::Enter)),
+            Some(Command::DialogDefaultAction)
+        );
+    }
+
+    #[test]
     fn tab_in_a_dialog_moves_dialog_focus_instead_of_cycling_the_right_tab() {
         let scopes = [Scope::Dialog, Scope::View, Scope::Global];
         assert_eq!(
@@ -813,6 +888,27 @@ mod tests {
         assert_eq!(
             resolve(&scopes, Chord::primary(KeyName::PageDown)),
             Some(Command::CycleRightTab)
+        );
+    }
+
+    #[test]
+    fn zoom_chords_resolve_globally() {
+        let scopes = [Scope::View, Scope::Global];
+        assert_eq!(
+            resolve(&scopes, Chord::primary(KeyName::Char('='))),
+            Some(Command::ZoomIn)
+        );
+        assert_eq!(
+            resolve(&scopes, Chord::primary(KeyName::Char('+')).with_shift()),
+            Some(Command::ZoomIn)
+        );
+        assert_eq!(
+            resolve(&scopes, Chord::primary(KeyName::Char('-'))),
+            Some(Command::ZoomOut)
+        );
+        assert_eq!(
+            resolve(&scopes, Chord::primary(KeyName::Char('0'))),
+            Some(Command::ZoomReset)
         );
     }
 

@@ -2,7 +2,7 @@
 //! Decides whether a clicked link points at a Markdown file inside the open
 //! folder, so the app can show it itself instead of handing it to the OS.
 
-use crate::domain::walk::MARKDOWN_EXTENSIONS;
+use crate::domain::walk::{is_markdown_path, is_text_path};
 use std::path::{Component, Path, PathBuf};
 
 /// The path a link names when it is local: relative to `doc_dir`, absolute, or `file://`, with
@@ -24,23 +24,23 @@ fn local_path(uri: &str, doc_dir: &Path) -> Option<PathBuf> {
 }
 
 fn is_markdown(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| {
-            MARKDOWN_EXTENSIONS
-                .iter()
-                .any(|known| known.eq_ignore_ascii_case(ext))
-        })
+    is_markdown_path(path)
 }
 
 /// The Markdown file `uri` names, if it is a local path (relative to
 /// `doc_dir`, absolute, or `file://`) to an existing Markdown file under
-/// `root`. Any `#fragment` or `?query` is ignored. Web, `mailto:` and other
+/// `root` (or, with `include_text`, a plain-text file, issue #79). Any `#fragment` or `?query` is ignored. Web, `mailto:` and other
 /// scheme links, anchors within the same page, and files outside `root`
 /// return `None`.
-pub fn local_markdown_target(uri: &str, doc_dir: &Path, root: &Path) -> Option<PathBuf> {
+pub fn local_markdown_target(
+    uri: &str,
+    doc_dir: &Path,
+    root: &Path,
+    include_text: bool,
+) -> Option<PathBuf> {
     let path = local_path(uri, doc_dir)?;
-    (is_markdown(&path) && is_inside(&path, root) && path.is_file()).then_some(path)
+    let shown = is_markdown(&path) || (include_text && is_text_path(&path));
+    (shown && is_inside(&path, root) && path.is_file()).then_some(path)
 }
 
 /// The existing Markdown file `uri` names when it lies **outside** `root`, as its real path
@@ -187,7 +187,7 @@ mod tests {
         fs::write(root.join("top.md"), "").unwrap();
         let docs = root.join("docs");
 
-        let target = |uri| local_markdown_target(uri, &docs, root);
+        let target = |uri| local_markdown_target(uri, &docs, root, false);
         assert_eq!(target("a.md"), Some(docs.join("a.md")));
         assert_eq!(target("./a.md#intro"), Some(docs.join("a.md")));
         assert_eq!(target("deep/b.MD?x=1"), Some(docs.join("deep/b.MD")));
@@ -205,7 +205,7 @@ mod tests {
         let sub = root.join("sub");
         let outside = root.parent().unwrap().join("outside.md");
 
-        let target = |uri| local_markdown_target(uri, &sub, &sub);
+        let target = |uri| local_markdown_target(uri, &sub, &sub, false);
         assert_eq!(target("https://example.com/a.md"), None);
         assert_eq!(target("mailto:me@example.com"), None);
         assert_eq!(target("#section"), None);
@@ -229,7 +229,10 @@ mod tests {
         fs::create_dir_all(&outside).unwrap();
         fs::write(outside.join("secret.md"), "# s").unwrap();
         std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
-        assert_eq!(local_markdown_target("link/secret.md", &root, &root), None);
+        assert_eq!(
+            local_markdown_target("link/secret.md", &root, &root, false),
+            None
+        );
         assert!(!is_inside(&root.join("link/secret.md"), &root));
         assert!(is_inside(&root, &root));
     }
@@ -348,7 +351,7 @@ mod tests {
             fn scheme_detection_and_the_open_policy_never_panic(uri in "\\PC{0,60}") {
                 let root = Path::new("/nonexistent-root");
                 let _ = has_scheme(&uri);
-                let _ = local_markdown_target(&uri, root, root);
+                let _ = local_markdown_target(&uri, root, root, false);
                 let _ = external_markdown_target(&uri, root, root);
                 let _ = may_open_externally(&uri, root, root);
             }
@@ -394,7 +397,7 @@ mod tests {
                 proptest::test_runner::TestRunner::new(ProptestConfig::with_cases(300));
             runner
                 .run(&strategy, |uri| {
-                    let local = local_markdown_target(&uri, &doc_dir, &root);
+                    let local = local_markdown_target(&uri, &doc_dir, &root, false);
                     let external = external_markdown_target(&uri, &doc_dir, &root);
                     prop_assert!(
                         local.is_none() || external.is_none(),

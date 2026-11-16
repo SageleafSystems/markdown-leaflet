@@ -25,23 +25,36 @@ impl State {
             .fold(row![].spacing(spacing::GAP), |editors, editor| {
                 editors.push(
                     button(text(editor.name).size(chrome_size(13.0)))
+                        .padding([spacing::units(0.5), spacing::units(1.5)])
+                        .style(theme::dialog_button_secondary(appearance))
                         .on_press(Message::ExternalLinkOpenWith(editor.clone())),
                 )
             });
+        let choice_button = |label: &'static str| {
+            button(text(label).size(chrome_size(13.0)))
+                .padding([spacing::units(0.75), spacing::units(2.0)])
+                .style(theme::dialog_button_primary(appearance))
+        };
         let content = column![
             text("Open linked file?").size(chrome_size(19.0)),
             text(format!("“{name}” is outside the folder you have open.")).size(chrome_size(13.0)),
-            text(location).size(chrome_size(12.0)),
+            container(text(location).size(chrome_size(12.0)))
+                .padding(spacing::units(1.0))
+                .width(iced::Length::Fill)
+                .style(move |_| theme::dialog_well(appearance)),
             column![
-                button("Open Containing Folder").on_press(Message::ExternalLinkOpenFolder),
+                choice_button("Open Containing Folder").on_press(Message::ExternalLinkOpenFolder),
                 text("Show that file's folder in the sidebar. Your current folder is closed.")
-                    .size(chrome_size(12.0)),
+                    .size(chrome_size(12.0))
+                    .color(theme::colors(appearance).text_muted),
             ]
             .spacing(spacing::units(0.5)),
             column![
-                button("Open as External Document").on_press(Message::ExternalLinkOpenDocument),
+                choice_button("Open as External Document")
+                    .on_press(Message::ExternalLinkOpenDocument),
                 text("Read just this file. Your current folder stays open.")
-                    .size(chrome_size(12.0)),
+                    .size(chrome_size(12.0))
+                    .color(theme::colors(appearance).text_muted),
             ]
             .spacing(spacing::units(0.5)),
             column![
@@ -54,7 +67,10 @@ impl State {
                 .on_toggle(Message::ExternalLinkAlways)
                 .size(chrome_size(15.0))
                 .text_size(chrome_size(13.0)),
-            button("Cancel").on_press(Message::CancelExternalLink),
+            button(text("Cancel").size(chrome_size(13.0)))
+                .padding([spacing::units(0.75), spacing::units(2.0)])
+                .style(theme::dialog_button_secondary(appearance))
+                .on_press(Message::CancelExternalLink),
         ]
         .spacing(spacing::units(1.5));
         container(content)

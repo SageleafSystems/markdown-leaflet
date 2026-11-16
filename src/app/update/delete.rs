@@ -114,6 +114,15 @@ mod tests {
     }
 
     #[test]
+    fn enter_on_the_confirm_delete_dialog_confirms_it() {
+        let (mut state, _root, file) = state_with("enter-confirms");
+        let _ = state.update(Message::DeleteItem(file.clone()));
+        let _ = state.dialog_default_action();
+        assert!(!file.exists());
+        assert!(state.menus.dialog.is_none());
+    }
+
+    #[test]
     fn confirming_removes_the_file_from_disk_list_and_cursor() {
         let (mut state, _root, file) = state_with("confirm");
         state.nav.cursor = Some(file.clone());

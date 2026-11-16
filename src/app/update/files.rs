@@ -2,7 +2,9 @@
 //! Opening files and folders, rescans, reloads, and external programs.
 
 use crate::app::message::LoadedDocument;
-use crate::app::{ErrorNotice, FindState, Message, Mode, State};
+use crate::app::{DocumentView, ErrorNotice, FindState, Message, Mode, State};
+use crate::config::Config;
+use crate::domain::document::DocumentKind;
 use crate::domain::folder::expand_file_ancestors;
 use crate::domain::links::{local_markdown_target, may_open_externally};
 use crate::domain::recent::{RecentItem, RecentKind};
@@ -22,7 +24,7 @@ impl State {
             return None;
         };
         let doc_dir = selected.as_ref()?.path.parent()?;
-        local_markdown_target(uri, doc_dir, root)
+        local_markdown_target(uri, doc_dir, root, self.config.files.show_text)
     }
 
     /// Whether a clicked link may go to the operating system. In single-file mode the document's
@@ -134,6 +136,12 @@ impl State {
             match result {
                 Ok(doc) => {
                     opened = Some(doc.path.clone());
+                    // Plain text has no rendered form, so it is always shown as typed.
+                    self.document_view = if doc.kind == DocumentKind::Text {
+                        DocumentView::Source
+                    } else {
+                        DocumentView::Preview
+                    };
                     *selected = Some(doc);
                     self.find = FindState::default();
                     self.error = None;
@@ -275,6 +283,22 @@ impl State {
                 Task::none()
             }
             Message::FolderPoll => self.folder_poll(),
+            Message::ToggleShowTextFiles => {
+                let shown = !self.config.files.show_text;
+                match Config::save_show_text(shown) {
+                    Ok(()) => {
+                        self.config.files.show_text = shown;
+                        self.error = None;
+                    }
+                    Err(error) => {
+                        self.error = Some(ErrorNotice::new(error, None));
+                        return Task::none();
+                    }
+                }
+                // Rescan now under the new rules; a scan already running used the old ones.
+                self.nav.scan_in_flight = false;
+                self.folder_poll()
+            }
             Message::FolderScanned(scanned_root, scanned_files, took) => {
                 self.folder_scanned(scanned_root, scanned_files, took)
             }

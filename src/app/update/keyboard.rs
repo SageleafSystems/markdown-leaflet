@@ -114,9 +114,13 @@ impl State {
             Command::ToggleRightGutter => self.update(Message::TogglePanel(GutterSide::Right)),
             Command::ShowOutline => self.update(Message::SelectRightTab(RightTab::Outline)),
             Command::ToggleMinimap => self.update(Message::MenuAction(MenuAction::ToggleMinimap)),
+            Command::ToggleSourceView => {
+                self.update(Message::MenuAction(MenuAction::ToggleSourceView))
+            }
             Command::ShowDetails => self.update(Message::SelectRightTab(RightTab::Details)),
             Command::DialogFocusNext => iced::widget::operation::focus_next(),
             Command::DialogFocusPrevious => iced::widget::operation::focus_previous(),
+            Command::DialogDefaultAction => self.dialog_default_action(),
             Command::CycleRightTab => {
                 if !matches!(self.mode, Mode::Folder { .. }) {
                     return Task::none();
@@ -202,6 +206,9 @@ impl State {
             Command::ScrollPageDown => {
                 iced::advanced::widget::operate(PageScroll::down()).discard()
             }
+            Command::ZoomIn => self.update(Message::MenuAction(MenuAction::ZoomIn)),
+            Command::ZoomOut => self.update(Message::MenuAction(MenuAction::ZoomOut)),
+            Command::ZoomReset => self.update(Message::MenuAction(MenuAction::ResetZoom)),
             Command::Dismiss => self.dismiss_topmost(),
         }
     }

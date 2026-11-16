@@ -3,7 +3,7 @@ use crate::actions::MenuAction;
 use crate::app::view::menu_list::{
     MENU_WIDTH, menu_divider, menu_panel, menu_row, menu_row_with_hover,
 };
-use crate::app::{AppMenu, Message, Mode, State, chrome_size};
+use crate::app::{AppMenu, DocumentView, Message, Mode, State, chrome_size};
 use crate::config::{AppearanceChoice, ExternalLinkAction, FontChoice};
 use crate::domain::keymap::{self, Command};
 use crate::gutter::{GutterSide, RightTab};
@@ -146,6 +146,35 @@ impl State {
                             keymap::label_for(Command::ToggleMinimap, mac).as_deref(),
                             self.config.preview.minimap,
                             Some(Message::MenuAction(MenuAction::ToggleMinimap)),
+                            appearance,
+                        ))
+                        .push(menu_row(
+                            "View Source",
+                            keymap::label_for(Command::ToggleSourceView, mac).as_deref(),
+                            self.document_view == DocumentView::Source,
+                            Some(Message::MenuAction(MenuAction::ToggleSourceView)),
+                            appearance,
+                        ))
+                        .push(menu_divider(appearance))
+                        .push(menu_row(
+                            "Zoom In",
+                            keymap::label_for(Command::ZoomIn, mac).as_deref(),
+                            false,
+                            Some(Message::MenuAction(MenuAction::ZoomIn)),
+                            appearance,
+                        ))
+                        .push(menu_row(
+                            "Zoom Out",
+                            keymap::label_for(Command::ZoomOut, mac).as_deref(),
+                            false,
+                            Some(Message::MenuAction(MenuAction::ZoomOut)),
+                            appearance,
+                        ))
+                        .push(menu_row(
+                            "Reset Zoom",
+                            keymap::label_for(Command::ZoomReset, mac).as_deref(),
+                            false,
+                            Some(Message::MenuAction(MenuAction::ResetZoom)),
                             appearance,
                         ))
                         .push(menu_divider(appearance));

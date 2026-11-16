@@ -95,6 +95,43 @@ pub(crate) struct State {
     /// previous file never lingers; otherwise only replaced by the next save event, so an error
     /// stays visible until superseded, per the issue.
     pub(crate) save_status: Option<SaveStatus>,
+    /// Whether the open document shows as the rendered preview or its raw Markdown source
+    /// (issue #71). Resets to `Preview` whenever a different document is opened, but not when
+    /// the open one reloads, so watching a file edit in Source view stays put.
+    pub(crate) document_view: DocumentView,
+    /// Transient toasts stacked bottom-right (issue #43): confirmations and other
+    /// non-blocking, non-error news, as opposed to `error`'s full-width banner for
+    /// something that needs a retry. Oldest first; newest toast lands at the bottom
+    /// of the stack, closest to its corner.
+    pub(crate) notifications: Vec<Notification>,
+    /// The next id `State::notify` hands out, so `Message::DismissNotification`
+    /// can name a specific toast even as others come and go around it.
+    pub(crate) notification_seq: u64,
+    /// Multiplies the preview and source text size (issue #76). 1.0 is the
+    /// default; `zoom_in`/`zoom_out`/`reset_zoom` keep it within `ZOOM_MIN`/`ZOOM_MAX`.
+    pub(crate) zoom: f32,
+}
+
+/// `State::zoom`'s bounds and step, shared by the keyboard, menu, and tests.
+pub(crate) const ZOOM_MIN: f32 = 0.5;
+pub(crate) const ZOOM_MAX: f32 = 2.0;
+pub(crate) const ZOOM_STEP: f32 = 0.1;
+
+/// A single toast: a message, and an optional action button alongside the always-present
+/// dismiss button.
+#[derive(Debug, Clone)]
+pub(crate) struct Notification {
+    pub(crate) id: u64,
+    pub(crate) message: String,
+    pub(crate) action: Option<(&'static str, Message)>,
+}
+
+/// Which way the open document is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum DocumentView {
+    #[default]
+    Preview,
+    Source,
 }
 
 /// The footer's checkbox-save status (issue #68), generalized so future document-write features
@@ -318,6 +355,10 @@ impl State {
             leaves: Vec::new(),
             images: ImageStore::default(),
             save_status: None,
+            document_view: DocumentView::default(),
+            notifications: Vec::new(),
+            notification_seq: 0,
+            zoom: 1.0,
         };
 
         // Finder hands over files to open as an Apple Event, which may arrive before the first
@@ -376,7 +417,43 @@ impl State {
             leaves: Vec::new(),
             images: ImageStore::default(),
             save_status: None,
+            document_view: DocumentView::default(),
+            notifications: Vec::new(),
+            notification_seq: 0,
+            zoom: 1.0,
         }
+    }
+
+    /// Queues a toast. `action`, if given, pairs a label with the message its button sends.
+    pub(crate) fn notify(
+        &mut self,
+        message: impl Into<String>,
+        action: Option<(&'static str, Message)>,
+    ) {
+        self.notification_seq += 1;
+        self.notifications.push(Notification {
+            id: self.notification_seq,
+            message: message.into(),
+            action,
+        });
+    }
+
+    pub(crate) fn zoom_in(&mut self) {
+        self.zoom = Self::round_zoom((self.zoom + ZOOM_STEP).min(ZOOM_MAX));
+    }
+
+    pub(crate) fn zoom_out(&mut self) {
+        self.zoom = Self::round_zoom((self.zoom - ZOOM_STEP).max(ZOOM_MIN));
+    }
+
+    /// Keeps repeated `zoom_in`/`zoom_out` presses on a clean step instead of drifting
+    /// from `f32` rounding (1.0 + 0.1 + 0.1 + … is not exactly 1.3).
+    fn round_zoom(zoom: f32) -> f32 {
+        (zoom * 10.0).round() / 10.0
+    }
+
+    pub(crate) fn reset_zoom(&mut self) {
+        self.zoom = 1.0;
     }
 
     pub(crate) fn remember(&mut self, kind: RecentKind, path: PathBuf, selected: Option<PathBuf>) {
@@ -569,7 +646,9 @@ impl State {
 
     /// Clears any selection and recomputes `leaves` from the current
     /// document, called whenever it's replaced (opened or reloaded) since a
-    /// stale selection or leaf text would no longer line up with it.
+    /// stale selection or leaf text would no longer line up with it, or
+    /// whenever `document_view` toggles, since Preview and Source don't
+    /// share a leaf numbering.
     pub(crate) fn refresh_selection(&mut self) {
         self.menus.context = None;
         self.selection = None;
@@ -577,14 +656,58 @@ impl State {
         self.autoscroll = 0.0;
         self.leaves = self
             .current_document()
-            .map(|doc| find_viewer::leaf_texts(&doc.items, self.appearance))
+            .map(|doc| match self.document_view {
+                DocumentView::Preview => find_viewer::leaf_texts(&doc.items, self.appearance),
+                DocumentView::Source => crate::ui::source_view::leaf_texts(&doc.raw),
+            })
             .unwrap_or_default();
+    }
+
+    /// Whether the open document is plain text (issue #79), which has no rendered form to
+    /// switch away from.
+    pub(crate) fn is_text_document(&self) -> bool {
+        self.current_document()
+            .is_some_and(|doc| doc.kind == crate::domain::document::DocumentKind::Text)
+    }
+
+    /// Switches between the rendered preview and the raw Markdown source (issue #71), redoing
+    /// selection and find state, since neither carries over between the two leaf numberings.
+    pub(crate) fn toggle_document_view(&mut self) {
+        if self.is_text_document() {
+            return;
+        }
+        self.document_view = match self.document_view {
+            DocumentView::Preview => DocumentView::Source,
+            DocumentView::Source => DocumentView::Preview,
+        };
+        self.refresh_selection();
+        self.refresh_find();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zoom_steps_and_clamps_at_both_ends() {
+        let mut state = State::blank();
+        assert_eq!(state.zoom, 1.0);
+        state.zoom_in();
+        assert_eq!(state.zoom, 1.1);
+        state.zoom_out();
+        state.zoom_out();
+        assert_eq!(state.zoom, 0.9);
+        state.zoom = ZOOM_MAX;
+        state.zoom_in();
+        assert_eq!(state.zoom, ZOOM_MAX, "zoom in doesn't pass the ceiling");
+        state.zoom = ZOOM_MIN;
+        state.zoom_out();
+        assert_eq!(state.zoom, ZOOM_MIN, "zoom out doesn't pass the floor");
+        state.zoom = 1.6;
+        state.reset_zoom();
+        assert_eq!(state.zoom, 1.0);
+    }
 
     #[test]
     fn invalidating_pending_changes_the_generation() {

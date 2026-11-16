@@ -5,9 +5,11 @@ use crate::app::view::{
     overlay_margin, render_markdown,
 };
 use crate::app::{
-    ContextTarget, FIND_INPUT, Message, SEARCH_INPUT, State, TOOLBAR_CONTROL_HEIGHT, chrome_size,
+    ContextTarget, DocumentView, FIND_INPUT, Message, SEARCH_INPUT, State, TOOLBAR_CONTROL_HEIGHT,
+    chrome_size,
 };
 use crate::domain::document::Document;
+use crate::domain::document::DocumentKind;
 use crate::domain::folder::{FolderNode, is_highlighted, matching_files, parent_key};
 use crate::domain::minimap::Marks;
 use crate::gutter::{GutterSide, LeftTab, RightTab};
@@ -431,31 +433,51 @@ impl State {
                 if self.find.visible {
                     preview = preview.push(self.find_bar());
                 }
-                let scroller = render_markdown(
-                    &doc.items,
-                    self.appearance,
-                    &self.find,
-                    self.selection,
-                    Drag {
-                        selecting: self.selecting,
-                        autoscrolling: self.selecting && self.autoscroll != 0.0,
-                    },
-                    TextSetting {
-                        measure: plan.text_measure(),
-                        font: self.config.preview.font,
-                        reserve_right: if self.config.preview.minimap {
-                            minimap::WIDTH
-                        } else {
-                            0.0
-                        },
-                    },
-                    &self.images,
-                );
+                let drag = Drag {
+                    selecting: self.selecting,
+                    autoscrolling: self.selecting && self.autoscroll != 0.0,
+                };
                 // No padding at all: the scrollbar sits on the pane's edge, and the scrolled text
                 // runs under the toolbar and to the window's bottom, so it is cut off cleanly
                 // instead of leaving a gap. The text inset lives in the scrolled content (see
                 // `render_markdown`).
-                preview = preview.push(self.with_minimap(scroller));
+                preview = preview.push(match self.document_view {
+                    DocumentView::Preview => {
+                        let scroller = render_markdown(
+                            &doc.items,
+                            self.appearance,
+                            &self.find,
+                            self.selection,
+                            drag,
+                            TextSetting {
+                                measure: plan.text_measure(),
+                                font: self.config.preview.font,
+                                reserve_right: if self.config.preview.minimap {
+                                    minimap::WIDTH
+                                } else {
+                                    0.0
+                                },
+                                zoom: self.zoom,
+                            },
+                            &self.images,
+                        );
+                        self.with_minimap(scroller)
+                    }
+                    // The minimap's blocks are measured from the rendered preview, so it stays
+                    // hidden over raw source (see the issue #71 design note).
+                    DocumentView::Source => crate::ui::source_view::render_source(
+                        &doc.raw,
+                        self.appearance,
+                        &self.find,
+                        self.selection,
+                        drag,
+                        crate::ui::source_view::SourceSetting {
+                            measure: plan.text_measure(),
+                            plain: doc.kind == DocumentKind::Text,
+                            zoom: self.zoom,
+                        },
+                    ),
+                });
                 container(preview).width(Fill).height(Fill).into()
             }
             None => center(

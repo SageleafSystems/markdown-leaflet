@@ -5,7 +5,7 @@
 //! Markdown, so a new folder is created with a blank `Untitled.md` inside it; otherwise it would
 //! not appear.
 
-use crate::domain::walk::MARKDOWN_EXTENSIONS;
+use crate::domain::walk::{MARKDOWN_EXTENSIONS, TEXT_EXTENSIONS, is_markdown_path, is_text_path};
 use std::path::{Path, PathBuf};
 
 const FILE_STEM: &str = "Untitled";
@@ -81,9 +81,20 @@ impl NewItem {
             .map_or(0, |stem| stem.to_string_lossy().chars().count())
     }
 
-    /// Whether `.md` will be added to the typed name, so the field can hint at it.
-    pub(crate) fn adds_extension(&self) -> bool {
-        self.kind == ItemKind::File && Path::new(self.text.trim()).extension().is_none()
+    /// Whether the draft renames a plain-text file, which keeps `.txt` rather than gaining `.md`.
+    fn is_text_rename(&self) -> bool {
+        self.rename.as_deref().is_some_and(is_text_path)
+    }
+
+    /// The extension that will be added to the typed name (`md`, or `txt` when renaming a text
+    /// file), so the field can hint at it; `None` when the name already has one.
+    pub(crate) fn added_extension(&self) -> Option<&'static str> {
+        (self.kind == ItemKind::File && Path::new(self.text.trim()).extension().is_none())
+            .then_some(if self.is_text_rename() {
+                "txt"
+            } else {
+                DEFAULT_EXT
+            })
     }
 }
 
@@ -146,6 +157,17 @@ pub(crate) fn default_text(dir: &Path, kind: ItemKind) -> String {
 
 /// The path `text` would create in `parent`, or why it can't be used.
 pub(crate) fn validate(parent: &Path, kind: ItemKind, text: &str) -> Result<PathBuf, NameError> {
+    validate_as(parent, kind, text, false)
+}
+
+/// [`validate`], where `text_file` says the name is for a plain-text file being renamed: it
+/// keeps `.txt` (or any Markdown extension) instead of gaining `.md` (issue #79).
+fn validate_as(
+    parent: &Path,
+    kind: ItemKind,
+    text: &str,
+    text_file: bool,
+) -> Result<PathBuf, NameError> {
     let name = text.trim();
     if name.is_empty() {
         return Err(NameError::Empty);
@@ -165,8 +187,12 @@ pub(crate) fn validate(parent: &Path, kind: ItemKind, text: &str) -> Result<Path
     let name = match kind {
         ItemKind::Folder => name.to_owned(),
         ItemKind::File => match Path::new(name).extension().and_then(|ext| ext.to_str()) {
+            None if text_file => format!("{name}.{}", TEXT_EXTENSIONS[0]),
             None => format!("{name}.{DEFAULT_EXT}"),
-            Some(ext) if MARKDOWN_EXTENSIONS.contains(&ext.to_lowercase().as_str()) => {
+            Some(ext)
+                if MARKDOWN_EXTENSIONS.contains(&ext.to_lowercase().as_str())
+                    || (text_file && TEXT_EXTENSIONS.contains(&ext.to_lowercase().as_str())) =>
+            {
                 name.to_owned()
             }
             Some(_) => return Err(NameError::NotMarkdown),
@@ -185,10 +211,9 @@ pub(crate) fn validate(parent: &Path, kind: ItemKind, text: &str) -> Result<Path
 /// Files an OS drops into folders on its own; they don't make a folder "not just Markdown".
 const JUNK: &[&str] = &[".DS_Store", "Thumbs.db", "desktop.ini"];
 
-fn is_markdown(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| MARKDOWN_EXTENSIONS.contains(&ext.to_lowercase().as_str()))
+/// A file that may sit in a folder being renamed or trashed: Markdown, or plain text (issue #79).
+fn is_listable(path: &Path) -> bool {
+    is_markdown_path(path) || is_text_path(path)
 }
 
 /// The first entry under `dir` that is not a Markdown file or a folder (junk files aside).
@@ -209,7 +234,7 @@ fn first_foreign_entry(dir: &Path) -> Option<PathBuf> {
             if let Some(found) = first_foreign_entry(&path) {
                 return Some(found);
             }
-        } else if !(kind.is_file() && is_markdown(&path)) {
+        } else if !(kind.is_file() && is_listable(&path)) {
             let junk = path
                 .file_name()
                 .and_then(|name| name.to_str())
@@ -250,7 +275,7 @@ pub(crate) fn rebase(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
 /// What the draft would create or rename to, or why it can't. A rename may keep its own name
 /// (or change only its case), which is not a clash with itself.
 pub(crate) fn validate_item(item: &NewItem) -> Result<PathBuf, NameError> {
-    let result = validate(&item.parent, item.kind, &item.text);
+    let result = validate_as(&item.parent, item.kind, &item.text, item.is_text_rename());
     match (&item.rename, result) {
         (Some(source), Err(NameError::Exists(name))) => {
             let path = item.parent.join(&name);
@@ -508,7 +533,7 @@ mod tests {
         let dir = scratch("rename-blocked");
         let old = dir.join("old");
         std::fs::create_dir(&old).unwrap();
-        std::fs::write(old.join("x.txt"), "x").unwrap();
+        std::fs::write(old.join("x.png"), "x").unwrap();
         let mut item = NewItem::rename(old.clone());
         item.text = "new".into();
         assert!(matches!(commit_item(&item), Err(NameError::Io(_))));
@@ -533,9 +558,45 @@ mod tests {
     fn a_new_item_hints_md_only_for_an_extensionless_file() {
         let dir = scratch("hint");
         let mut item = NewItem::new(ItemKind::File, dir.to_path_buf());
-        assert!(item.adds_extension());
+        assert_eq!(item.added_extension(), Some("md"));
         item.text = "a.md".into();
-        assert!(!item.adds_extension());
-        assert!(!NewItem::new(ItemKind::Folder, dir.to_path_buf()).adds_extension());
+        assert_eq!(item.added_extension(), None);
+        assert_eq!(
+            NewItem::new(ItemKind::Folder, dir.to_path_buf()).added_extension(),
+            None
+        );
+    }
+
+    #[test]
+    fn renaming_a_text_file_keeps_it_text() {
+        let dir = scratch("rename-text");
+        let a = dir.join("a.txt");
+        std::fs::write(&a, "x").unwrap();
+        let mut item = NewItem::rename(a);
+        assert_eq!(item.added_extension(), None);
+        item.text = "b".into();
+        assert_eq!(item.added_extension(), Some("txt"));
+        assert_eq!(validate_item(&item), Ok(dir.join("b.txt")));
+        item.text = "b.md".into();
+        assert_eq!(validate_item(&item), Ok(dir.join("b.md")));
+        item.text = "b.csv".into();
+        assert_eq!(validate_item(&item), Err(NameError::NotMarkdown));
+        // A new file still may not be text.
+        assert_eq!(
+            validate(&dir, ItemKind::File, "n.txt"),
+            Err(NameError::NotMarkdown)
+        );
+    }
+
+    #[test]
+    fn a_folder_holding_text_files_may_be_changed() {
+        let dir = scratch("folder-text");
+        let docs = dir.join("docs");
+        std::fs::create_dir(&docs).unwrap();
+        std::fs::write(docs.join("a.md"), "").unwrap();
+        std::fs::write(docs.join("b.txt"), "").unwrap();
+        assert_eq!(folder_blocker(&docs), None);
+        std::fs::write(docs.join("c.png"), "").unwrap();
+        assert!(folder_blocker(&docs).is_some());
     }
 }

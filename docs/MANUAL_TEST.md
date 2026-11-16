@@ -53,6 +53,14 @@ Run `cargo run --locked -- docs/fixtures/images/images.md` and check each sectio
 
 Capture one screenshot with a sample document that contains no private data, and add it to the README when both platforms have been checked. Report any unverified step rather than silently treating it as passed.
 
+## Plain-text files check
+
+Run `cargo run --locked -- docs/fixtures/text/notes.md`. With the default config only `notes.md` is listed. Right-click blank space in the Files list: the menu ends, after a divider, with an unchecked **Show Text Files (.txt)**; a file row's and a folder row's menus end the same way. Pick it and confirm the row now shows a checkmark and reads **Hide Text Files (.txt)** (the unchecked row has no icon either), the list gains `plain.txt`, `long-lines.txt`, `unicode.txt`, `SHOUTING.TXT`, `empty.txt` and an `only-text` folder, and `[files] show_text = true` is in the config file.
+
+Open each: `plain.txt` shows every Markdown-looking line exactly as typed (no heading, bullets, bold, link, image or frontmatter treatment; leading spaces and the tab kept) in a monospace face with no line numbers or syntax colors; `long-lines.txt` wraps to the preview width and re-wraps when the window or a gutter resizes, and scrolls; `unicode.txt` draws accents, CJK, emoji and the box drawing; `empty.txt` shows a blank page without an error. Select across lines and copy; Find a word and step through matches; the View Source toolbar button does nothing and Outline says "No headings." In light and dark appearance the text is readable. Click the `plain.txt` link in `notes.md`: it opens in the app. Rename `plain.txt` to `plain2` and confirm it becomes `plain2.txt`.
+
+With `plain.txt` open, switch the setting off: it stays open and listed until you open another file, and then drops out of the list; clicking the `notes.md` link now hands the file to the system's default app.
+
 ## Large folder check
 
 Make a big tree, for example 60 folders of 50 subfolders of 20 notes, and open it from the command line, from File → Open Recent, and from the picker. The window appears at once. The footer shows "Opening “name”…" until the scan finishes, then the file count. The window can be moved, resized and clicked while it scans, and a second open started before the first finishes wins. Opening a folder that was deleted shows the error banner with Retry, and the footer clears.
@@ -78,6 +86,29 @@ Run `scripts/bundle-macos.sh dmg`. It fails if the bundle will not sign, the `In
 3. Drag the app to `/Applications`, launch it, and run `./scripts/bundle-macos.sh` again; the rebuilt bundle replaces `target/macos/` only.
 4. Open from Finder. With the app closed, double-click a `.md` file after choosing Open With → Markdown Leaflet (or drag it onto the Dock icon, or run `open -a "Markdown Leaflet.app" file.md`): the app launches showing that file. With the app running, repeat with a different file: it opens that file in the same window. Drop a folder on the Dock icon: it opens as a folder. Each opened path appears in File → Open Recent. Select several files and Open With: the last opens and all appear in Recent. The app is listed under Open With but is not made the default for `.md`.
 5. On a second Mac, the ad-hoc build is blocked until approved in System Settings → Privacy & Security. A Developer ID build with a notarized `.dmg` opens without a warning.
+
+## Linux AppImage check
+
+Run `scripts/bundle-linux.sh`. It fails if the AppDir is missing the binary, icons, or desktop
+entry, or if `desktop-file-validate` rejects the entry. Then check by eye on Linux, on both a
+Wayland and an X11 session:
+
+1. Copy `target/linux/markdown-leaflet-<version>-linux-x86_64.AppImage` outside the repository, `chmod +x` it, and launch it directly (no installation). Confirm it opens with no source-repository paths on `PATH` or in the working directory. In the file manager, confirm the AppImage file itself shows the app icon, not a generic one (this reads `.DirIcon` in the AppImage, not the running window).
+2. Launch it with a `.md` path as the first argument, including a path containing spaces and a path containing Unicode characters: each opens that file.
+3. Run `./markdown-leaflet-*.AppImage --appimage-extract-and-run`, the mode CI uses, and confirm it behaves the same as a direct launch.
+4. Integrate it with the desktop (for example `./markdown-leaflet-*.AppImage --appimage-help` for a tool like `appimaged`, or extract and install the `.desktop`/icons under `scripts/install.sh`'s XDG paths). Confirm the launcher appears in the application menu with the correct name and icon, the app appears under Open With for `.md` files, and opening one from the file manager shows that file. Confirm the system's existing default Markdown handler is unchanged.
+5. On Wayland: launch from the application menu after integration (step 4) and confirm the taskbar/dock shows the correct name and icon (application identity comes from `StartupWMClass`/the Wayland app id matching the desktop entry's basename, `markdown-leaflet`). Without desktop integration, a generic taskbar icon when launching the bare AppImage directly is expected on Wayland — winit has no window-icon API there, so the compositor can only resolve the icon by matching the app id against an installed `.desktop` file (see the comment on `window_settings` in `src/app/mod.rs`).
+6. On X11: launch from the application menu, and separately launch the bare AppImage directly; confirm both group under the correct launcher with the correct icon (X11 gets the icon from the window itself via `WM_CLASS`, so this should work even without desktop integration).
+7. Remove the desktop integration added in step 4 and confirm no stale launcher or icon remains.
+
+Record the distribution, desktop environment, display protocol, and result for each of steps 1–7.
+
+On Fedora 44 / Wayland, step 1 (direct launch) initially showed a generic icon for both the
+file manager's `.AppImage` icon and the running window's taskbar icon. The file-manager icon
+was traced to `scripts/bundle-linux.sh` writing an SVG to `.DirIcon`, where file managers
+expect a raster image at that exact path; fixed by copying the root PNG instead. The taskbar
+icon on Wayland without desktop integration is expected per step 5's note above and is not a
+bug. After the fix, steps 1–7 all passed.
 
 ## App icon iteration
 

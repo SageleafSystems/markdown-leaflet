@@ -6,4 +6,5 @@ Exec=markdown-leaflet %f
 Icon=markdown-leaflet
 Terminal=false
 Categories=Utility;TextEditor;
+MimeType=text/markdown;
 StartupWMClass=markdown-leaflet

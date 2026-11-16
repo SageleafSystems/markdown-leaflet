@@ -62,13 +62,19 @@ impl State {
                     }
                 }
                 content = content.push(
-                    scrollable(body)
-                        .height(iced::Length::Fixed(360.0))
-                        .width(iced::Length::Fill),
+                    container(scrollable(body).height(iced::Length::Fixed(360.0)))
+                        .width(iced::Length::Fill)
+                        .padding(spacing::units(1.5))
+                        .style(move |_| theme::dialog_well(appearance)),
                 );
             }
         }
-        content = content.push(button("Close").on_press(Message::DismissDialog));
+        content = content.push(
+            button(text("Close").size(chrome_size(13.0)))
+                .padding([spacing::units(0.75), spacing::units(2.0)])
+                .style(theme::dialog_button_primary(appearance))
+                .on_press(Message::DismissDialog),
+        );
         container(content)
             .width(iced::Length::Fixed(width))
             .padding(spacing::units(3.0))

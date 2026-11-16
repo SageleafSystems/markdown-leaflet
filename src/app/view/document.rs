@@ -26,6 +26,8 @@ pub(crate) struct TextSetting {
     /// Extra space kept at the text's right edge for something drawn over the scrollable,
     /// such as the minimap.
     pub reserve_right: f32,
+    /// Multiplies every text size in the preview (issue #76): 1.0 is the base 16px.
+    pub zoom: f32,
 }
 
 pub(crate) fn render_markdown<'a>(
@@ -41,12 +43,16 @@ pub(crate) fn render_markdown<'a>(
         measure,
         font,
         reserve_right,
+        zoom,
     } = text;
     let body_font = fonts::body(font);
-    let settings = markdown::Settings::with_style(markdown::Style {
-        font: body_font,
-        ..markdown::Style::from_palette(theme::palette(appearance))
-    });
+    let settings = markdown::Settings::with_text_size(
+        16.0 * zoom,
+        markdown::Style {
+            font: body_font,
+            ..markdown::Style::from_palette(theme::palette(appearance))
+        },
+    );
     let body_ratio = typography::body_ratio(settings.text_size.0, measure);
     let mut content: Column<'_, Message> = column![].spacing(settings.spacing);
     let mut heading_index = 0;
