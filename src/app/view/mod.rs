@@ -25,6 +25,7 @@ mod gutters;
 mod menu;
 mod menu_list;
 mod new_item;
+mod notifications;
 mod panels;
 mod recent;
 mod toolbar;
@@ -285,10 +286,14 @@ impl State {
         let dialog = self.menus.dialog.or_else(|| {
             (self.nav.draft.is_some() && !self.draft_inline()).then_some(Dialog::NewItem)
         });
-        if let Some(dialog) = dialog {
+        let root = if let Some(dialog) = dialog {
             root.push(center(self.dialog_view(dialog)).width(Fill).height(Fill))
         } else {
             root
+        };
+        match self.notification_stack() {
+            Some(toasts) => root.push(toasts),
+            None => root,
         }
         .into()
     }

@@ -36,11 +36,29 @@ const DEFAULT_IGNORED_DIRS: &[&str] = &[
 pub struct ScanRules {
     /// Directory names to NOT ignore, overriding the default ignore list.
     include: Vec<String>,
+    /// Whether plain-text (`.txt`) files are listed alongside Markdown (issue #79).
+    include_text: bool,
 }
 
 impl ScanRules {
     pub fn new(include: Vec<String>) -> Self {
-        Self { include }
+        Self {
+            include,
+            include_text: false,
+        }
+    }
+
+    /// These rules, listing `.txt` files too when `show` is true.
+    #[must_use]
+    pub fn with_text(mut self, show: bool) -> Self {
+        self.include_text = show;
+        self
+    }
+
+    /// Whether a scan lists `path`: a Markdown file always, a plain-text file only when the
+    /// rules include text.
+    pub fn lists(&self, path: &Path) -> bool {
+        is_markdown_path(path) || (self.include_text && is_text_path(path))
     }
 
     pub fn ignores(&self, dir_name: &str) -> bool {
@@ -49,6 +67,25 @@ impl ScanRules {
 }
 
 pub const MARKDOWN_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mdx"];
+
+/// Plain-text extensions listed when the "Show Text Files" setting is on (issue #79).
+pub const TEXT_EXTENSIONS: &[&str] = &["txt"];
+
+fn has_extension(path: &Path, known: &[&str]) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| known.iter().any(|k| k.eq_ignore_ascii_case(ext)))
+}
+
+/// Whether `path` has a Markdown extension (case-insensitive).
+pub fn is_markdown_path(path: &Path) -> bool {
+    has_extension(path, MARKDOWN_EXTENSIONS)
+}
+
+/// Whether `path` has a plain-text extension (case-insensitive).
+pub fn is_text_path(path: &Path) -> bool {
+    has_extension(path, TEXT_EXTENSIONS)
+}
 
 /// Deepest folder level the scan descends to. Real note trees are far shallower; the cap keeps a
 /// pathological or hostile tree from exhausting the stack.
@@ -120,11 +157,7 @@ fn collect_markdown_files_into(
                 continue;
             }
             collect_markdown_files_into(&path, rules, depth + 1, visited, scan);
-        } else if path
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| MARKDOWN_EXTENSIONS.contains(&ext.to_lowercase().as_str()))
-        {
+        } else if rules.lists(&path) {
             scan.files.push(path);
         }
     }
@@ -266,5 +299,55 @@ mod tests {
         let root = fixture("readable");
         let scan = scan_markdown_files(&root, &ScanRules::default());
         assert!(scan.unreadable.is_empty() && scan.files.len() == 2);
+    }
+
+    #[test]
+    fn text_files_are_listed_only_when_the_rules_include_them() {
+        let root = fixture("text-files");
+        std::fs::write(root.join("notes.txt"), "plain").unwrap();
+        std::fs::write(root.join("docs/LOUD.TXT"), "plain").unwrap();
+        std::fs::write(root.join("data.csv"), "a,b").unwrap();
+        let names = |rules: &ScanRules| -> Vec<String> {
+            collect_markdown_files(&root, rules)
+                .iter()
+                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .collect()
+        };
+        let off = names(&ScanRules::default());
+        assert!(off.contains(&"root.md".to_string()));
+        assert!(!off.contains(&"notes.txt".to_string()));
+        let on = names(&ScanRules::default().with_text(true));
+        assert!(on.contains(&"notes.txt".to_string()));
+        assert!(on.contains(&"LOUD.TXT".to_string()));
+        assert!(!on.contains(&"data.csv".to_string()));
+    }
+
+    #[test]
+    fn the_text_fixture_folder_lists_by_setting() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/fixtures/text");
+        let names = |rules: &ScanRules| -> Vec<String> {
+            collect_markdown_files(&root, rules)
+                .iter()
+                .map(|p| {
+                    p.strip_prefix(&root)
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned()
+                })
+                .collect()
+        };
+        assert_eq!(names(&ScanRules::default()), ["notes.md"]);
+        let on = names(&ScanRules::default().with_text(true));
+        for expected in [
+            "SHOUTING.TXT",
+            "empty.txt",
+            "only-text/readme.txt",
+            "plain.txt",
+        ] {
+            assert!(
+                on.iter().any(|n| n == expected),
+                "{expected} missing: {on:?}"
+            );
+        }
     }
 }

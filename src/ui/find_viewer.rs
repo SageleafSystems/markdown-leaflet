@@ -4,13 +4,13 @@
 //! selectable (see `ui::selectable_text`).
 
 use crate::app::TaskToggleEvent;
-use crate::domain::find;
 use crate::domain::selection::{BlockId, Selection};
 use crate::domain::tasks::{self, TaskId};
 use crate::layout::typography;
 use crate::ui::context_area::ContextArea;
 use crate::ui::images::{ImageMenu, ImageStore, Loaded, Slot};
 use crate::ui::selectable_text::{Drag, SelectableText, SelectionEvent};
+use crate::ui::syntax;
 use crate::ui::theme::Appearance;
 use iced::widget::text::LineHeight;
 use iced::widget::{
@@ -150,77 +150,35 @@ impl<'a> FindViewer<'a> {
             .map(|span| span.text.as_ref())
             .collect::<String>();
         let block = self.next_leaf(&visible);
+        (block, self.sliced(block, &visible, styled.to_vec()))
+    }
+
+    /// Slices `styled` (spans whose concatenated text is `visible`) at find-match and selection
+    /// boundaries; see `ui::syntax::slice`, which does the actual work and is shared with
+    /// `ui::source_view`. Used by `spans`, above, for parsed Markdown spans, and `code_block`,
+    /// below, for syntax-highlighted code-block lines, whose "source" spans carry a language's
+    /// colors instead of a Markdown style's.
+    fn sliced(
+        &self,
+        block: BlockId,
+        visible: &str,
+        styled: Vec<iced::widget::text::Span<'static, markdown::Uri>>,
+    ) -> Vec<iced::widget::text::Span<'static, markdown::Uri>> {
         let selected = self
             .selection
             .and_then(|selection| selection.range_in(block, visible.len()));
-
-        if self.query.is_empty() && selected.is_none() {
-            return (block, styled.to_vec());
-        }
-
-        let ranges = find::match_ranges(&visible, self.query);
-        let first = self.count.get();
-        self.count.set(first + ranges.len());
-        let mut output = Vec::new();
-        let mut span_start = 0;
-        for source in styled.iter() {
-            let value = source.text.as_ref();
-            let span_end = span_start + value.len();
-            let mut boundaries = vec![span_start, span_end];
-            for range in &ranges {
-                if range.start > span_start && range.start < span_end {
-                    boundaries.push(range.start);
-                }
-                if range.end > span_start && range.end < span_end {
-                    boundaries.push(range.end);
-                }
-            }
-            if let Some(selected) = &selected {
-                if selected.start > span_start && selected.start < span_end {
-                    boundaries.push(selected.start);
-                }
-                if selected.end > span_start && selected.end < span_end {
-                    boundaries.push(selected.end);
-                }
-            }
-            boundaries.sort_unstable();
-            boundaries.dedup();
-            for pair in boundaries.windows(2) {
-                let start = pair[0];
-                let end = pair[1];
-                let mut part = source.clone();
-                part.text = value[start - span_start..end - span_start]
-                    .to_string()
-                    .into();
-                let in_selection = selected
-                    .as_ref()
-                    .is_some_and(|range| range.start <= start && end <= range.end);
-                if in_selection {
-                    part = part.background(crate::ui::theme::selection_background(self.appearance));
-                } else if let Some((index, _)) = ranges
-                    .iter()
-                    .enumerate()
-                    .find(|(_, range)| range.start <= start && end <= range.end)
-                {
-                    let color = if self.active == Some(first + index) {
-                        self.appearance.colors.accent
-                    } else {
-                        self.appearance.colors.warning
-                    };
-                    part = part
-                        .background(color)
-                        .color(self.appearance.colors.on_accent);
-                }
-                output.push(part);
-            }
-            if value.is_empty() {
-                let mut part = source.clone();
-                part.text = String::new().into();
-                output.push(part);
-            }
-            span_start = span_end;
-        }
-        (block, output)
+        let mut count = self.count.get();
+        let output = syntax::slice(
+            styled,
+            visible,
+            self.query,
+            self.active,
+            &mut count,
+            selected,
+            self.appearance,
+        );
+        self.count.set(count);
+        output
     }
 
     /// Wraps a rendered leaf so it participates in drag selection.
@@ -373,28 +331,45 @@ impl<
     fn code_block(
         &self,
         settings: markdown::Settings,
-        _language: Option<&'a str>,
-        _code: &'a str,
-        lines: &'a [markdown::Text],
+        language: Option<&'a str>,
+        code: &'a str,
+        _lines: &'a [markdown::Text],
     ) -> Element<'a, M> {
+        // A fence's info string can carry more than the language (e.g. `rust,ignore`); only the
+        // first word names it. Replaces the Markdown widget's own built-in highlighting (always
+        // `Theme::Base16Ocean`, regardless of our appearance) with one matched to it (issue #74).
+        let token = language
+            .and_then(|language| language.split(',').next())
+            .filter(|language| !language.is_empty())
+            .unwrap_or("txt");
+        let highlighted = syntax::highlight_lines(
+            token,
+            code.lines(),
+            self.appearance,
+            settings.style.code_block_font,
+            self.appearance.colors.text,
+        );
         container(
             scrollable(
-                container(column(lines.iter().map(|line| {
-                    let (block, spans) = self.spans(line, settings.style);
-                    let inner = rich_text(spans.clone())
-                        .font(settings.style.code_block_font)
-                        .size(settings.code_size)
-                        .line_height(self.tight_height())
-                        .on_link_click(Self::on_link_click);
-                    self.selectable(
-                        block,
-                        spans,
-                        settings.code_size,
-                        Some(settings.style.code_block_font),
-                        self.tight_height(),
-                        inner,
-                    )
-                })))
+                container(column(code.lines().zip(highlighted).map(
+                    |(line, styled)| {
+                        let block = self.next_leaf(line);
+                        let spans = self.sliced(block, line, styled);
+                        let inner = rich_text(spans.clone())
+                            .font(settings.style.code_block_font)
+                            .size(settings.code_size)
+                            .line_height(self.tight_height())
+                            .on_link_click(Self::on_link_click);
+                        self.selectable(
+                            block,
+                            spans,
+                            settings.code_size,
+                            Some(settings.style.code_block_font),
+                            self.tight_height(),
+                            inner,
+                        )
+                    },
+                )))
                 .padding(settings.code_size),
             )
             .direction(scrollable::Direction::Horizontal(

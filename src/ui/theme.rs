@@ -447,6 +447,10 @@ fn darken(base: Color, amount: f32) -> Color {
     Color::from_rgb(base.r * k, base.g * k, base.b * k)
 }
 
+fn lighten(base: Color, amount: f32) -> Color {
+    mix(base, Color::WHITE, amount)
+}
+
 /// A recessed well behind a cluster of toolbar icon buttons: darker than the surface it sits on,
 /// with a thin, darker border.
 pub fn icon_well(appearance: Appearance) -> container::Style {
@@ -514,9 +518,106 @@ pub fn dialog_panel(appearance: Appearance) -> container::Style {
         border: Border {
             color: c.border,
             width: 1.0,
-            radius: 10.0.into(),
+            radius: 14.0.into(),
+        },
+        shadow: iced::Shadow {
+            color: Color {
+                a: 0.35,
+                ..Color::BLACK
+            },
+            offset: iced::Vector::new(0.0, 6.0),
+            blur_radius: 24.0,
         },
         ..container::Style::default()
+    }
+}
+
+/// A nested, slightly recessed panel inside a dialog for scrollable or
+/// grouped content (the Shortcuts list, a file's path) — the lighter inset
+/// box dialogs like it use to separate detail from the lede.
+pub fn dialog_well(appearance: Appearance) -> container::Style {
+    let c = colors(appearance);
+    container::Style {
+        background: Some(Background::Color(c.surface_alt)),
+        border: Border {
+            color: Color { a: 0.5, ..c.border },
+            width: 1.0,
+            radius: 8.0.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// A dialog's pill-shaped default action: solid accent fill, the same
+/// treatment a native dialog gives its default button.
+pub fn dialog_button_primary(
+    appearance: Appearance,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    let c = colors(appearance);
+    move |_theme, status| {
+        let background = match status {
+            button::Status::Hovered => lighten(c.accent, 0.08),
+            button::Status::Pressed => darken(c.accent, 0.08),
+            button::Status::Active | button::Status::Disabled => c.accent,
+        };
+        button::Style {
+            background: Some(Background::Color(background)),
+            text_color: c.on_accent,
+            border: Border {
+                radius: 999.0.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
+/// A dialog's pill-shaped secondary action (Cancel, an alternate choice):
+/// a neutral fill a step off the dialog's own surface.
+pub fn dialog_button_secondary(
+    appearance: Appearance,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    let c = colors(appearance);
+    move |_theme, status| {
+        let background = match status {
+            button::Status::Hovered => lighten(c.surface_alt, 0.06),
+            button::Status::Pressed => darken(c.surface_alt, 0.06),
+            button::Status::Active | button::Status::Disabled => c.surface_alt,
+        };
+        button::Style {
+            background: Some(Background::Color(background)),
+            text_color: c.text,
+            border: Border {
+                radius: 999.0.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
+/// A dialog's pill-shaped destructive action (Move to Trash): the
+/// secondary fill with danger-colored text, rather than a loud red button,
+/// so it still reads as a choice and not an alarm.
+pub fn dialog_button_danger(
+    appearance: Appearance,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    let c = colors(appearance);
+    move |_theme, status| {
+        let background = match status {
+            button::Status::Hovered => lighten(c.surface_alt, 0.06),
+            button::Status::Pressed => darken(c.surface_alt, 0.06),
+            button::Status::Active | button::Status::Disabled => c.surface_alt,
+        };
+        button::Style {
+            background: Some(Background::Color(background)),
+            text_color: c.danger,
+            border: Border {
+                radius: 999.0.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        }
     }
 }
 
@@ -613,6 +714,31 @@ pub fn error_banner(appearance: Appearance) -> container::Style {
             color: c.danger,
             width: 1.0,
             radius: 6.0.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// A toast (issue #43): a solid, floating card, darker than the surrounding
+/// surface and opaque regardless of appearance, so it reads above whatever
+/// content it floats over rather than tinting it like the error banner does.
+pub fn toast_panel(appearance: Appearance) -> container::Style {
+    let c = colors(appearance);
+    container::Style {
+        background: Some(Background::Color(darken(c.surface, 0.1))),
+        text_color: Some(c.text),
+        border: Border {
+            color: c.border,
+            width: 1.0,
+            radius: 12.0.into(),
+        },
+        shadow: iced::Shadow {
+            color: Color {
+                a: 0.35,
+                ..Color::BLACK
+            },
+            offset: iced::Vector::new(0.0, 4.0),
+            blur_radius: 16.0,
         },
         ..container::Style::default()
     }

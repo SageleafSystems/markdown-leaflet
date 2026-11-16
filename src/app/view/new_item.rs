@@ -89,8 +89,12 @@ impl State {
         ]
         .spacing(spacing::GAP)
         .align_y(Alignment::Center);
-        if draft.adds_extension() {
-            line = line.push(text(".md").size(chrome_size(13.0)).color(colors.text_muted));
+        if let Some(ext) = draft.added_extension() {
+            line = line.push(
+                text(format!(".{ext}"))
+                    .size(chrome_size(13.0))
+                    .color(colors.text_muted),
+            );
         }
         // The same corner radius as a file row's highlight.
         let boxed = container(line)
@@ -135,18 +139,25 @@ impl State {
             (None, ItemKind::File) => ("New Markdown File", "Create"),
             (None, ItemKind::Folder) => ("New Folder", "Create"),
         };
-        let confirm = button(action).on_press_maybe(
-            Self::draft_problem(draft)
-                .is_none()
-                .then_some(Message::NewItemSubmit),
-        );
+        let confirm = button(text(action).size(chrome_size(13.0)))
+            .padding([spacing::units(0.75), spacing::units(2.0)])
+            .style(theme::dialog_button_primary(appearance))
+            .on_press_maybe(
+                Self::draft_problem(draft)
+                    .is_none()
+                    .then_some(Message::NewItemSubmit),
+            );
+        let cancel = button(text("Cancel").size(chrome_size(13.0)))
+            .padding([spacing::units(0.75), spacing::units(2.0)])
+            .style(theme::dialog_button_secondary(appearance))
+            .on_press(Message::NewItemCancel);
         let content = column![
             text(title).size(chrome_size(19.0)),
             text(self.draft_caption(draft))
                 .size(chrome_size(12.0))
                 .color(theme::colors(appearance).text_muted),
             self.draft_field(draft),
-            row![confirm, button("Cancel").on_press(Message::NewItemCancel)].spacing(spacing::GAP),
+            row![confirm, cancel].spacing(spacing::GAP),
         ]
         .spacing(spacing::units(1.5));
         container(content)
@@ -186,8 +197,14 @@ impl State {
             text("Move to Trash?").size(chrome_size(19.0)),
             text(format!("{message} You can restore it from there.")).size(chrome_size(13.0)),
             row![
-                button("Move to Trash").on_press(Message::ConfirmDelete),
-                button("Cancel").on_press(Message::CancelDelete),
+                button(text("Move to Trash").size(chrome_size(13.0)))
+                    .padding([spacing::units(0.75), spacing::units(2.0)])
+                    .style(theme::dialog_button_danger(appearance))
+                    .on_press(Message::ConfirmDelete),
+                button(text("Cancel").size(chrome_size(13.0)))
+                    .padding([spacing::units(0.75), spacing::units(2.0)])
+                    .style(theme::dialog_button_secondary(appearance))
+                    .on_press(Message::CancelDelete),
             ]
             .spacing(spacing::GAP),
         ]

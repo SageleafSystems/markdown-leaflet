@@ -16,12 +16,16 @@ pub enum MenuAction {
     ShowOutline,
     ShowDetails,
     ToggleMinimap,
+    ToggleSourceView,
     Appearance(AppearanceChoice),
     PreviewFont(FontChoice),
     ReloadTheme,
     /// Show the external-link dialog again instead of applying a remembered choice.
     AskAboutExternalLinks,
     Shortcuts,
+    ZoomIn,
+    ZoomOut,
+    ResetZoom,
 }
 
 impl std::fmt::Display for MenuAction {
@@ -37,6 +41,7 @@ impl std::fmt::Display for MenuAction {
             Self::ShowOutline => "Show Outline",
             Self::ShowDetails => "Show Details",
             Self::ToggleMinimap => "Show Minimap",
+            Self::ToggleSourceView => "View Source",
             Self::Appearance(AppearanceChoice::System) => "Appearance: System",
             Self::Appearance(AppearanceChoice::Light) => "Appearance: Light",
             Self::Appearance(AppearanceChoice::Dark) => "Appearance: Dark",
@@ -49,6 +54,9 @@ impl std::fmt::Display for MenuAction {
             Self::ReloadTheme => "Reload Theme",
             Self::AskAboutExternalLinks => "Ask About External Links",
             Self::Shortcuts => "Keyboard Shortcuts",
+            Self::ZoomIn => "Zoom In",
+            Self::ZoomOut => "Zoom Out",
+            Self::ResetZoom => "Reset Zoom",
         };
         f.write_str(label)
     }

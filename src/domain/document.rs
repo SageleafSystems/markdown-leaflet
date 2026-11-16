@@ -3,8 +3,9 @@ use crate::domain::frontmatter::{self, Frontmatter};
 use crate::domain::outline::{OutlineEntry, extract_outline};
 use crate::domain::stats::DocumentStats;
 use crate::domain::tasks::{self, TaskId};
+use crate::domain::walk::is_text_path;
 use iced::widget::markdown;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The file could not be read.
 #[derive(Debug, thiserror::Error)]
@@ -30,9 +31,28 @@ pub fn human_size(bytes: u64) -> String {
     }
 }
 
+/// How a file is shown: Markdown is parsed and rendered, plain text is shown as typed in a
+/// monospace face (issue #79).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocumentKind {
+    Markdown,
+    Text,
+}
+
+impl DocumentKind {
+    pub fn of(path: &Path) -> Self {
+        if is_text_path(path) {
+            Self::Text
+        } else {
+            Self::Markdown
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Document {
     pub path: PathBuf,
+    pub kind: DocumentKind,
     pub items: Vec<markdown::Item>,
     pub outline: Vec<OutlineEntry>,
     /// The raw source text, kept around for the share/copy action, byte-for-byte including any
@@ -83,6 +103,10 @@ impl Document {
             Ok(text) => text,
             Err(source) => return Err(DocumentError { path, source }),
         };
+        let kind = DocumentKind::of(&path);
+        if kind == DocumentKind::Text {
+            return Ok(Self::text(path, text));
+        }
         let (frontmatter_block, body) = frontmatter::split(&text);
         let (frontmatter, frontmatter_error) = match frontmatter_block.map(frontmatter::parse) {
             Some(Ok(frontmatter)) => (Some(frontmatter), None),
@@ -107,6 +131,7 @@ impl Document {
         let stats = DocumentStats::of(body);
         Ok(Self {
             path,
+            kind,
             items,
             outline,
             raw: text,
@@ -118,6 +143,27 @@ impl Document {
             read_only,
             mtime,
         })
+    }
+
+    /// A plain-text document: no parsing, no outline, no frontmatter; `raw` is what is shown.
+    fn text(path: PathBuf, text: String) -> Self {
+        let metadata = std::fs::metadata(&path).ok();
+        Self {
+            kind: DocumentKind::Text,
+            items: Vec::new(),
+            outline: Vec::new(),
+            size: metadata.as_ref().map_or(0, std::fs::Metadata::len),
+            stats: DocumentStats::of(&text),
+            frontmatter: None,
+            frontmatter_error: None,
+            body_offset: 0,
+            read_only: metadata
+                .as_ref()
+                .is_some_and(|m| m.permissions().readonly()),
+            mtime: metadata.and_then(|m| m.modified().ok()),
+            raw: text,
+            path,
+        }
     }
 
     /// Flips the checked state of the `id`th checkbox in place: one byte in `raw` and the
@@ -456,5 +502,47 @@ mod tests {
                 .to_string()
                 .contains("the viewer opens files up to")
         );
+    }
+
+    #[test]
+    fn a_text_file_is_shown_as_typed_with_no_outline_or_frontmatter() {
+        let dir = crate::testutil::scratch_dir("doc-text");
+        let path = dir.join("notes.txt");
+        std::fs::write(&path, "---\ntitle: x\n---\n# not a heading\n* not a list\n").unwrap();
+        let doc = Document::open(path).unwrap();
+        assert_eq!(doc.kind, DocumentKind::Text);
+        assert!(doc.items.is_empty() && doc.outline.is_empty());
+        assert!(doc.frontmatter.is_none());
+        assert!(doc.raw.starts_with("---\ntitle: x"));
+        assert_eq!(doc.display_title(), "notes.txt");
+    }
+
+    #[test]
+    fn a_markdown_file_stays_markdown() {
+        assert_eq!(
+            Document::open(fixture("simple.md")).unwrap().kind,
+            DocumentKind::Markdown
+        );
+    }
+
+    #[test]
+    fn the_text_fixtures_open_as_literal_text() {
+        let text = |name: &str| {
+            Document::open(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("docs/fixtures/text")
+                    .join(name),
+            )
+            .unwrap()
+        };
+        let plain = text("plain.txt");
+        assert_eq!(plain.kind, DocumentKind::Text);
+        assert!(plain.raw.contains("# Not a heading") && plain.raw.contains("\ta leading tab"));
+        assert!(plain.items.is_empty() && plain.frontmatter.is_none());
+        assert!(text("unicode.txt").raw.contains("日本語"));
+        assert!(text("long-lines.txt").stats.lines > 40);
+        let empty = text("empty.txt");
+        assert!(empty.raw.is_empty() && empty.outline.is_empty());
+        assert_eq!(text("SHOUTING.TXT").kind, DocumentKind::Text);
     }
 }

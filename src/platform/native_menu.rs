@@ -84,6 +84,8 @@ fn accelerator_for(command: Command) -> Option<Accelerator> {
             DIGITS[(c as u8 - b'0') as usize]
         }
         '/' => Code::Slash,
+        '=' | '+' => Code::Equal,
+        '-' => Code::Minus,
         _ => return None,
     };
     let mut mods = Modifiers::empty();
@@ -148,6 +150,15 @@ pub fn install(recents: &[RecentItem]) {
             "Show Minimap",
             Command::ToggleMinimap,
         ))?;
+        view.append(&item_for(
+            "view_source",
+            "View Source",
+            Command::ToggleSourceView,
+        ))?;
+        view.append(&PredefinedMenuItem::separator())?;
+        view.append(&item_for("zoom_in", "Zoom In", Command::ZoomIn))?;
+        view.append(&item_for("zoom_out", "Zoom Out", Command::ZoomOut))?;
+        view.append(&item_for("zoom_reset", "Reset Zoom", Command::ZoomReset))?;
         view.append(&PredefinedMenuItem::separator())?;
         let appearance = Submenu::new("Appearance", true);
         appearance.append(&item("appearance_system", "System"))?;
@@ -226,6 +237,7 @@ pub fn next_action(recents: &[RecentItem]) -> Option<MenuAction> {
         "show_outline" => MenuAction::ShowOutline,
         "show_details" => MenuAction::ShowDetails,
         "toggle_minimap" => MenuAction::ToggleMinimap,
+        "view_source" => MenuAction::ToggleSourceView,
         "appearance_system" => MenuAction::Appearance(AppearanceChoice::System),
         "appearance_light" => MenuAction::Appearance(AppearanceChoice::Light),
         "appearance_dark" => MenuAction::Appearance(AppearanceChoice::Dark),
@@ -235,6 +247,9 @@ pub fn next_action(recents: &[RecentItem]) -> Option<MenuAction> {
         "font_sans" => MenuAction::PreviewFont(FontChoice::Sans),
         "font_serif" => MenuAction::PreviewFont(FontChoice::Serif),
         "font_mono" => MenuAction::PreviewFont(FontChoice::Mono),
+        "zoom_in" => MenuAction::ZoomIn,
+        "zoom_out" => MenuAction::ZoomOut,
+        "zoom_reset" => MenuAction::ResetZoom,
         "reload_theme" => MenuAction::ReloadTheme,
         "ask_external_links" => MenuAction::AskAboutExternalLinks,
         "shortcuts" => MenuAction::Shortcuts,

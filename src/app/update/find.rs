@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Find in document.
 
-use crate::app::{Message, State};
+use crate::app::{DocumentView, Message, State};
+use crate::domain::find;
 use crate::ui::find_viewer::FindViewer;
 use crate::ui::locate_heading::{DOC_SCROLL, LocateHeading};
 use crate::ui::selectable_text::Drag;
@@ -49,20 +50,31 @@ impl State {
         }
         let mut matches = Vec::new();
         if let Some(doc) = self.current_document() {
-            let settings = markdown::Settings::with_style(markdown::Style::from_palette(
-                theme::palette(self.appearance),
-            ));
-            for (index, item) in doc.items.iter().enumerate() {
-                let viewer = FindViewer::new(
-                    &self.find.query,
-                    None,
-                    self.appearance,
-                    index,
-                    None,
-                    Drag::default(),
-                );
-                let _: Element<'_, Message> = markdown::view_with([item], settings, &viewer);
-                matches.extend(std::iter::repeat_n(index, viewer.count()));
+            match self.document_view {
+                DocumentView::Preview => {
+                    let settings = markdown::Settings::with_style(markdown::Style::from_palette(
+                        theme::palette(self.appearance),
+                    ));
+                    for (index, item) in doc.items.iter().enumerate() {
+                        let viewer = FindViewer::new(
+                            &self.find.query,
+                            None,
+                            self.appearance,
+                            index,
+                            None,
+                            Drag::default(),
+                        );
+                        let _: Element<'_, Message> =
+                            markdown::view_with([item], settings, &viewer);
+                        matches.extend(std::iter::repeat_n(index, viewer.count()));
+                    }
+                }
+                DocumentView::Source => {
+                    for (index, line) in doc.raw.lines().enumerate() {
+                        let count = find::match_ranges(line, &self.find.query).len();
+                        matches.extend(std::iter::repeat_n(index, count));
+                    }
+                }
             }
         }
         self.find.matches = matches;

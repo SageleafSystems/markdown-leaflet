@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::actions::MenuAction;
 use crate::app::view::search_bar;
-use crate::app::{ICON_SIZE, Message, Mode, State, TOOLBAR_CONTROL_HEIGHT, chrome_size};
+use crate::app::{
+    DocumentView, ICON_SIZE, Message, Mode, State, TOOLBAR_CONTROL_HEIGHT, chrome_size,
+};
 use crate::domain::document::Document;
 use crate::domain::keymap::{self, Command};
 use crate::gutter::{GutterSide, LeftTab, RightTab};
@@ -406,6 +408,36 @@ impl State {
         )
     }
 
+    /// The view-source toggle; lit while the raw Markdown source is shown instead of the
+    /// rendered preview (issue #71).
+    pub(crate) fn source_button(&self, ends: Ends) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        let on = self.document_view == DocumentView::Source;
+        let button = button(svg_icon(
+            icons::CODE,
+            theme::colors(appearance).text,
+            ICON_SIZE,
+        ))
+        .padding(spacing::CONTROL_PAD_V)
+        .height(TOOLBAR_CONTROL_HEIGHT)
+        .style(move |t, s| {
+            theme::icon_button_ends(appearance, on, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+        })
+        .on_press_maybe(
+            (!self.is_text_document()).then_some(Message::MenuAction(MenuAction::ToggleSourceView)),
+        );
+        maybe_tooltip(
+            button,
+            tip(
+                if on { "Show preview" } else { "View source" },
+                Some(Command::ToggleSourceView),
+                appearance,
+            ),
+            tooltip::Position::Bottom,
+            self.menus.context.is_some(),
+        )
+    }
+
     /// The left nav's header zone, shown above its content while it is open: its own toggle,
     /// document history, Open, and the icon-only Files|Recent capsule, all packed together —
     /// unlike the right header, nothing pushes the tabs away to the opposite end, since that
@@ -671,7 +703,7 @@ impl State {
         let open_with_shown = has_document && docs_shown;
         let in_cluster_open_with = open_with_shown && joined && in_folder;
         let standalone_open_with = open_with_shown && !in_cluster_open_with;
-        let globals = if in_folder { 3 } else { 0 };
+        let globals = if in_folder { 4 } else { 0 };
         let doc_count =
             usize::from(in_cluster_open_with) + if in_folder && docs_shown { 2 } else { 0 };
         let total = globals + doc_count;
@@ -698,7 +730,8 @@ impl State {
             globals_row = globals_row
                 .push(self.theme_button(ends_at(0)))
                 .push(self.font_button(ends_at(1)))
-                .push(self.minimap_button(ends_at(2)));
+                .push(self.minimap_button(ends_at(2)))
+                .push(self.source_button(ends_at(3)));
             let mut docs = row![]
                 .spacing(spacing::GAP_TIGHT)
                 .align_y(Alignment::Center);
