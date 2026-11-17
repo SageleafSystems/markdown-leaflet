@@ -127,6 +127,8 @@ pub(crate) enum Message {
     OpenRecent(RecentItem),
     FileOpened(Option<PathBuf>),
     FolderOpened(Option<(PathBuf, crate::domain::walk::Scan)>),
+    /// A file or folder (or a zip, extracted first) was dragged onto the window.
+    FileDropped(PathBuf),
     FolderPoll,
     /// The nav menu's "Show Text Files" row: list `.txt` files alongside Markdown, or stop.
     ToggleShowTextFiles,

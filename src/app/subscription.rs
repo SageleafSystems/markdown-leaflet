@@ -96,6 +96,13 @@ impl State {
         let window_resize =
             iced::window::resize_events().map(|(_id, size)| Message::WindowResized(size));
 
+        let file_dropped = iced::event::listen_with(|event, _status, _window| match event {
+            iced::Event::Window(iced::window::Event::FileDropped(path)) => {
+                Some(Message::FileDropped(path))
+            }
+            _ => None,
+        });
+
         let subscriptions = [
             window_resize,
             reload_poll,
@@ -106,6 +113,7 @@ impl State {
             sidebar_drag,
             animation,
             autoscroll,
+            file_dropped,
         ];
         #[cfg(target_os = "macos")]
         return iced::Subscription::batch([

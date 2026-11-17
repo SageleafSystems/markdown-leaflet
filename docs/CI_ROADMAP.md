@@ -32,6 +32,8 @@ time.
 | `docs` | `cargo doc --document-private-items` with warnings as errors. | Any time; low priority, not release-blocking. |
 | `bundle-macos` | Builds and verifies the signed-ad-hoc `.app`/`.dmg` in CI. | When release packaging is automated for real (tracked separately: signing, notarization, universal binary, tag-triggered release workflow). Until then this duplicates the manual build done for each alpha release. |
 | `bundle-linux` | Builds the AppImage and smoke-tests it under Xvfb. | Same as `bundle-macos` — once release packaging is automated, or once Linux distribution is prioritized again. |
+| `bundle-linux-deb` | Builds the `.deb` with `cargo-deb` and installs it in a Debian container. | Same as `bundle-linux` (tracked under issue #93). |
+| `bundle-linux-rpm` | Builds the `.rpm` with `cargo-generate-rpm` and installs it in a Fedora container. | Same as `bundle-linux` (tracked under issue #93). |
 
 ## v0.1.0-alpha ships Linux only
 
