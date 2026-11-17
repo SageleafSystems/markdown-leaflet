@@ -424,7 +424,14 @@ impl State {
         } else {
             selected.map_or_else(
                 || text("Select a file to see its details.").into(),
-                |doc| inspector_panel(doc, self.appearance),
+                |doc| {
+                    inspector_panel(
+                        doc,
+                        self.menus.stats_format,
+                        &self.copy_flash,
+                        self.appearance,
+                    )
+                },
             )
         };
         let detail: Element<'_, Message> = match selected {
@@ -549,11 +556,15 @@ impl State {
         let right_docked = right_slot.is_some_and(|slot| slot.placement == Placement::Docked);
         let mut panels = row![];
         if let Some(slot) = left_slot.filter(|_| left_docked) {
-            panels = panels.push(Space::new().width(slot.width + budget::gutter_overhead()));
+            let progress = self.gutters.slide_progress(GutterSide::Left);
+            panels = panels
+                .push(Space::new().width((slot.width + budget::gutter_overhead()) * progress));
         }
         panels = panels.push(container(detail).width(Fill));
         if let Some(slot) = right_slot.filter(|_| right_docked) {
-            panels = panels.push(Space::new().width(slot.width + budget::gutter_overhead()));
+            let progress = self.gutters.slide_progress(GutterSide::Right);
+            panels = panels
+                .push(Space::new().width((slot.width + budget::gutter_overhead()) * progress));
         }
         let content: Element<'a, Message> = if plan.left == Placement::Strip {
             column![self.mini_nav(root, files, query, selected), panels].into()

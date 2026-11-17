@@ -6,24 +6,53 @@ pub use palette::{PaletteError, PaletteOverrides, ParsedPalette, ParsedTheme, Rg
 use crate::domain::walk::ScanRules;
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
+/// An unrecognized `appearance` value (an old theme name from before a
+/// rename, a typo, a future name this build predates) falls back to
+/// `System` and logs the unrecognized value to stdout, rather than
+/// failing the whole config file — unlike an unknown table key or an
+/// invalid palette color, which are typos worth surfacing loudly.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AppearanceChoice {
     #[default]
     System,
-    Light,
-    Dark,
-    Nord,
-    Solarized,
+    Slate,
+    Harbor,
+    Nightfall,
+    Linen,
+    Paper,
+}
+
+impl<'de> serde::Deserialize<'de> for AppearanceChoice {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer)?;
+        Ok(match raw.as_str() {
+            "system" => Self::System,
+            "slate" => Self::Slate,
+            "harbor" => Self::Harbor,
+            "nightfall" => Self::Nightfall,
+            "linen" => Self::Linen,
+            "paper" => Self::Paper,
+            _ => {
+                println!(
+                    "markdown-leaflet: unrecognized theme.appearance {raw:?}, falling back to System"
+                );
+                Self::System
+            }
+        })
+    }
 }
 
 impl AppearanceChoice {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::System,
-        Self::Light,
-        Self::Dark,
-        Self::Nord,
-        Self::Solarized,
+        Self::Slate,
+        Self::Harbor,
+        Self::Nightfall,
+        Self::Linen,
+        Self::Paper,
     ];
 
     /// The next choice in menu order, wrapping from the last back to the first.
@@ -36,20 +65,22 @@ impl AppearanceChoice {
     pub fn label(self) -> &'static str {
         match self {
             Self::System => "System",
-            Self::Light => "Light",
-            Self::Dark => "Dark",
-            Self::Nord => "Nord",
-            Self::Solarized => "Solarized",
+            Self::Slate => "Slate",
+            Self::Harbor => "Harbor",
+            Self::Nightfall => "Nightfall",
+            Self::Linen => "Linen",
+            Self::Paper => "Paper",
         }
     }
 
     fn as_str(self) -> &'static str {
         match self {
             Self::System => "system",
-            Self::Light => "light",
-            Self::Dark => "dark",
-            Self::Nord => "nord",
-            Self::Solarized => "solarized",
+            Self::Slate => "slate",
+            Self::Harbor => "harbor",
+            Self::Nightfall => "nightfall",
+            Self::Linen => "linen",
+            Self::Paper => "paper",
         }
     }
 }
@@ -234,10 +265,11 @@ impl Default for GradientConfig {
 pub struct ThemeConfig {
     pub appearance: AppearanceChoice,
     pub gradient: GradientConfig,
-    pub light: PaletteOverrides,
-    pub dark: PaletteOverrides,
-    pub nord: PaletteOverrides,
-    pub solarized: PaletteOverrides,
+    pub slate: PaletteOverrides,
+    pub harbor: PaletteOverrides,
+    pub nightfall: PaletteOverrides,
+    pub linen: PaletteOverrides,
+    pub paper: PaletteOverrides,
 }
 
 /// A palette override that failed to parse, named by its palette.
@@ -295,10 +327,11 @@ impl ThemeConfig {
                 .map_err(|source| ThemeError { palette, source })
         };
         Ok(ParsedTheme {
-            light: parse("light", &self.light)?,
-            dark: parse("dark", &self.dark)?,
-            nord: parse("nord", &self.nord)?,
-            solarized: parse("solarized", &self.solarized)?,
+            slate: parse("slate", &self.slate)?,
+            harbor: parse("harbor", &self.harbor)?,
+            nightfall: parse("nightfall", &self.nightfall)?,
+            linen: parse("linen", &self.linen)?,
+            paper: parse("paper", &self.paper)?,
         })
     }
 }
@@ -502,13 +535,21 @@ mod tests {
 
     #[test]
     fn changing_font_preserves_comments_and_other_tables() {
-        let raw = "# note\n[theme]\nappearance = 'dark'\n\n[preview]\nfont = 'sans' # body\n";
+        let raw = "# note\n[theme]\nappearance = 'slate'\n\n[preview]\nfont = 'sans' # body\n";
         let updated = update_font(raw, FontChoice::Serif).unwrap();
         assert!(updated.contains("# note"));
         assert!(updated.contains("# body"));
         let config: Config = toml::from_str(&updated).unwrap();
         assert_eq!(config.preview.font, FontChoice::Serif);
-        assert_eq!(config.theme.appearance, AppearanceChoice::Dark);
+        assert_eq!(config.theme.appearance, AppearanceChoice::Slate);
+    }
+
+    #[test]
+    fn unrecognized_appearance_falls_back_to_system_without_failing_the_file() {
+        let raw = "[preview]\nfont = 'serif'\n\n[theme]\nappearance = 'dark'\n";
+        let config: Config = toml::from_str(raw).unwrap();
+        assert_eq!(config.theme.appearance, AppearanceChoice::System);
+        assert_eq!(config.preview.font, FontChoice::Serif);
     }
 
     #[test]
@@ -545,14 +586,14 @@ mod tests {
 
     #[test]
     fn changing_appearance_preserves_comments_and_scan_rules() {
-        let raw = "# user's note\ninclude = ['target']\n\n[theme]\nappearance = 'system' # follow OS\n\n[theme.dark]\naccent = '#123456'\n";
-        let updated = update_appearance(raw, AppearanceChoice::Light).unwrap();
+        let raw = "# user's note\ninclude = ['target']\n\n[theme]\nappearance = 'system' # follow OS\n\n[theme.slate]\naccent = '#123456'\n";
+        let updated = update_appearance(raw, AppearanceChoice::Paper).unwrap();
         assert!(updated.contains("# user's note"));
         assert!(updated.contains("include = ['target']"));
         assert!(updated.contains("# follow OS"));
         assert!(updated.contains("accent = '#123456'"));
         let config: Config = toml::from_str(&updated).unwrap();
-        assert_eq!(config.theme.appearance, AppearanceChoice::Light);
+        assert_eq!(config.theme.appearance, AppearanceChoice::Paper);
     }
 
     #[test]
@@ -579,19 +620,19 @@ mod tests {
 
     #[test]
     fn changing_appearance_creates_missing_theme_table_and_key() {
-        for raw in ["", "[theme]\n", "[theme.dark]\naccent = '#123456'\n"] {
-            let updated = update_appearance(raw, AppearanceChoice::Nord).unwrap();
+        for raw in ["", "[theme]\n", "[theme.slate]\naccent = '#123456'\n"] {
+            let updated = update_appearance(raw, AppearanceChoice::Nightfall).unwrap();
             let config: Config = toml::from_str(&updated).unwrap();
-            assert_eq!(config.theme.appearance, AppearanceChoice::Nord);
+            assert_eq!(config.theme.appearance, AppearanceChoice::Nightfall);
         }
     }
 
     #[test]
     fn changing_appearance_rejects_invalid_file() {
         assert!(
-            update_appearance("[theme.dark]\naccent = 'red'\n", AppearanceChoice::Light).is_err()
+            update_appearance("[theme.slate]\naccent = 'red'\n", AppearanceChoice::Paper).is_err()
         );
-        assert!(update_appearance("[theme\n", AppearanceChoice::Light).is_err());
+        assert!(update_appearance("[theme\n", AppearanceChoice::Paper).is_err());
     }
 
     #[test]
@@ -601,12 +642,12 @@ mod tests {
             ExternalLinkAction::Ask
         );
         let raw =
-            "# keep\n[theme]\nappearance = 'dark'\n\n[links]\nexternal_markdown = 'ask' # why\n";
+            "# keep\n[theme]\nappearance = 'slate'\n\n[links]\nexternal_markdown = 'ask' # why\n";
         let updated = update_external_link_action(raw, ExternalLinkAction::Document).unwrap();
         assert!(updated.contains("# keep") && updated.contains("# why"));
         let config: Config = toml::from_str(&updated).unwrap();
         assert_eq!(config.links.external_markdown, ExternalLinkAction::Document);
-        assert_eq!(config.theme.appearance, AppearanceChoice::Dark);
+        assert_eq!(config.theme.appearance, AppearanceChoice::Slate);
         let back = update_external_link_action(&updated, ExternalLinkAction::Ask).unwrap();
         let config: Config = toml::from_str(&back).unwrap();
         assert_eq!(config.links.external_markdown, ExternalLinkAction::Ask);

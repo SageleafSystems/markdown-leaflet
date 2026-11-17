@@ -136,8 +136,10 @@ impl State {
                 Task::none()
             }
             Message::AnimationTick => {
+                let now = std::time::Instant::now();
                 self.gutters.advance_animations();
-                self.search_expand.advance(std::time::Instant::now());
+                self.search_expand.advance(now);
+                self.copy_flash.retain(|_, tween| !tween.sample(now).1);
                 Task::none()
             }
             Message::SearchFocused(focused) => {

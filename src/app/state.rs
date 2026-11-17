@@ -11,7 +11,7 @@ use crate::domain::recent;
 use crate::domain::recent::{RecentItem, RecentKind};
 use crate::domain::selection::{BlockId, Selection};
 use crate::domain::workspace::{OpenError, OpenRequest, SelectionIssue, Workspace};
-use crate::gutter::motion::Eased;
+use crate::gutter::motion::{Eased, Tween};
 use crate::gutter::{GutterSide, GutterState};
 use crate::layout::{self, LayoutPlan, Viewport};
 use crate::platform::opener::{Opener, SystemOpener};
@@ -20,7 +20,7 @@ use crate::ui::images::ImageStore;
 use crate::ui::theme::{Appearance, AppearanceKind};
 use iced::widget::markdown;
 use iced::{Point, Task};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 // `Mode` is one long-lived value in `State`, never stored in bulk, so the Folder
@@ -110,6 +110,10 @@ pub(crate) struct State {
     /// Multiplies the preview and source text size (issue #76). 1.0 is the
     /// default; `zoom_in`/`zoom_out`/`reset_zoom` keep it within `ZOOM_MIN`/`ZOOM_MAX`.
     pub(crate) zoom: f32,
+    /// A metric card's value flashes toward the accent color, then eases back, right after it
+    /// is copied; keyed by the metric's label. A finished tween is pruned by `AnimationTick`
+    /// rather than left to sit at rest, so this stays empty whenever nothing just flashed.
+    pub(crate) copy_flash: HashMap<&'static str, Tween>,
 }
 
 /// `State::zoom`'s bounds and step, shared by the keyboard, menu, and tests.
@@ -232,6 +236,9 @@ pub(crate) struct MenuState {
     pub(crate) context_link: Option<markdown::Uri>,
     /// The drawn image under a right-click, reported the same way as `context_link`.
     pub(crate) context_image: Option<PathBuf>,
+    /// The details panel's "Copy All" format, shown as its type indicator; changed by picking
+    /// another format from its right-click dropdown.
+    pub(crate) stats_format: crate::domain::stats::StatsFormat,
 }
 
 /// An open right-click menu: where it was opened and what it offers.
@@ -306,8 +313,8 @@ impl ErrorNotice {
 /// headless Linux/CI environments included.
 pub(crate) fn detect_appearance() -> AppearanceKind {
     match dark_light::detect() {
-        Ok(dark_light::Mode::Light) => AppearanceKind::Light,
-        _ => AppearanceKind::Dark,
+        Ok(dark_light::Mode::Light) => AppearanceKind::Paper,
+        _ => AppearanceKind::Slate,
     }
 }
 
@@ -323,10 +330,11 @@ impl State {
             Ok(appearance) => (appearance, config_error),
             Err(error) => (
                 match system {
-                    AppearanceKind::Light => Appearance::LIGHT,
-                    AppearanceKind::Dark => Appearance::DARK,
-                    AppearanceKind::Nord => Appearance::NORD,
-                    AppearanceKind::Solarized => Appearance::SOLARIZED,
+                    AppearanceKind::Slate => Appearance::SLATE,
+                    AppearanceKind::Harbor => Appearance::HARBOR,
+                    AppearanceKind::Nightfall => Appearance::NIGHTFALL,
+                    AppearanceKind::Linen => Appearance::LINEN,
+                    AppearanceKind::Paper => Appearance::PAPER,
                 },
                 Some(ConfigError::from(error)),
             ),
@@ -359,6 +367,7 @@ impl State {
             notifications: Vec::new(),
             notification_seq: 0,
             zoom: 1.0,
+            copy_flash: HashMap::new(),
         };
 
         // Finder hands over files to open as an Apple Event, which may arrive before the first
@@ -401,7 +410,7 @@ impl State {
             error: None,
             config: Config::default(),
             opener: Box::new(crate::testutil::RecordingOpener::default()),
-            appearance: Appearance::DARK,
+            appearance: Appearance::SLATE,
             gutters: GutterState::default(),
             search_focused: false,
             dialog_restores_search: false,
@@ -421,6 +430,7 @@ impl State {
             notifications: Vec::new(),
             notification_seq: 0,
             zoom: 1.0,
+            copy_flash: HashMap::new(),
         }
     }
 
@@ -436,6 +446,21 @@ impl State {
             message: message.into(),
             action,
         });
+    }
+
+    /// Queues a toast with no action button that dismisses itself after `duration`, for a quick
+    /// confirmation (such as "Copied to clipboard.") that doesn't need the user to close it.
+    pub(crate) fn notify_expiring(
+        &mut self,
+        message: impl Into<String>,
+        duration: std::time::Duration,
+    ) -> Task<Message> {
+        self.notify(message, None);
+        let id = self.notification_seq;
+        Task::perform(
+            async move { tokio::time::sleep(duration).await },
+            move |()| Message::DismissNotification(id),
+        )
     }
 
     pub(crate) fn zoom_in(&mut self) {

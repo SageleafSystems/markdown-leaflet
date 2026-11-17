@@ -78,7 +78,10 @@ impl State {
             iced::Subscription::none()
         };
 
-        let animation = if self.gutters.is_animating() || self.search_expand.is_animating() {
+        let animation = if self.gutters.is_animating()
+            || self.search_expand.is_animating()
+            || !self.copy_flash.is_empty()
+        {
             iced::time::every(gutter::ANIMATION_FRAME).map(|_| Message::AnimationTick)
         } else {
             iced::Subscription::none()

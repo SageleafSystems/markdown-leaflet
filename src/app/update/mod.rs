@@ -126,13 +126,16 @@ impl State {
             Message::RevealInFileManager(..)
             | Message::OpenInNewWindow(..)
             | Message::OpenExternally(..)
-            | Message::CopyPath(..) => self.update_files(message),
+            | Message::CopyPath(..)
+            | Message::CopyMetric(..)
+            | Message::CopyAllStats(..) => self.update_files(message),
             Message::OpenNewDropdown(..)
             | Message::OpenRecentDropdown(..)
             | Message::OpenFileOrFolderDropdown(..)
             | Message::OpenFontDropdown(..)
             | Message::OpenThemeDropdown(..)
-            | Message::OpenEditorDropdown(..) => self.update_context_menu(message),
+            | Message::OpenEditorDropdown(..)
+            | Message::OpenMetricsFormatDropdown(..) => self.update_context_menu(message),
             Message::ContextMenuPick(..) => self.update_context_menu(message),
             Message::DismissContextMenu | Message::ContextMenuInert => {
                 self.update_context_menu(message)
