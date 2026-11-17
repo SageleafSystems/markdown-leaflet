@@ -23,10 +23,3 @@ The code map is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Folder navigati
 
 Markdown Leaflet is licensed under [GPL-3.0-or-later](LICENSE), copyright Sageleaf Systems. By contributing you agree that your work is released under the same license. There is no CLA; instead, certify the [Developer Certificate of Origin](https://developercertificate.org/) by signing off each commit:
 
-```sh
-git commit -s -m "Describe the change"
-```
-
-This adds a `Signed-off-by: Your Name <you@example.com>` line using your Git identity. Pull requests with unsigned commits will be asked to amend them. New `.rs` files start with `// SPDX-License-Identifier: GPL-3.0-or-later`. Dependencies must pass `cargo deny check licenses`.
-
-Community support is currently best effort. Please keep reports and reviews specific and respectful.

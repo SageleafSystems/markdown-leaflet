@@ -2,6 +2,7 @@
 //! Rules that run without an `iced` window: documents, folders, scanning, and recents.
 //! `document` and `outline` use `iced::widget::markdown` item types by decision.
 
+pub mod archive;
 pub mod create;
 pub mod document;
 pub mod editors;

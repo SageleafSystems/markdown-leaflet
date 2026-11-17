@@ -108,6 +108,55 @@ jobs:
           kill "$pid"
           wait "$pid" || true
 
+  bundle-linux-deb:
+    # Paused for the alpha stage; see docs/CI_ROADMAP.md.
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install cargo-deb
+        run: cargo install cargo-deb --locked
+      - name: Build the .deb
+        run: scripts/bundle-linux-deb.sh
+      - name: Install in a Debian container and verify the binary is on PATH
+        run: |
+          deb=$(ls target/debian/*.deb)
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" debian:stable bash -c "
+            apt-get update &&
+            apt-get install -y '$deb' &&
+            command -v markdown-leaflet
+          "
+
+  bundle-linux-rpm:
+    # Paused for the alpha stage; see docs/CI_ROADMAP.md.
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install Linux system libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxinerama-dev libgl1-mesa-dev libdbus-1-dev pkg-config
+      - name: Install cargo-generate-rpm
+        run: cargo install cargo-generate-rpm --locked
+      - name: Build the .rpm
+        run: scripts/bundle-linux-rpm.sh
+      - name: Install in a Fedora container and verify the binary is on PATH
+        run: |
+          rpm=$(ls target/generate-rpm/*.rpm)
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" fedora:latest bash -c "
+            dnf install -y '$rpm' &&
+            command -v markdown-leaflet
+          "
+
   docs:
     # Paused for the alpha stage; see docs/CI_ROADMAP.md.
     if: false

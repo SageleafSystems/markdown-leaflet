@@ -45,6 +45,7 @@ impl State {
             Message::OpenFolderClicked => self.update_files(message),
             Message::FileOpened(..) => self.update_files(message),
             Message::FolderOpened(..) => self.update_files(message),
+            Message::FileDropped(..) => self.update_files(message),
             Message::FolderPoll | Message::ToggleShowTextFiles => self.update_files(message),
             Message::FolderScanned(..) | Message::WorkspaceOpened(..) => self.update_files(message),
             Message::FileSelected(..) => self.update_files(message),

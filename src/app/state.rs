@@ -518,9 +518,16 @@ impl State {
         self.nav.opening = None;
         match result {
             Ok(workspace) => {
-                let opened = match request {
+                let opened = match &request {
                     OpenRequest::File(_) => workspace.selected.as_ref().map(|doc| doc.path.clone()),
                     OpenRequest::Folder { .. } => None,
+                    // Only a dropped *file* (not a folder or a zip, which opened as a folder)
+                    // should also be remembered as one, same as `OpenRequest::File`.
+                    OpenRequest::Dropped(path) => workspace
+                        .selected
+                        .as_ref()
+                        .filter(|doc| doc.path == *path)
+                        .map(|doc| doc.path.clone()),
                 };
                 self.show_workspace(workspace);
                 if let Some(opened) = opened {
@@ -535,6 +542,7 @@ impl State {
                         path: root,
                         selected,
                     }),
+                    OpenRequest::Dropped(path) => Message::FileDropped(path),
                 };
                 self.error = Some(ErrorNotice::new(err.to_string(), Some(retry)));
             }

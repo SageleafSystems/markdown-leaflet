@@ -292,6 +292,7 @@ impl State {
                 Task::perform(pick_folder(self.config.clone()), Message::FolderOpened)
             }
             Message::FileOpened(Some(path)) => self.request_open(OpenRequest::file(&path)),
+            Message::FileDropped(path) => self.request_open(OpenRequest::dropped(path)),
             Message::FileOpened(None) | Message::FolderOpened(None) => Task::none(),
             Message::FolderOpened(Some((root, scan))) => {
                 self.show_workspace(Workspace::from_scan(root, scan));

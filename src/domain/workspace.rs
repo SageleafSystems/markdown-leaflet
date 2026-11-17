@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Opening a file or folder into a browsable workspace, without any UI.
 
+use super::archive::{self, ArchiveError};
 use super::document::{Document, DocumentError};
 use super::recent;
 use super::walk::{Scan, ScanRules, scan_markdown_files};
@@ -36,11 +37,14 @@ pub enum OpenError {
     FolderUnavailable(PathBuf),
     #[error(transparent)]
     Unreadable(#[from] DocumentError),
+    #[error(transparent)]
+    Archive(#[from] ArchiveError),
 }
 
-/// What to open: a file in its folder, or a folder with an optional file to select. Describes the
-/// work without doing it, so the scan and the document read can run off the interface thread and
-/// the same request can be retried.
+/// What to open: a file in its folder, a folder with an optional file to select, or a path
+/// dropped onto the window whose kind (file, folder, or zip to extract first) is decided when the
+/// request runs. Describes the work without doing it, so the scan and the document read can run
+/// off the interface thread and the same request can be retried.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenRequest {
     File(PathBuf),
@@ -48,6 +52,7 @@ pub enum OpenRequest {
         root: PathBuf,
         selected: Option<PathBuf>,
     },
+    Dropped(PathBuf),
 }
 
 impl OpenRequest {
@@ -61,6 +66,12 @@ impl OpenRequest {
         Self::Folder { root, selected }
     }
 
+    /// A path dropped onto the window. The path is made absolute so a retry does not depend on
+    /// the working directory.
+    pub fn dropped(path: PathBuf) -> Self {
+        Self::Dropped(recent::absolute(&path))
+    }
+
     /// The request a recent item stands for.
     pub fn from_recent(item: &recent::RecentItem) -> Self {
         match item.kind {
@@ -72,7 +83,7 @@ impl OpenRequest {
     /// The name shown while it is opening.
     pub fn label(&self) -> String {
         let path = match self {
-            Self::File(path) | Self::Folder { root: path, .. } => path,
+            Self::File(path) | Self::Folder { root: path, .. } | Self::Dropped(path) => path,
         };
         path.file_name()
             .unwrap_or(path.as_os_str())
@@ -87,6 +98,24 @@ impl OpenRequest {
             Self::Folder { root, selected } => {
                 Workspace::open_folder(root.clone(), selected.clone(), rules)
             }
+            Self::Dropped(path) => Self::run_dropped(path, rules),
+        }
+    }
+
+    /// A dropped zip file unzips into a sibling folder first, so its contents show like any
+    /// other folder; a dropped folder opens as one; anything else opens as a file.
+    fn run_dropped(path: &Path, rules: &ScanRules) -> Result<Workspace, OpenError> {
+        let is_zip = path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"));
+        if is_zip {
+            let extracted = archive::extract_in_place(path)?;
+            return Workspace::open_folder(extracted, None, rules);
+        }
+        if path.is_dir() {
+            Workspace::open_folder(path.to_path_buf(), None, rules)
+        } else {
+            Workspace::open_file(path.to_path_buf(), rules)
         }
     }
 }

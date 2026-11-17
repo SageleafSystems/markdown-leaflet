@@ -58,6 +58,7 @@ toml_edit = "0.25.2"
 thiserror = "2.0.21"
 tokio = { version = "1", features = ["rt", "time"] }
 trash = "5.3.0"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = "0.21"
@@ -72,3 +73,47 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 # rebuild.
 [profile.dev.package."*"]
 opt-level = 3
+
+# Debian package metadata for `cargo deb` (scripts/bundle-linux-deb.sh). Depends list mirrors
+# the runtime libraries scripts/bundle-linux.sh installs at build time for the AppImage.
+[package.metadata.deb]
+name = "markdown-leaflet"
+maintainer = "Sageleaf Systems <support@sageleafsystems.com>"
+copyright = "2026, Sageleaf Systems"
+license-file = ["LICENSE", "0"]
+section = "text"
+priority = "optional"
+# Without this, cargo-deb falls back to embedding the whole README as the extended description.
+extended-description = "A native desktop viewer for reading Markdown files and browsing folders of Markdown. Open a file, follow its heading outline, or search a folder without moving into an editor."
+depends = "libasound2, libudev1, libxkbcommon0, libwayland-client0, libx11-6, libxcursor1, libxi6, libxrandr2, libxinerama1, libgl1, libdbus-1-3"
+assets = [
+  ["target/release/markdown-leaflet", "usr/bin/", "755"],
+  ["assets/linux/markdown-leaflet.desktop", "usr/share/applications/", "644"],
+  ["assets/brand/markdown-leaflet-icon.png", "usr/share/icons/hicolor/256x256/apps/markdown-leaflet.png", "644"],
+  ["assets/brand/markdown-leaflet-icon.svg", "usr/share/icons/hicolor/scalable/apps/markdown-leaflet.svg", "644"],
+]
+
+# RPM package metadata for `cargo generate-rpm` (scripts/bundle-linux-rpm.sh). Package names
+# differ from the Debian depends above because Fedora/openSUSE name these libraries differently.
+[package.metadata.generate-rpm]
+name = "markdown-leaflet"
+license = "GPL-3.0-or-later"
+assets = [
+  { source = "target/release/markdown-leaflet", dest = "/usr/bin/markdown-leaflet", mode = "755" },
+  { source = "assets/linux/markdown-leaflet.desktop", dest = "/usr/share/applications/markdown-leaflet.desktop", mode = "644" },
+  { source = "assets/brand/markdown-leaflet-icon.png", dest = "/usr/share/icons/hicolor/256x256/apps/markdown-leaflet.png", mode = "644" },
+  { source = "assets/brand/markdown-leaflet-icon.svg", dest = "/usr/share/icons/hicolor/scalable/apps/markdown-leaflet.svg", mode = "644" },
+]
+
+[package.metadata.generate-rpm.requires]
+alsa-lib = "*"
+systemd-libs = "*"
+libxkbcommon = "*"
+libwayland-client = "*"
+libX11 = "*"
+libXcursor = "*"
+libXi = "*"
+libXrandr = "*"
+libXinerama = "*"
+mesa-libGL = "*"
+dbus-libs = "*"
