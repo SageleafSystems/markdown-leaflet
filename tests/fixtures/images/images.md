@@ -1,6 +1,6 @@
 # Image fixture
 
-Open this file to check block images. Run from the folder `docs/fixtures/images`.
+Open this file to check block images. Run from the folder `tests/fixtures/images`.
 
 ## Raster, natural size
 

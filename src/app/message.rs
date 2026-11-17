@@ -213,8 +213,6 @@ pub(crate) enum Message {
     /// A press on the menu panel itself (a disabled row or padding): swallowed so the
     /// click-away layer underneath does not close the menu.
     ContextMenuInert,
-    /// The toolbar's Recent button was pressed; the rectangle is the button's bounds.
-    OpenRecentDropdown(iced::Rectangle),
     /// The combined Open button was right-clicked; the rectangle is the button's bounds.
     OpenFileOrFolderDropdown(iced::Rectangle),
     /// The toolbar's Theme button was right-clicked; the rectangle is the button's bounds.

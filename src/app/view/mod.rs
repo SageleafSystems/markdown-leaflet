@@ -39,14 +39,15 @@ pub(crate) use panels::{inspector_panel, outline_sidebar};
 const WELCOME_LOGO_WIDTH: f32 = 320.0;
 
 impl State {
-    /// The welcome screen: the logo, the open buttons and the recent items.
+    /// The welcome screen's centered content: the logo, the open buttons and the shortcut hint.
+    /// Recent items live in the left panel now (`State::welcome_panes`), not inline here.
     fn welcome_view(&self) -> Element<'_, Message> {
         let logo: &'static [u8] = if theme::is_dark(self.appearance) {
             include_bytes!("../../../assets/brand/markdown-leaflet-logo-dark.svg")
         } else {
             include_bytes!("../../../assets/brand/markdown-leaflet-logo.svg")
         };
-        let mut welcome = column![
+        let welcome = column![
             svg(svg::Handle::from_memory(logo))
                 .width(WELCOME_LOGO_WIDTH)
                 .height(WELCOME_LOGO_WIDTH * 300.0 / 1100.0),
@@ -64,28 +65,6 @@ impl State {
         ]
         .spacing(spacing::GAP_SECTION)
         .align_x(Alignment::Center);
-        if !self.recents.is_empty() {
-            welcome = welcome.push(
-                text("RECENT")
-                    .size(chrome_size(11.0))
-                    .color(theme::colors(self.appearance).text_muted),
-            );
-            for item in &self.recents {
-                welcome = welcome.push(
-                    button(
-                        column![
-                            text(item.label()).size(chrome_size(14.0)),
-                            text(item.path.display().to_string())
-                                .size(chrome_size(11.0))
-                                .color(theme::colors(self.appearance).text_muted),
-                        ]
-                        .spacing(spacing::GAP_TIGHT),
-                    )
-                    .width(420)
-                    .on_press(Message::OpenRecent(item.clone())),
-                );
-            }
-        }
         center(welcome).into()
     }
 
@@ -211,7 +190,10 @@ impl State {
             Option<Element<'_, Message>>,
             Option<Element<'_, Message>>,
         ) = match &self.mode {
-            Mode::Welcome => (self.welcome_view(), None, None),
+            Mode::Welcome => {
+                let panes = self.welcome_panes();
+                (panes.content, panes.left_overlay, panes.right_overlay)
+            }
             Mode::Folder {
                 root,
                 files,

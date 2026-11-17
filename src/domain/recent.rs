@@ -19,6 +19,9 @@ pub struct RecentItem {
 }
 
 impl RecentItem {
+    /// Used only by the macOS native Recent menu (`platform::native_menu`); the in-window Recent
+    /// panel (`app::view::recent`) renders its rows directly instead.
+    #[cfg(target_os = "macos")]
     pub fn label(&self) -> String {
         let name = self.path.file_name().unwrap_or_default().to_string_lossy();
         let parent = self.path.parent().unwrap_or(Path::new(""));
@@ -27,16 +30,6 @@ impl RecentItem {
             RecentKind::Folder => "Folder",
         };
         format!("{kind}: {name} — {}", parent.display())
-    }
-
-    /// The file or folder name, shortened to fit a menu row; the kind is shown by an icon.
-    pub fn short_name(&self) -> String {
-        let name = self.path.file_name().unwrap_or_default().to_string_lossy();
-        let mut short = name.chars().take(24).collect::<String>();
-        if name.chars().count() > 24 {
-            short.push('…');
-        }
-        short
     }
 
     /// Keep recent entries identifiable without letting a long path size every menu.

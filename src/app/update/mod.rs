@@ -130,7 +130,6 @@ impl State {
             | Message::CopyMetric(..)
             | Message::CopyAllStats(..) => self.update_files(message),
             Message::OpenNewDropdown(..)
-            | Message::OpenRecentDropdown(..)
             | Message::OpenFileOrFolderDropdown(..)
             | Message::OpenFontDropdown(..)
             | Message::OpenThemeDropdown(..)

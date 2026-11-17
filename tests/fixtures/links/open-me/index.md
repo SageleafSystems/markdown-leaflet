@@ -1,6 +1,6 @@
 # External links
 
-Open **this folder** (`docs/fixtures/links/open-me`), not the whole repository, so the links
+Open **this folder** (`tests/fixtures/links/open-me`), not the whole repository, so the links
 below point outside it.
 
 - [A Markdown file in a sibling folder](../elsewhere/other.md): asks what to do.

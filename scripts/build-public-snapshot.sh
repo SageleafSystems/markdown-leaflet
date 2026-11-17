@@ -65,8 +65,9 @@ trap 'if [[ -d "$staging" ]]; then rm -rf -- "$staging"; fi' EXIT
 git -C "$source_dir" archive --format=tar HEAD "${public_files[@]}" | tar -xf - -C "$staging"
 git -C "$staging" init -q -b main
 git -C "$staging" add -- "${public_files[@]}"
-# Assets and the generated changelog are verbatim; check whitespace in the rest.
-git -C "$staging" diff --cached --check -- . ':(exclude)assets' ':(exclude)CHANGELOG.md'
+# Assets, the generated changelog, and test fixtures (some intentionally carry trailing
+# whitespace or tabs to test preservation) are verbatim; check whitespace in the rest.
+git -C "$staging" diff --cached --check -- . ':(exclude)assets' ':(exclude)CHANGELOG.md' ':(exclude)tests/fixtures'
 git -C "$staging" commit -q -m 'feat: initial markdown preview source snapshot'
 mv -- "$staging" "$destination"
 

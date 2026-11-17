@@ -324,7 +324,7 @@ mod tests {
 
     #[test]
     fn the_text_fixture_folder_lists_by_setting() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/fixtures/text");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/text");
         let names = |rules: &ScanRules| -> Vec<String> {
             collect_markdown_files(&root, rules)
                 .iter()

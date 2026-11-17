@@ -296,13 +296,13 @@ mod tests {
 
     fn fixture(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("docs/fixtures/frontmatter")
+            .join("tests/fixtures/frontmatter")
             .join(name)
     }
 
     fn tasks_fixture(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("docs/fixtures/tasks")
+            .join("tests/fixtures/tasks")
             .join(name)
     }
 
@@ -530,7 +530,7 @@ mod tests {
         let text = |name: &str| {
             Document::open(
                 Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("docs/fixtures/text")
+                    .join("tests/fixtures/text")
                     .join(name),
             )
             .unwrap()
