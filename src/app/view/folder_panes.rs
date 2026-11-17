@@ -31,11 +31,12 @@ use iced::widget::{
 use iced::{Alignment, Element, Fill, Length, Padding};
 use std::path::{Path, PathBuf};
 
-/// The folder view's body plus, when a gutter is open and would otherwise
-/// sit in a row below the toolbar, the floating card for it. Returned
-/// separately so [`State::view`] can stack those cards over the toolbar and
-/// menu row too, instead of just over the content below them.
-pub(crate) struct FolderBody<'a> {
+/// A mode's body plus, when a gutter is open and would otherwise sit in a
+/// row below the toolbar, the floating card for it. Returned separately so
+/// [`State::view`] can stack those cards over the toolbar and menu row too,
+/// instead of just over the content below them. Built by both
+/// [`State::folder_panes`] and [`State::welcome_panes`].
+pub(crate) struct PanelBody<'a> {
     pub content: Element<'a, Message>,
     pub left_overlay: Option<Element<'a, Message>>,
     pub right_overlay: Option<Element<'a, Message>>,
@@ -403,7 +404,7 @@ impl State {
         files: &'a [PathBuf],
         query: &'a str,
         selected: Option<&'a Document>,
-    ) -> FolderBody<'a> {
+    ) -> PanelBody<'a> {
         let plan = self.layout_plan();
         let left: Element<'a, Message> = if self.gutters.left_tab == LeftTab::Recent {
             self.recent_panel()
@@ -571,10 +572,53 @@ impl State {
         } else {
             panels.into()
         };
-        FolderBody {
+        PanelBody {
             content,
             left_overlay,
             right_overlay,
+        }
+    }
+
+    /// The welcome screen's body plus its left panel's floating card, the same
+    /// `layout_plan`/`gutter_card`/`with_resize_strip`/`slid_card` path `folder_panes` uses.
+    /// Welcome has no Files tab and no right gutter: the panel's content is always
+    /// `recent_panel`, and it never docks/overlays the right side.
+    pub(crate) fn welcome_panes(&self) -> PanelBody<'_> {
+        let plan = self.layout_plan();
+        let left = self.recent_panel();
+        let left_slot = self.card_slot(&plan, GutterSide::Left);
+        let left_overlay = left_slot
+            .filter(|slot| slot.placement == Placement::Docked)
+            .map(|slot| {
+                self.slid_card(
+                    self.with_resize_strip(
+                        gutter_card(
+                            left,
+                            Some(self.welcome_panel_header()),
+                            self.appearance,
+                            slot.width,
+                            docked_margin(GutterSide::Left),
+                            GutterSide::Left,
+                            spacing::list::CARD_PAD,
+                        ),
+                        GutterSide::Left,
+                        slot.width,
+                    ),
+                    GutterSide::Left,
+                )
+            });
+        let left_docked = left_slot.is_some_and(|slot| slot.placement == Placement::Docked);
+        let mut panels = row![];
+        if let Some(slot) = left_slot.filter(|_| left_docked) {
+            let progress = self.gutters.slide_progress(GutterSide::Left);
+            panels = panels
+                .push(Space::new().width((slot.width + budget::gutter_overhead()) * progress));
+        }
+        panels = panels.push(container(self.welcome_view()).width(Fill).height(Fill));
+        PanelBody {
+            content: panels.into(),
+            left_overlay,
+            right_overlay: None,
         }
     }
 

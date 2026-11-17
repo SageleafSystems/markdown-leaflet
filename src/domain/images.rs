@@ -309,7 +309,7 @@ mod tests {
     #[test]
     fn the_demo_document_resolves_its_images_from_the_repo_root() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let demo = root.join("docs/fixtures/images/demo.md");
+        let demo = root.join("tests/fixtures/images/demo.md");
         let text = fs::read_to_string(&demo).unwrap();
         let items: Vec<_> = markdown::parse(&text).collect();
         let doc_dir = demo.parent().unwrap();
@@ -329,7 +329,7 @@ mod tests {
 
     #[test]
     fn plain_svg_passes_the_guard() {
-        let fixture = include_bytes!("../../docs/fixtures/images/img/shapes.svg");
+        let fixture = include_bytes!("../../tests/fixtures/images/img/shapes.svg");
         assert_eq!(check_svg(fixture), Ok(()));
         let inline =
             br##"<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"/></defs>

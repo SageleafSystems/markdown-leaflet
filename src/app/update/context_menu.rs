@@ -9,7 +9,6 @@ use crate::app::{ContextEntry, ContextMenu, ContextTarget, Message, State};
 use crate::config::{AppearanceChoice, FontChoice};
 use crate::domain::create;
 use crate::domain::editors::EDITORS;
-use crate::domain::recent::{RecentItem, RecentKind};
 use crate::domain::stats::StatsFormat;
 use crate::ui::{anchor_area, icons};
 use iced::Task;
@@ -64,10 +63,6 @@ impl State {
                     anchor_right: None,
                     entries,
                 });
-                Task::none()
-            }
-            Message::OpenRecentDropdown(bounds) => {
-                self.menus.context = Some(dropdown(bounds, recent_entries(&self.recents)));
                 Task::none()
             }
             Message::OpenFileOrFolderDropdown(bounds) => {
@@ -287,34 +282,6 @@ fn file_entries(path: PathBuf) -> Vec<ContextEntry> {
             Some(Message::DeleteItem(path)),
         ),
     ]
-}
-
-/// The toolbar's Recent dropdown: one row per remembered file or folder, led by its kind's icon.
-fn recent_entries(recents: &[RecentItem]) -> Vec<ContextEntry> {
-    if recents.is_empty() {
-        return vec![ContextEntry::Item {
-            label: "No recent items".into(),
-            icon: Some(icons::HISTORY),
-            shortcut: None,
-            checked: false,
-            message: None,
-            info: None,
-        }];
-    }
-    recents
-        .iter()
-        .map(|item| ContextEntry::Item {
-            label: item.short_name().into(),
-            icon: Some(match item.kind {
-                RecentKind::File => icons::FILE,
-                RecentKind::Folder => icons::FOLDER,
-            }),
-            shortcut: None,
-            checked: false,
-            message: Some(Message::OpenRecent(item.clone())),
-            info: None,
-        })
-        .collect()
 }
 
 /// The combined Open button's right-click dropdown: the two choices its left-click collapses.
@@ -610,37 +577,6 @@ mod tests {
                 ContextEntry::Divider => ("—", false),
             })
             .collect()
-    }
-
-    #[test]
-    fn recent_menu_lists_each_item_with_its_kind_icon() {
-        use crate::domain::recent::{RecentItem, RecentKind};
-        let item = |kind, path: &str| RecentItem {
-            kind,
-            path: PathBuf::from(path),
-            selected: None,
-        };
-        let entries = recent_entries(&[
-            item(RecentKind::File, "/a/notes.md"),
-            item(RecentKind::Folder, "/a/docs"),
-        ]);
-        assert_eq!(labels(&entries), vec![("notes.md", true), ("docs", true)]);
-        assert!(matches!(
-            &entries[0],
-            ContextEntry::Item { icon: Some(i), .. } if *i == icons::FILE
-        ));
-        assert!(matches!(
-            &entries[1],
-            ContextEntry::Item { icon: Some(i), .. } if *i == icons::FOLDER
-        ));
-    }
-
-    #[test]
-    fn empty_recent_menu_shows_a_disabled_placeholder() {
-        assert_eq!(
-            labels(&recent_entries(&[])),
-            vec![("No recent items", false)]
-        );
     }
 
     #[test]

@@ -331,4 +331,36 @@ mod tests {
         assert!(state.layout_plan().shows(GutterSide::Left));
         assert_eq!(state.gutters.left_tab, crate::gutter::LeftTab::Recent);
     }
+
+    // Issue #70: Welcome shares the same `GutterState`/`layout_plan` as Folder mode, so its left
+    // panel toggles the same way.
+
+    #[test]
+    fn welcome_can_toggle_its_left_panel_open_and_closed() {
+        let mut state = state(1400.0, GutterSide::Left);
+        assert!(matches!(state.mode, crate::app::Mode::Welcome));
+        state.gutters.sidebar_visible = false;
+        assert!(!state.layout_plan().shows(GutterSide::Left));
+        let _ = state.update_gutters(Message::TogglePanel(GutterSide::Left));
+        assert!(state.layout_plan().shows(GutterSide::Left));
+        let _ = state.update_gutters(Message::TogglePanel(GutterSide::Left));
+        assert!(!state.layout_plan().shows(GutterSide::Left));
+    }
+
+    #[test]
+    fn the_left_panel_width_survives_switching_from_welcome_to_folder() {
+        let mut state = state(1400.0, GutterSide::Left);
+        let _ = state.update_gutters(Message::TogglePanel(GutterSide::Left));
+        // Simulates a finished resize (the actual drag is driven by mouse-move window events,
+        // not a `Message`): widening it on Welcome should still be in effect once a folder opens.
+        state.gutters.sidebar_width = 360.0;
+        let width = state.gutters.sidebar_width;
+        state.mode = crate::app::Mode::Folder {
+            root: std::path::PathBuf::from("/notes"),
+            files: Vec::new(),
+            query: String::new(),
+            selected: None,
+        };
+        assert_eq!(state.gutters.sidebar_width, width);
+    }
 }

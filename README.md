@@ -5,6 +5,11 @@
   <img src="assets/brand/markdown-leaflet-logo.svg" alt="Markdown Leaflet logo" width="640">
 </picture>
 
+[![CI](https://github.com/SageleafSystems/markdown-leaflet/actions/workflows/ci.yml/badge.svg)](https://github.com/SageleafSystems/markdown-leaflet/actions/workflows/ci.yml)
+[![License: GPL v3 or later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
+![Platforms: Linux | macOS](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-lightgrey.svg)
+![Rust: 1.93+](https://img.shields.io/badge/rust-1.93%2B-orange.svg)
+
 A native desktop viewer for reading Markdown files and browsing folders of Markdown. Open a file, follow its heading outline, or search a folder without moving into an editor.
 
 The app can be built from source on Linux and macOS. There are no downloadable binaries yet, and Windows has not been verified. The project is preparing for a public GitHub release.

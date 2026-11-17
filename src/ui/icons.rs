@@ -42,10 +42,6 @@ pub const FILE: &str = r#"<path d="M14 2.5H7a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h10a2
 /// Folder and disclosure glyphs for the file tree.
 pub const FOLDER: &str =
     r#"<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>"#;
-/// Clock face for the recent-items menu (Welcome's "Open Recent" dropdown).
-pub const HISTORY: &str =
-    r#"<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>"#;
-
 /// Clock face with its sweep drawn as a counter-clockwise arrow, for the Recent tab in the left
 /// gutter: a clock face reads as "time", but the backward arrow is what reads as "recent" rather
 /// than, say, a timer or an alarm.

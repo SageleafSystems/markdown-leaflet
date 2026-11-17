@@ -154,14 +154,14 @@ impl State {
         .height(TOOLBAR_CONTROL_HEIGHT)
         .style(move |t, s| theme::icon_button(appearance, active)(t, s))
         .on_press(Message::TogglePanel(GutterSide::Left));
+        let (show_label, hide_label) = match self.mode {
+            Mode::Folder { .. } => ("Show file list", "Hide file list"),
+            Mode::Welcome => ("Show recent", "Hide recent"),
+        };
         maybe_tooltip(
             button,
             tip(
-                if active {
-                    "Hide file list"
-                } else {
-                    "Show file list"
-                },
+                if active { hide_label } else { show_label },
                 Some(Command::ToggleFiles),
                 appearance,
             ),
@@ -253,11 +253,9 @@ impl State {
 
     /// The combined Open control, following Back/Forward: a left-click opens a file (the common
     /// case), a right-click opens a dropdown offering both File and Folder — the same pattern as
-    /// the Theme and Font buttons. On Welcome, where there's no gutter to carry a Recent tab, a
-    /// separate Recent dropdown icon joins it, unchanged (tracked as a follow-up in #70: Welcome
-    /// gains the same left panel Folder mode has). In a folder, Recent has no toolbar button of
-    /// its own at all — not even while the gutter is closed: open the gutter (it opens on Files)
-    /// and switch to its Recent tab.
+    /// the Theme and Font buttons. Recent has no toolbar button of its own in either mode: open
+    /// the left panel (on Welcome it always shows Recent; in a folder, switch its Files|Recent
+    /// tab to Recent).
     pub(crate) fn open_buttons(&self) -> Element<'_, Message> {
         let appearance = self.appearance;
         let open_button = button(svg_icon(
@@ -278,30 +276,10 @@ impl State {
             tooltip::Position::Bottom,
             menu_open,
         );
-        let mut buttons = row![open]
+        row![open]
             .spacing(spacing::GAP_TIGHT)
-            .align_y(Alignment::Center);
-        if matches!(self.mode, Mode::Welcome) {
-            let recent_button = button(svg_icon(
-                icons::HISTORY,
-                theme::colors(appearance).text,
-                ICON_SIZE,
-            ))
-            .padding(spacing::CONTROL_PAD_V)
-            .height(TOOLBAR_CONTROL_HEIGHT)
-            .style(move |t, s| theme::icon_button(appearance, false)(t, s))
-            // The `AnchorArea` around it opens the dropdown; this press only makes the
-            // button react to hover and click.
-            .on_press(Message::ContextMenuInert);
-            let recent = maybe_tooltip(
-                AnchorArea::new(recent_button, Message::OpenRecentDropdown),
-                tip("Open recent", None, appearance),
-                tooltip::Position::Bottom,
-                menu_open,
-            );
-            buttons = buttons.push(recent);
-        }
-        buttons.into()
+            .align_y(Alignment::Center)
+            .into()
     }
 
     /// The Open With button; opens a dropdown of editors like the Recent button.
@@ -475,6 +453,22 @@ impl State {
         .into()
     }
 
+    /// Welcome's left panel header: its own toggle, Open, and a plain "Recent" label in place of
+    /// the Files|Recent capsule — there's no Files tab before a folder is open, and no history to
+    /// carry Back/Forward buttons for.
+    pub(crate) fn welcome_panel_header(&self) -> Element<'_, Message> {
+        row![
+            self.sidebar_toggle(true),
+            self.open_buttons(),
+            iced::widget::text("Recent")
+                .size(chrome_size(12.0))
+                .color(theme::colors(self.appearance).text_muted),
+        ]
+        .spacing(spacing::GAP)
+        .align_y(Alignment::Start)
+        .into()
+    }
+
     /// The nav header's New button: a left-click creates a new Markdown file (the common case,
     /// same pattern as the combined Open button), a right-click opens the same File/Folder menu
     /// `nav_footer`'s button used to, now positioned under this button instead of flipped upward
@@ -593,27 +587,33 @@ impl State {
         iced::widget::Stack::new().push(content).push(cover).into()
     }
 
+    /// The toolbar's left-edge cluster when the left card is not docked to hold it: the sidebar
+    /// toggle, plus document history on a folder (Welcome has none), plus Open. Shared by
+    /// [`State::toolbar_leading`], [`State::toolbar_ghost`], and the Full-density toolbar's
+    /// mid-slide branch so the three near-identical rows stay in one place.
+    fn left_cluster(&self) -> Element<'_, Message> {
+        let mut cluster = row![self.sidebar_toggle(false)];
+        if matches!(self.mode, Mode::Folder { .. }) {
+            cluster = cluster.push(self.history_buttons());
+        }
+        cluster = cluster.push(self.open_buttons());
+        cluster
+            .spacing(spacing::GAP)
+            .align_y(Alignment::Start)
+            .into()
+    }
+
     /// The layer drawn over the toolbar while the left card slides: the cluster the toolbar
-    /// shows when Files is closed (toggle, history, Open), fading out as the card arrives over
-    /// it and back in as it leaves, so it is never swept sideways. Always one layer (an empty
-    /// one when idle) so the stack above keeps its shape and the cards' widget state is not
-    /// rebuilt. It sits where the closed toolbar puts the cluster (see [`State::toolbar`]).
+    /// shows when the left panel is closed (toggle, history, Open), fading out as the card
+    /// arrives over it and back in as it leaves, so it is never swept sideways. Always one layer
+    /// (an empty one when idle) so the stack above keeps its shape and the cards' widget state is
+    /// not rebuilt. It sits where the closed toolbar puts the cluster (see [`State::toolbar`]).
     /// The right cluster needs no ghost: it stays in the toolbar row and collapses.
     pub(crate) fn toolbar_ghost(&self) -> Element<'_, Message> {
-        let Some(visibility) = self
-            .gutters
-            .toolbar_fade(GutterSide::Left)
-            .filter(|_| matches!(self.mode, Mode::Folder { .. }))
-        else {
+        let Some(visibility) = self.gutters.toolbar_fade(GutterSide::Left) else {
             return Space::new().into();
         };
-        let cluster = row![
-            self.sidebar_toggle(false),
-            self.history_buttons(),
-            self.open_buttons()
-        ]
-        .spacing(spacing::GAP)
-        .align_y(Alignment::Start);
+        let cluster = self.left_cluster();
         ghost_layer(
             self.faded(cluster, visibility),
             Padding {
@@ -643,21 +643,11 @@ impl State {
         ElidedTooltip::new(text, tip(name, None, self.appearance)).into()
     }
 
-    /// The controls at the toolbar's left edge when the Files card is not docked to hold them: the
-    /// sidebar toggle, plus history and Open on a folder, or just Open on the welcome screen.
-    fn toolbar_leading(&self, files_active: bool, left_sliding: bool) -> Element<'_, Message> {
-        if matches!(self.mode, Mode::Folder { .. }) && !files_active && !left_sliding {
-            row![
-                self.sidebar_toggle(false),
-                self.history_buttons(),
-                self.open_buttons()
-            ]
-            .spacing(spacing::GAP)
-            .align_y(Alignment::Start)
-            .into()
-        } else if matches!(self.mode, Mode::Welcome) {
-            // No folder is open, so there is no nav header to hold the Open buttons.
-            self.open_buttons()
+    /// The controls at the toolbar's left edge when the left card is not docked to hold them: the
+    /// sidebar toggle, plus history and Open on a folder, or just toggle and Open on Welcome.
+    fn toolbar_leading(&self, panel_active: bool, left_sliding: bool) -> Element<'_, Message> {
+        if !panel_active && !left_sliding {
+            self.left_cluster()
         } else {
             Space::new().into()
         }
@@ -908,27 +898,17 @@ impl State {
                     // The gaps between the three are explicit, not row spacing, so that nothing is
                     // left between the open left card and the title once the cluster is gone.
                     let gap = spacing::GAP - g;
-                    let in_folder = matches!(self.mode, Mode::Folder { .. });
                     let left_slot: Element<'_, Message> =
                         match self.gutters.toolbar_fade(GutterSide::Left) {
                             // Mid-slide the cluster stays in the row, hidden, collapsing with its
                             // gap (the visible copy is `toolbar_ghost`), so the title glides
                             // instead of jumping by the cluster's width.
-                            Some(visibility) if in_folder => {
-                                let cluster = row![
-                                    row![
-                                        self.sidebar_toggle(false),
-                                        self.history_buttons(),
-                                        self.open_buttons()
-                                    ]
-                                    .spacing(spacing::GAP)
-                                    .align_y(Alignment::Start),
-                                    Space::new().width(gap),
-                                ];
+                            Some(visibility) => {
+                                let cluster = row![self.left_cluster(), Space::new().width(gap),];
                                 Collapse::new(self.faded(cluster, 0.0), visibility).into()
                             }
                             // Open at rest: the card holds these buttons, and takes no gap.
-                            _ if files_active && in_folder => Space::new().into(),
+                            _ if files_active => Space::new().into(),
                             // Closed: unlike the docked card's bordered edge, there's no well
                             // behind this cluster, so it needs a wider gap to read as a separate
                             // group from the title rather than crowding it.
