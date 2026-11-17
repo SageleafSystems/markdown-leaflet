@@ -33,7 +33,3 @@ Refs #26
 ## Code layout
 
 Keep filesystem and folder rules in their existing modules. Add a `Message` in `src/app/message.rs` for new user actions, and handle it in the matching `src/app/update/` module (route it in `update/mod.rs`). Keep `src/app/view/` free of state transitions; keep `src/domain/` free of `iced` widgets. Keep the `iced` views focused on rendering current state.
-
-## Local, private workflow notes
-
-This maintainer's own tooling (current issue tracker, private forge, secrets) lives in `.agents/local.md`, which is gitignored and not part of this public guide.
