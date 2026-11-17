@@ -260,6 +260,16 @@ pub(crate) enum Message {
     CopyPath(PathBuf),
     /// The toolbar's Open With button was pressed; the rectangle is the button's bounds.
     OpenEditorDropdown(iced::Rectangle),
+    /// A details-panel metric card was pressed anywhere on it: copies its "Label: value" pair
+    /// and flashes its value toward the accent color. The label also keys the flash in
+    /// `State::copy_flash`.
+    CopyMetric(&'static str, String),
+    /// Copies every metric in this shape, from the details panel's "Copy All" button; also
+    /// becomes its new type indicator and default for the next press.
+    CopyAllStats(crate::domain::stats::StatsFormat),
+    /// The details panel's "Copy All" button was right-clicked; the rectangle is the button's
+    /// bounds.
+    OpenMetricsFormatDropdown(iced::Rectangle),
     ResizeDragStart(GutterSide, f32),
     WindowResized(iced::Size),
     SidebarDragged(f32),

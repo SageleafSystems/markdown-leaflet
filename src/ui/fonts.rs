@@ -28,6 +28,12 @@ pub const BUNDLED: [&[u8]; 12] = [
     include_bytes!("../../assets/fonts/SourceCode-BoldItalic.ttf"),
 ];
 
+/// The bundled monospace face, used where a label should read as a measurement rather than
+/// prose (the details panel's metric headings), independent of the preview's own font choice.
+pub fn mono() -> Font {
+    Font::with_name(MONO)
+}
+
 /// The font the preview's body text is set in.
 pub fn body(choice: FontChoice) -> Font {
     match choice {

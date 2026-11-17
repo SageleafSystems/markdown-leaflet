@@ -84,16 +84,16 @@ The same file controls appearance and semantic colors:
 
 ```toml
 [theme]
-appearance = "system" # system, light, or dark
+appearance = "system" # system, slate, harbor, nightfall, linen, or paper
 
-[theme.dark]
+[theme.slate]
 accent = "#30D158"
 file_icon = "#81B8EB"
 folder_icon = "#EDBB67"
 utility_icon = "#9FC4AE"
 
-[theme.light]
-accent = "#1AB04E"
+[theme.paper]
+accent = "#2F6FED"
 ```
 
 The left and right gutter cards share an accent gradient you can adjust under `[theme.gradient]`, then apply with **View → Reload Theme**:

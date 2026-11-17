@@ -10,6 +10,7 @@ use crate::config::{AppearanceChoice, FontChoice};
 use crate::domain::create;
 use crate::domain::editors::EDITORS;
 use crate::domain::recent::{RecentItem, RecentKind};
+use crate::domain::stats::StatsFormat;
 use crate::ui::{anchor_area, icons};
 use iced::Task;
 use iced::widget::markdown;
@@ -92,6 +93,13 @@ impl State {
             }
             Message::OpenEditorDropdown(bounds) => {
                 self.menus.context = Some(dropdown(bounds, editor_entries()));
+                Task::none()
+            }
+            Message::OpenMetricsFormatDropdown(bounds) => {
+                self.menus.context = Some(dropdown(
+                    bounds,
+                    metrics_format_entries(self.menus.stats_format),
+                ));
                 Task::none()
             }
             Message::ContextMenuPick(index) => {
@@ -385,6 +393,22 @@ fn theme_entries(current: AppearanceChoice) -> Vec<ContextEntry> {
         .collect()
 }
 
+/// The details panel's "Copy All" dropdown: one row per shape the metrics can be copied as, the
+/// current one checked, matching the Theme and Font dropdowns.
+fn metrics_format_entries(current: StatsFormat) -> Vec<ContextEntry> {
+    StatsFormat::ALL
+        .into_iter()
+        .map(|format| ContextEntry::Item {
+            label: format.label().into(),
+            icon: Some(icons::CODE),
+            shortcut: None,
+            checked: format == current,
+            message: Some(Message::CopyAllStats(format)),
+            info: None,
+        })
+        .collect()
+}
+
 /// The menu for a right-clicked image.
 fn image_entries(path: PathBuf) -> Vec<ContextEntry> {
     vec![
@@ -545,7 +569,7 @@ mod tests {
 
     #[test]
     fn theme_dropdown_lists_every_theme_and_checks_only_the_current_one() {
-        let entries = theme_entries(AppearanceChoice::Nord);
+        let entries = theme_entries(AppearanceChoice::Nightfall);
         assert_eq!(entries.len(), AppearanceChoice::ALL.len());
         let checked: Vec<_> = entries
             .iter()
@@ -554,7 +578,28 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(checked, ["Nord"]);
+        assert_eq!(checked, ["Nightfall"]);
+    }
+
+    #[test]
+    fn metrics_format_menu_lists_every_shape_and_checks_only_the_current_one() {
+        let entries = metrics_format_entries(StatsFormat::Yaml);
+        assert_eq!(entries.len(), StatsFormat::ALL.len());
+        let checked: Vec<_> = entries
+            .iter()
+            .filter_map(|entry| match entry {
+                ContextEntry::Item { label, checked, .. } if *checked => Some(label.as_ref()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(checked, ["YAML"]);
+        assert!(matches!(
+            &entries[0],
+            ContextEntry::Item {
+                message: Some(Message::CopyAllStats(StatsFormat::PlainText)),
+                ..
+            }
+        ));
     }
 
     fn labels(entries: &[ContextEntry]) -> Vec<(&str, bool)> {

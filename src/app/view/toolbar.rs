@@ -93,7 +93,7 @@ fn dimmed_text_color(appearance: theme::Appearance, enabled: bool) -> Color {
 /// `button` with a tiny triangle in its bottom-right corner, the mark for a control whose
 /// right-click opens a dropdown (Theme, Font, the combined Open button, New). The triangle takes
 /// no events, so the button still works.
-fn with_dropdown_mark<'a>(
+pub(super) fn with_dropdown_mark<'a>(
     button: impl Into<Element<'a, Message>>,
     appearance: theme::Appearance,
 ) -> Element<'a, Message> {
@@ -327,8 +327,8 @@ impl State {
         )
     }
 
-    /// Cycles the active theme to the next choice in menu order (System, Light, Dark, Nord,
-    /// Solarized), saving it like the Appearance menu does.
+    /// Cycles the active theme to the next choice in menu order (System, Slate, Harbor,
+    /// Nightfall, Linen, Paper), saving it like the Appearance menu does.
     pub(crate) fn theme_button(&self, ends: Ends) -> Element<'_, Message> {
         let appearance = self.appearance;
         let next = self.config.theme.appearance.next();

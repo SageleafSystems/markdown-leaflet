@@ -166,7 +166,7 @@ mod tests {
         highlight_lines(
             token,
             source.lines(),
-            Appearance::DARK,
+            Appearance::SLATE,
             DEFAULT_FONT,
             DEFAULT_COLOR,
         )
@@ -220,7 +220,7 @@ mod tests {
             None,
             &mut count,
             None,
-            Appearance::DARK,
+            Appearance::SLATE,
         );
         assert_eq!(sliced.len(), styled.len());
         assert_eq!(sliced[0].text.as_ref(), "hello world");
@@ -238,7 +238,7 @@ mod tests {
             None,
             &mut count,
             Some(0..5),
-            Appearance::DARK,
+            Appearance::SLATE,
         );
         let texts: Vec<&str> = sliced.iter().map(|span| span.text.as_ref()).collect();
         assert_eq!(texts, vec!["hello", " world"]);
@@ -258,12 +258,12 @@ mod tests {
             Some(0),
             &mut count,
             None,
-            Appearance::DARK,
+            Appearance::SLATE,
         );
         assert_eq!(count, 1);
         let texts: Vec<&str> = sliced.iter().map(|span| span.text.as_ref()).collect();
         assert_eq!(texts, vec!["find", " it here"]);
-        assert_eq!(sliced[0].color, Some(Appearance::DARK.colors.on_accent));
+        assert_eq!(sliced[0].color, Some(Appearance::SLATE.colors.on_accent));
         assert!(sliced[0].highlight.is_some());
     }
 }

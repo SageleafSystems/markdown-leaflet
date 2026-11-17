@@ -10,10 +10,25 @@ use crate::domain::links::{local_markdown_target, may_open_externally};
 use crate::domain::recent::{RecentItem, RecentKind};
 use crate::domain::walk::collect_markdown_files;
 use crate::domain::workspace::{OpenRequest, Workspace, include_selected};
+use crate::gutter::motion::{Easing, Tween};
 use crate::platform::dialogs::{pick_file, pick_folder};
 use iced::Task;
 use iced::widget::markdown;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+/// How long the "Copied to clipboard." toast stays up before dismissing itself.
+const COPY_TOAST_DURATION: Duration = Duration::from_millis(1600);
+
+/// How long a metric card's value takes to fade from the accent color back to normal after a
+/// copy.
+const METRIC_FLASH_DURATION: Duration = Duration::from_millis(500);
+
+/// A tween that starts at full accent color (1.0) and eases back to normal (0.0) right away:
+/// a quick flash rather than a fade-in-then-out, so the copy reads as instant feedback.
+fn metric_flash() -> Tween {
+    Tween::new(1.0, 0.0, Instant::now(), METRIC_FLASH_DURATION, Easing::Out)
+}
 
 impl State {
     /// The Markdown file a clicked link names, when it lives in the open
@@ -355,6 +370,23 @@ impl State {
                 self.report_failure(result, "open", &path, Message::OpenExternally(path.clone()))
             }
             Message::CopyPath(path) => iced::clipboard::write(path.display().to_string()),
+            Message::CopyMetric(label, value) => {
+                self.copy_flash.insert(label, metric_flash());
+                Task::batch([
+                    iced::clipboard::write(format!("{label}: {value}")),
+                    self.notify_expiring("Copied to clipboard.", COPY_TOAST_DURATION),
+                ])
+            }
+            Message::CopyAllStats(format) => {
+                self.menus.stats_format = format;
+                match self.current_document() {
+                    Some(doc) => Task::batch([
+                        iced::clipboard::write(doc.stats.format(doc.outline.len(), format)),
+                        self.notify_expiring("Copied to clipboard.", COPY_TOAST_DURATION),
+                    ]),
+                    None => Task::none(),
+                }
+            }
             Message::DismissError => {
                 self.error = None;
                 Task::none()

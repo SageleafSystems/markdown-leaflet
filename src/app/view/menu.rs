@@ -181,10 +181,11 @@ impl State {
                 }
                 for (label, choice) in [
                     ("System Appearance", AppearanceChoice::System),
-                    ("Light Appearance", AppearanceChoice::Light),
-                    ("Dark Appearance", AppearanceChoice::Dark),
-                    ("Nord Theme", AppearanceChoice::Nord),
-                    ("Solarized Theme", AppearanceChoice::Solarized),
+                    ("Slate Theme", AppearanceChoice::Slate),
+                    ("Harbor Theme", AppearanceChoice::Harbor),
+                    ("Nightfall Theme", AppearanceChoice::Nightfall),
+                    ("Linen Theme", AppearanceChoice::Linen),
+                    ("Paper Theme", AppearanceChoice::Paper),
                 ] {
                     items = items.push(menu_row(
                         label,
