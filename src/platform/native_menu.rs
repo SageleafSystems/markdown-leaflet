@@ -131,6 +131,8 @@ pub fn install(recents: &[RecentItem]) {
             "Close Current",
             Command::CloseCurrent,
         ))?;
+        file.append(&PredefinedMenuItem::separator())?;
+        file.append(&item("clear_image_cache", "Clear Image Cache"))?;
         menu.append(&file)?;
 
         let view = Submenu::new("View", true);
@@ -234,6 +236,7 @@ pub fn next_action(recents: &[RecentItem]) -> Option<MenuAction> {
         "open_file" => MenuAction::OpenFile,
         "open_folder" => MenuAction::OpenFolder,
         "close_current" => MenuAction::CloseCurrent,
+        "clear_image_cache" => MenuAction::ClearImageCache,
         "show_files" => MenuAction::ShowFiles,
         "show_outline" => MenuAction::ShowOutline,
         "show_details" => MenuAction::ShowDetails,

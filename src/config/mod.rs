@@ -143,6 +143,10 @@ pub struct PreviewConfig {
     pub font: FontChoice,
     /// Whether the minimap strip is drawn beside the preview's scrollbar.
     pub minimap: bool,
+    /// Whether `https` images load automatically. Off by default: fetching them on open lets
+    /// any document make network requests (IP leak, tracking pixels) (issue #30). A document
+    /// can still be allowed for the current session without changing this.
+    pub load_remote_images: bool,
 }
 
 /// The `[files]` table: which kinds of file the nav lists.
@@ -392,6 +396,10 @@ impl Config {
         Self::save_with(|raw| update_minimap(raw, shown))
     }
 
+    pub fn save_load_remote_images(enabled: bool) -> Result<(), ConfigError> {
+        Self::save_with(|raw| update_load_remote_images(raw, enabled))
+    }
+
     pub fn save_show_text(shown: bool) -> Result<(), ConfigError> {
         Self::save_with(|raw| update_show_text(raw, shown))
     }
@@ -529,6 +537,20 @@ fn update_minimap(raw: &str, shown: bool) -> Result<String, UpdateError> {
     Ok(doc.to_string())
 }
 
+fn update_load_remote_images(raw: &str, enabled: bool) -> Result<String, UpdateError> {
+    let config: Config = toml::from_str(raw)?;
+    config.theme.parse()?;
+    let mut doc = raw.parse::<toml_edit::DocumentMut>()?;
+    if !doc.contains_key("preview") {
+        doc["preview"] = toml_edit::Item::Table(toml_edit::Table::new());
+    }
+    let table = doc["preview"]
+        .as_table_mut()
+        .ok_or(UpdateError::PreviewNotTable)?;
+    table.insert("load_remote_images", toml_edit::value(enabled));
+    Ok(doc.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -559,6 +581,21 @@ mod tests {
         assert!(updated.contains("# keep") && updated.contains("font = \"serif\""));
         let config: Config = toml::from_str(&updated).unwrap();
         assert!(!config.preview.minimap);
+    }
+
+    #[test]
+    fn remote_images_default_off_and_the_toggle_keeps_other_settings() {
+        assert!(
+            !toml::from_str::<Config>("")
+                .unwrap()
+                .preview
+                .load_remote_images
+        );
+        let updated =
+            update_load_remote_images("[preview]\n# keep\nfont = \"serif\"\n", true).unwrap();
+        assert!(updated.contains("# keep") && updated.contains("font = \"serif\""));
+        let config: Config = toml::from_str(&updated).unwrap();
+        assert!(config.preview.load_remote_images);
     }
 
     #[test]

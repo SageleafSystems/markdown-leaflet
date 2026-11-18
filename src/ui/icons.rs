@@ -90,6 +90,9 @@ pub const IMAGE: &str = r#"<rect x="3" y="4" width="18" height="16" rx="2.5"/><c
 /// Angle brackets, for Copy Markdown Source.
 pub const CODE: &str = r#"<polyline points="8 7 3 12 8 17"/><polyline points="16 7 21 12 16 17"/>"#;
 
+/// Two curved arrows chasing each other, for Reload Image / Reload All Images.
+pub const REFRESH: &str = r#"<path d="M4 12a8 8 0 0 1 14-5.2L20 9"/><polyline points="20 4 20 9 15 9"/><path d="M20 12a8 8 0 0 1-14 5.2L4 15"/><polyline points="4 20 4 15 9 15"/>"#;
+
 /// Builds a themed, fixed-size icon element from one of the fragments above.
 pub fn svg_icon<'a, Message: 'a>(fragment: &str, color: Color, size: f32) -> Element<'a, Message> {
     let markup = format!("{STROKE_HEAD}{fragment}</svg>");

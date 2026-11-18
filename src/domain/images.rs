@@ -77,6 +77,14 @@ pub fn is_supported(path: &Path) -> bool {
             .any(|known| known.eq_ignore_ascii_case(ext))
 }
 
+/// `uri` trimmed, if it names an `http`/`https` image (issue #30). Any other scheme, or no
+/// scheme (a local path), returns `None`.
+pub fn remote_url(uri: &str) -> Option<&str> {
+    let uri = uri.trim();
+    let (scheme, _) = uri.split_once(':')?;
+    (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")).then_some(uri)
+}
+
 /// Every image URL in `items`, in document order, looking inside lists and quotes. Images inside
 /// table cells are not reachable from outside `iced`'s markdown module and are not listed.
 pub fn image_urls(items: &[markdown::Item]) -> Vec<&str> {
@@ -177,10 +185,20 @@ pub fn decode(path: &Path) -> Result<Decoded, ImageError> {
             return Err(ImageError::UnsafeSvg("it is larger than 4 MB"));
         }
         let bytes = std::fs::read(path)?;
-        check_svg(&bytes).map_err(ImageError::UnsafeSvg)?;
-        return Ok(Decoded::Svg(bytes));
+        return decode_bytes(&bytes, true);
     }
-    let mut reader = image::ImageReader::open(path)?.with_guessed_format()?;
+    decode_bytes(&std::fs::read(path)?, false)
+}
+
+/// Decodes already-read image bytes, shared by local files ([`decode`]) and fetched remote
+/// images (`domain::remote_images`). The caller has already checked the byte count against
+/// whatever limit applies to its source.
+pub fn decode_bytes(bytes: &[u8], is_svg: bool) -> Result<Decoded, ImageError> {
+    if is_svg {
+        check_svg(bytes).map_err(ImageError::UnsafeSvg)?;
+        return Ok(Decoded::Svg(bytes.to_vec()));
+    }
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_SIDE);
     limits.max_image_height = Some(MAX_SIDE);

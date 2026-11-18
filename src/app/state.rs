@@ -235,7 +235,7 @@ pub(crate) struct MenuState {
     /// the surrounding area opens the menu; consumed by that open.
     pub(crate) context_link: Option<markdown::Uri>,
     /// The drawn image under a right-click, reported the same way as `context_link`.
-    pub(crate) context_image: Option<PathBuf>,
+    pub(crate) context_image: Option<crate::ui::images::ImageTarget>,
     /// The details panel's "Copy All" format, shown as its type indicator; changed by picking
     /// another format from its right-click dropdown.
     pub(crate) stats_format: crate::domain::stats::StatsFormat,

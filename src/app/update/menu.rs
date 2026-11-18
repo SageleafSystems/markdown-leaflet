@@ -70,6 +70,7 @@ impl State {
                 self.clear_minimap();
                 Task::none()
             }
+            MenuAction::ClearImageCache => self.clear_image_cache(),
             MenuAction::ShowFiles => {
                 self.gutters.reveal(GutterSide::Left);
                 Task::none()
