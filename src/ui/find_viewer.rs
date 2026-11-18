@@ -8,7 +8,7 @@ use crate::domain::selection::{BlockId, Selection};
 use crate::domain::tasks::{self, TaskId};
 use crate::layout::typography;
 use crate::ui::context_area::ContextArea;
-use crate::ui::images::{ImageMenu, ImageStore, Loaded, Slot};
+use crate::ui::images::{ImageMenu, ImageStore, LoadRemoteImages, Loaded, Slot};
 use crate::ui::selectable_text::{Drag, SelectableText, SelectionEvent};
 use crate::ui::syntax;
 use crate::ui::theme::Appearance;
@@ -268,7 +268,13 @@ impl<'a> FindViewer<'a> {
 
 impl<
     'a,
-    M: From<markdown::Uri> + From<SelectionEvent> + From<ImageMenu> + From<TaskToggleEvent> + 'a,
+    M: From<markdown::Uri>
+        + From<SelectionEvent>
+        + From<ImageMenu>
+        + From<TaskToggleEvent>
+        + From<LoadRemoteImages>
+        + Clone
+        + 'a,
 > markdown::Viewer<'a, M> for FindViewer<'a>
 {
     fn on_link_click(url: markdown::Uri) -> M {
@@ -396,15 +402,16 @@ impl<
         let (block, spans) = self.spans(alt, settings.style);
         let colors = self.appearance.colors;
         let radius = settings.spacing.0 / 2.0;
-        let path = self.images.and_then(|images| images.path(url));
-        // A right-click on a drawn image opens its own menu.
+        let target = self.images.and_then(|images| images.target(url));
+        // A right-click on a drawn image (local or remote) opens its own menu.
         let with_menu = |drawn: Element<'a, M>| -> Element<'a, M> {
-            match path {
-                Some(path) => {
-                    let path = path.to_path_buf();
-                    ContextArea::reporting(drawn, move || M::from(ImageMenu { path: path.clone() }))
-                        .into()
-                }
+            match target.clone() {
+                Some(target) => ContextArea::reporting(drawn, move || {
+                    M::from(ImageMenu {
+                        target: target.clone(),
+                    })
+                })
+                .into(),
                 None => drawn,
             }
         };
@@ -430,6 +437,22 @@ impl<
                 text("Loading image…")
                     .size(settings.text_size)
                     .color(colors.text_muted),
+            )
+            .width(Fill)
+            .center_x(Fill)
+            .padding(settings.spacing.0 * 3.0)
+            .class(<iced::Theme as markdown::Catalog>::code_block())
+            .into(),
+            Some(Slot::Blocked) => container(
+                column![
+                    text("Remote image not loaded")
+                        .size(settings.text_size)
+                        .color(colors.text_muted),
+                    iced::widget::button(text("Load images").size(settings.text_size * 0.9))
+                        .on_press(M::from(LoadRemoteImages)),
+                ]
+                .align_x(alignment::Horizontal::Center)
+                .spacing(settings.spacing.0),
             )
             .width(Fill)
             .center_x(Fill)

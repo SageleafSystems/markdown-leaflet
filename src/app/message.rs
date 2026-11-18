@@ -10,7 +10,7 @@ use crate::domain::tasks::TaskId;
 use crate::domain::walk::ScanRules;
 use crate::domain::workspace::{OpenError, OpenRequest, Workspace};
 use crate::gutter::{GutterSide, LeftTab, RightTab};
-use crate::ui::images::{ImageMenu, Loaded};
+use crate::ui::images::{ImageMenu, ImageTarget, Loaded};
 use crate::ui::selectable_text::SelectionEvent;
 use iced::widget::markdown;
 use std::path::PathBuf;
@@ -154,16 +154,28 @@ pub(crate) enum Message {
     HeadingLocated(Option<f32>),
     LinkClicked(markdown::Uri),
     /// An image was right-clicked; its menu opens at the position.
-    ContextImagePressed(PathBuf),
+    ContextImagePressed(ImageTarget),
     /// Open an image file with the system's default program.
     OpenImage(PathBuf),
     CopyImagePath(PathBuf),
+    /// Copies a remote image's URL to the clipboard.
+    CopyImageUrl(String),
     /// A local image finished decoding (or failed); the time identifies the file version it read.
     ImageLoaded(
         PathBuf,
         Option<std::time::SystemTime>,
         Result<Loaded, String>,
     ),
+    /// A remote image finished fetching and decoding (or failed) (issue #30).
+    RemoteImageLoaded(String, Result<Loaded, String>),
+    /// The open document's remote images are allowed to load, for this session (issue #30).
+    AllowRemoteImages,
+    /// The global "load remote images automatically" setting was flipped (issue #30).
+    ToggleLoadRemoteImages,
+    /// A right-click's "Reload Image" was chosen, for this specific local or remote image.
+    ReloadImage(ImageTarget),
+    /// A right-click's "Reload All Images" was chosen: every image of the open document.
+    ReloadAllImages,
     /// Back in the session history.
     HistoryBack,
     /// Forward in the session history.
@@ -314,7 +326,13 @@ impl From<TaskToggleEvent> for Message {
 
 impl From<ImageMenu> for Message {
     fn from(menu: ImageMenu) -> Self {
-        Self::ContextImagePressed(menu.path)
+        Self::ContextImagePressed(menu.target)
+    }
+}
+
+impl From<crate::ui::images::LoadRemoteImages> for Message {
+    fn from(_: crate::ui::images::LoadRemoteImages) -> Self {
+        Self::AllowRemoteImages
     }
 }
 

@@ -107,6 +107,16 @@ impl State {
                 items = items
                     .push(menu_divider(appearance))
                     .push(menu_row_with_hover(
+                        "Clear Image Cache",
+                        None,
+                        false,
+                        Message::MenuAction(MenuAction::ClearImageCache),
+                        Message::CloseRecentMenu,
+                        appearance,
+                    ));
+                items = items
+                    .push(menu_divider(appearance))
+                    .push(menu_row_with_hover(
                         "Quit",
                         keymap::label_for(Command::Quit, mac).as_deref(),
                         false,

@@ -131,6 +131,34 @@ fn ghost_layer(
         .into()
 }
 
+/// Each right-hand cluster sits in a well that extends `WELL_INSET` past its buttons, when
+/// `present`; otherwise `content` is returned unchanged.
+fn toolbar_well(
+    present: bool,
+    content: Element<'_, Message>,
+    appearance: theme::Appearance,
+) -> Element<'_, Message> {
+    if present {
+        icon_well(content, appearance)
+    } else {
+        content
+    }
+}
+
+/// How far a row with a well (see `toolbar_well`) grows past its buttons on that side.
+fn toolbar_well_grow(present: bool) -> f32 {
+    if present { spacing::WELL_INSET } else { 0.0 }
+}
+
+/// A row without a well gets this much right padding back, so its right edge still lines up
+/// with the rows that have one (the toolbar's own right padding is trimmed for them).
+fn toolbar_well_flush(row_inset: f32, any: f32) -> Padding {
+    Padding {
+        right: any - row_inset,
+        ..Padding::ZERO
+    }
+}
+
 /// The toolbar's right-hand controls, built together because they share one count of buttons.
 struct RightControls<'a> {
     open_with: Element<'a, Message>,
@@ -759,6 +787,143 @@ impl State {
         }
     }
 
+    /// A Stacked-density toolbar: sidebar toggle and right cluster on their own top row,
+    /// search and Open with below. Top-aligned, not centered: see the comment on
+    /// `State::left_nav_header` for why — a row mixing the toggle with a taller sibling must not
+    /// center it.
+    fn toolbar_stacked<'a>(
+        appearance: theme::Appearance,
+        sidebar_toggle: Element<'a, Message>,
+        search_widget: Element<'a, Message>,
+        right: RightControls<'a>,
+    ) -> (Element<'a, Message>, f32, f32, f32) {
+        let (r1, r2) = (right.cluster_shown, right.open_with_shown);
+        let (g1, g2) = (toolbar_well_grow(r1), toolbar_well_grow(r2));
+        let any = g1.max(g2);
+        let first_row = row![
+            sidebar_toggle,
+            Space::new().width(Fill),
+            toolbar_well(r1, right.right_cluster, appearance)
+        ]
+        .align_y(Alignment::Center)
+        .spacing(spacing::GAP);
+        let second_row = row![search_widget, toolbar_well(r2, right.open_with, appearance)]
+            .align_y(Alignment::Center)
+            .spacing(spacing::GAP - g2);
+        (
+            column![
+                container(first_row).padding(toolbar_well_flush(g1, any)),
+                container(second_row).padding(toolbar_well_flush(g2, any))
+            ]
+            .spacing(spacing::GAP - g1 - g2)
+            .into(),
+            g1,
+            g2,
+            any,
+        )
+    }
+
+    /// A TwoRow-density toolbar: sidebar toggle and the combined actions well on one row,
+    /// search below.
+    fn toolbar_two_row<'a>(
+        appearance: theme::Appearance,
+        sidebar_toggle: Element<'a, Message>,
+        search_widget: Element<'a, Message>,
+        right: RightControls<'a>,
+    ) -> (Element<'a, Message>, f32, f32, f32) {
+        let present = right.standalone_open_with || right.cluster_shown;
+        let g = toolbar_well_grow(present);
+        let actions = row![]
+            .extend(right.standalone_open_with.then_some(right.open_with))
+            .extend(right.cluster_shown.then_some(right.right_cluster))
+            .spacing(0)
+            .align_y(Alignment::Start);
+        let first_row = row![
+            sidebar_toggle,
+            Space::new().width(Fill),
+            toolbar_well(present, actions.into(), appearance)
+        ]
+        .align_y(Alignment::Center)
+        .spacing(spacing::GAP);
+        (
+            column![
+                first_row,
+                container(search_widget).padding(toolbar_well_flush(0.0, g))
+            ]
+            .spacing(spacing::GAP - g)
+            .into(),
+            g,
+            0.0,
+            g,
+        )
+    }
+
+    /// A Full-density toolbar: one row sharing the left cluster, a title/search slot, and the
+    /// actions well.
+    fn toolbar_full<'a>(
+        &'a self,
+        appearance: theme::Appearance,
+        sidebar_toggle: Element<'a, Message>,
+        search_widget: Element<'a, Message>,
+        right: RightControls<'a>,
+        files_active: bool,
+    ) -> (Element<'a, Message>, f32, f32, f32) {
+        let present = right.standalone_open_with || right.cluster_shown;
+        let g = toolbar_well_grow(present);
+        let actions = row![]
+            .extend(right.standalone_open_with.then_some(right.open_with))
+            .extend(right.cluster_shown.then_some(right.right_cluster))
+            .spacing(0)
+            .align_y(Alignment::Start);
+        // The title and the search share one slot: the title at its start, the search at
+        // its end, and focusing the search grows it over the room the title gives up.
+        let slot: Element<'a, Message> = if matches!(self.mode, Mode::Folder { .. }) {
+            TitleSearch::new(
+                self.toolbar_title(),
+                search_widget,
+                self.search_expand.value(),
+                spacing::SEARCH_WIDTH,
+                spacing::TITLE_MAX_WIDTH,
+                spacing::GAP,
+            )
+            .into()
+        } else {
+            Space::new().width(Fill).into()
+        };
+        // The gaps between the three are explicit, not row spacing, so that nothing is
+        // left between the open left card and the title once the cluster is gone.
+        let gap = spacing::GAP - g;
+        let left_slot: Element<'a, Message> = match self.gutters.toolbar_fade(GutterSide::Left) {
+            // Mid-slide the cluster stays in the row, hidden, collapsing with its
+            // gap (the visible copy is `toolbar_ghost`), so the title glides
+            // instead of jumping by the cluster's width.
+            Some(visibility) => {
+                let cluster = row![self.left_cluster(), Space::new().width(gap),];
+                Collapse::new(self.faded(cluster, 0.0), visibility).into()
+            }
+            // Open at rest: the card holds these buttons, and takes no gap.
+            _ if files_active => Space::new().into(),
+            // Closed: unlike the docked card's bordered edge, there's no well
+            // behind this cluster, so it needs a wider gap to read as a separate
+            // group from the title rather than crowding it.
+            _ => row![sidebar_toggle, Space::new().width(spacing::GAP_SECTION - g)].into(),
+        };
+        (
+            row![
+                left_slot,
+                slot,
+                Space::new().width(gap),
+                toolbar_well(present, actions.into(), appearance),
+            ]
+            .align_y(Alignment::Center)
+            .spacing(0)
+            .into(),
+            g,
+            g,
+            g,
+        )
+    }
+
     /// The unified toolbar: gutter toggles and a cluster
     /// of actions (search, Open With, share) mirroring a
     /// native macOS window's title-bar toolbar.
@@ -787,149 +952,24 @@ impl State {
         // Theme and font are app-wide, so they stay in the toolbar even while the right card is
         // open. The document actions (Open with, copy path, the card's toggle) collapse into the
         // card's header (`State::right_gutter_header`) once it opens.
-        let RightControls {
-            open_with,
-            right_cluster,
-            cluster_shown,
-            open_with_shown,
-            standalone_open_with,
-        } = self.toolbar_right_controls(plan.toolbar, has_document, right_showing, right_fade);
-
-        // Each right-hand cluster sits in a well that extends `WELL_INSET` past its buttons. The
-        // trims below put the buttons back where they were without the well; `row_inset` is how far
-        // a row grows on each of its sides.
-        fn well(
-            present: bool,
-            content: Element<'_, Message>,
-            appearance: theme::Appearance,
-        ) -> Element<'_, Message> {
-            if present {
-                icon_well(content, appearance)
-            } else {
-                content
-            }
-        }
-        let inset = spacing::WELL_INSET;
-        let grow = |present: bool| if present { inset } else { 0.0 };
-        // A row without a well gets this much right padding back, so its right edge still lines
-        // up with the rows that have one (the toolbar's own right padding is trimmed for them).
-        let flush = |row_inset: f32, any: f32| Padding {
-            right: any - row_inset,
-            ..Padding::ZERO
-        };
+        let right =
+            self.toolbar_right_controls(plan.toolbar, has_document, right_showing, right_fade);
 
         let (content, top_trim, bottom_trim, right_trim): (Element<'_, Message>, f32, f32, f32) =
             match plan.toolbar {
                 ToolbarDensity::Stacked => {
-                    // Top-aligned, not centered: see the comment on `State::left_nav_header` for why
-                    // — a row mixing the toggle with a taller sibling must not center it.
-                    let (r1, r2) = (cluster_shown, open_with_shown);
-                    let (g1, g2) = (grow(r1), grow(r2));
-                    let any = g1.max(g2);
-                    let first_row = row![
-                        sidebar_toggle,
-                        Space::new().width(Fill),
-                        well(r1, right_cluster, appearance)
-                    ]
-                    .align_y(Alignment::Center)
-                    .spacing(spacing::GAP);
-                    let second_row = row![search_widget, well(r2, open_with, appearance)]
-                        .align_y(Alignment::Center)
-                        .spacing(spacing::GAP - g2);
-                    (
-                        column![
-                            container(first_row).padding(flush(g1, any)),
-                            container(second_row).padding(flush(g2, any))
-                        ]
-                        .spacing(spacing::GAP - g1 - g2)
-                        .into(),
-                        g1,
-                        g2,
-                        any,
-                    )
+                    Self::toolbar_stacked(appearance, sidebar_toggle, search_widget, right)
                 }
                 ToolbarDensity::TwoRow => {
-                    let present = standalone_open_with || cluster_shown;
-                    let g = grow(present);
-                    let actions = row![]
-                        .extend(standalone_open_with.then_some(open_with))
-                        .extend(cluster_shown.then_some(right_cluster))
-                        .spacing(0)
-                        .align_y(Alignment::Start);
-                    let first_row = row![
-                        sidebar_toggle,
-                        Space::new().width(Fill),
-                        well(present, actions.into(), appearance)
-                    ]
-                    .align_y(Alignment::Center)
-                    .spacing(spacing::GAP);
-                    (
-                        column![first_row, container(search_widget).padding(flush(0.0, g))]
-                            .spacing(spacing::GAP - g)
-                            .into(),
-                        g,
-                        0.0,
-                        g,
-                    )
+                    Self::toolbar_two_row(appearance, sidebar_toggle, search_widget, right)
                 }
-                ToolbarDensity::Full => {
-                    let present = standalone_open_with || cluster_shown;
-                    let g = grow(present);
-                    let actions = row![]
-                        .extend(standalone_open_with.then_some(open_with))
-                        .extend(cluster_shown.then_some(right_cluster))
-                        .spacing(0)
-                        .align_y(Alignment::Start);
-                    // The title and the search share one slot: the title at its start, the search at
-                    // its end, and focusing the search grows it over the room the title gives up.
-                    let slot: Element<'_, Message> = if matches!(self.mode, Mode::Folder { .. }) {
-                        TitleSearch::new(
-                            self.toolbar_title(),
-                            search_widget,
-                            self.search_expand.value(),
-                            spacing::SEARCH_WIDTH,
-                            spacing::TITLE_MAX_WIDTH,
-                            spacing::GAP,
-                        )
-                        .into()
-                    } else {
-                        Space::new().width(Fill).into()
-                    };
-                    // The gaps between the three are explicit, not row spacing, so that nothing is
-                    // left between the open left card and the title once the cluster is gone.
-                    let gap = spacing::GAP - g;
-                    let left_slot: Element<'_, Message> =
-                        match self.gutters.toolbar_fade(GutterSide::Left) {
-                            // Mid-slide the cluster stays in the row, hidden, collapsing with its
-                            // gap (the visible copy is `toolbar_ghost`), so the title glides
-                            // instead of jumping by the cluster's width.
-                            Some(visibility) => {
-                                let cluster = row![self.left_cluster(), Space::new().width(gap),];
-                                Collapse::new(self.faded(cluster, 0.0), visibility).into()
-                            }
-                            // Open at rest: the card holds these buttons, and takes no gap.
-                            _ if files_active => Space::new().into(),
-                            // Closed: unlike the docked card's bordered edge, there's no well
-                            // behind this cluster, so it needs a wider gap to read as a separate
-                            // group from the title rather than crowding it.
-                            _ => row![sidebar_toggle, Space::new().width(spacing::GAP_SECTION - g)]
-                                .into(),
-                        };
-                    (
-                        row![
-                            left_slot,
-                            slot,
-                            Space::new().width(gap),
-                            well(present, actions.into(), appearance),
-                        ]
-                        .align_y(Alignment::Center)
-                        .spacing(0)
-                        .into(),
-                        g,
-                        g,
-                        g,
-                    )
-                }
+                ToolbarDensity::Full => self.toolbar_full(
+                    appearance,
+                    sidebar_toggle,
+                    search_widget,
+                    right,
+                    files_active,
+                ),
             };
 
         // Reserve, on each side that has an open gutter, the width its floating card takes (the

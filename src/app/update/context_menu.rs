@@ -10,6 +10,7 @@ use crate::config::{AppearanceChoice, FontChoice};
 use crate::domain::create;
 use crate::domain::editors::EDITORS;
 use crate::domain::stats::StatsFormat;
+use crate::ui::images::ImageTarget;
 use crate::ui::{anchor_area, icons};
 use iced::Task;
 use iced::widget::markdown;
@@ -22,8 +23,8 @@ impl State {
                 self.menus.context_link = Some(uri);
                 Task::none()
             }
-            Message::ContextImagePressed(path) => {
-                self.menus.context_image = Some(path);
+            Message::ContextImagePressed(target) => {
+                self.menus.context_image = Some(target);
                 Task::none()
             }
             Message::OpenContextMenu(target, position) => {
@@ -46,11 +47,12 @@ impl State {
                         Some(root) => new_entries(root),
                         None => return Task::none(),
                     },
-                    (ContextTarget::Preview, Some(path)) => image_entries(path),
+                    (ContextTarget::Preview, Some(image_target)) => image_entries(image_target),
                     (ContextTarget::Preview, None) => preview_entries(
                         link,
                         self.selected_text().is_some(),
                         !self.leaves.is_empty(),
+                        self.config.preview.load_remote_images,
                     ),
                 };
                 // Every menu in the file nav can turn text files on or off (issue #79).
@@ -137,16 +139,11 @@ fn item(
     }
 }
 
-/// The "Show Text Files" row at the foot of the nav menus (issue #79): checked, and reading
-/// "Hide Text Files", while text files are listed.
+/// The "Include Text Files" row at the foot of the nav menus (issue #79): the checkmark, not
+/// the label, shows whether text files are listed.
 fn show_text_entry(shown: bool) -> ContextEntry {
     ContextEntry::Item {
-        label: if shown {
-            "Hide Text Files (.txt)"
-        } else {
-            "Show Text Files (.txt)"
-        }
-        .into(),
+        label: "Include Text Files (.txt)".into(),
         // No icon: a row only draws its checkmark in the icon's place.
         icon: None,
         shortcut: None,
@@ -376,20 +373,44 @@ fn metrics_format_entries(current: StatsFormat) -> Vec<ContextEntry> {
         .collect()
 }
 
-/// The menu for a right-clicked image.
-fn image_entries(path: PathBuf) -> Vec<ContextEntry> {
-    vec![
-        item(
-            "Open Image",
-            icons::IMAGE,
-            None,
-            Some(Message::OpenImage(path.clone())),
-        ),
-        item(
-            "Copy Image Path",
+/// The menu for a right-clicked image: a local image keeps its file actions, a remote one gets
+/// its URL instead; both get a reload action and the document-wide one beside it.
+fn image_entries(target: ImageTarget) -> Vec<ContextEntry> {
+    let mut entries = match &target {
+        ImageTarget::Local(path) => vec![
+            item(
+                "Open Image",
+                icons::IMAGE,
+                None,
+                Some(Message::OpenImage(path.clone())),
+            ),
+            item(
+                "Copy Image Path",
+                icons::COPY,
+                None,
+                Some(Message::CopyImagePath(path.clone())),
+            ),
+        ],
+        ImageTarget::Remote(url) => vec![item(
+            "Copy Image URL",
             icons::COPY,
             None,
-            Some(Message::CopyImagePath(path)),
+            Some(Message::CopyImageUrl(url.clone())),
+        )],
+    };
+    entries.extend([
+        ContextEntry::Divider,
+        item(
+            "Reload Image",
+            icons::REFRESH,
+            None,
+            Some(Message::ReloadImage(target)),
+        ),
+        item(
+            "Reload All Images",
+            icons::REFRESH,
+            None,
+            Some(Message::ReloadAllImages),
         ),
         ContextEntry::Divider,
         item(
@@ -398,7 +419,8 @@ fn image_entries(path: PathBuf) -> Vec<ContextEntry> {
             None,
             Some(Message::CopySource),
         ),
-    ]
+    ]);
+    entries
 }
 
 /// The preview's menu. Selection items are disabled without a selection;
@@ -407,6 +429,7 @@ fn preview_entries(
     link: Option<markdown::Uri>,
     has_selection: bool,
     has_text: bool,
+    load_remote_images: bool,
 ) -> Vec<ContextEntry> {
     let mut entries = vec![
         item(
@@ -453,8 +476,24 @@ fn preview_entries(
             None,
             Some(Message::CopySource),
         ),
+        ContextEntry::Divider,
+        load_remote_images_entry(load_remote_images),
     ]);
     entries
+}
+
+/// The "Autoload Remote Images" row at the foot of the preview menu (issue #30): checked while the
+/// global setting is on. A static label, like `ToggleMinimap`'s "Show Minimap", so it never
+/// overflows the menu's width the way a state-flipping sentence can.
+fn load_remote_images_entry(enabled: bool) -> ContextEntry {
+    ContextEntry::Item {
+        label: "Autoload Remote Images".into(),
+        icon: None,
+        shortcut: None,
+        checked: enabled,
+        message: Some(Message::ToggleLoadRemoteImages),
+        info: None,
+    }
 }
 
 #[cfg(test)]
@@ -581,12 +620,31 @@ mod tests {
 
     #[test]
     fn image_menu_opens_and_copies_the_path() {
-        let entries = image_entries(PathBuf::from("/tmp/a.png"));
+        let entries = image_entries(ImageTarget::Local(PathBuf::from("/tmp/a.png")));
         assert_eq!(
             labels(&entries),
             vec![
                 ("Open Image", true),
                 ("Copy Image Path", true),
+                ("—", false),
+                ("Reload Image", true),
+                ("Reload All Images", true),
+                ("—", false),
+                ("Copy Markdown Source", true),
+            ]
+        );
+    }
+
+    #[test]
+    fn remote_image_menu_copies_the_url_instead_of_opening() {
+        let entries = image_entries(ImageTarget::Remote("https://x.test/a.png".into()));
+        assert_eq!(
+            labels(&entries),
+            vec![
+                ("Copy Image URL", true),
+                ("—", false),
+                ("Reload Image", true),
+                ("Reload All Images", true),
                 ("—", false),
                 ("Copy Markdown Source", true),
             ]
@@ -596,20 +654,22 @@ mod tests {
     #[test]
     fn preview_menu_disables_selection_items_without_a_selection() {
         assert_eq!(
-            labels(&preview_entries(None, false, true)),
+            labels(&preview_entries(None, false, true, false)),
             vec![
                 ("Copy", false),
                 ("Select All", true),
                 ("Find Selection", false),
                 ("—", false),
                 ("Copy Markdown Source", true),
+                ("—", false),
+                ("Autoload Remote Images", true),
             ]
         );
     }
 
     #[test]
     fn preview_menu_adds_link_items_for_a_link() {
-        let entries = preview_entries(Some("https://example.com".into()), true, true);
+        let entries = preview_entries(Some("https://example.com".into()), true, true, false);
         assert_eq!(
             labels(&entries)[..6],
             [
@@ -649,7 +709,9 @@ mod tests {
     #[test]
     fn a_right_clicked_image_opens_the_image_menu_once() {
         let mut state = State::blank();
-        let _ = state.update(Message::ContextImagePressed(PathBuf::from("/tmp/a.png")));
+        let _ = state.update(Message::ContextImagePressed(ImageTarget::Local(
+            PathBuf::from("/tmp/a.png"),
+        )));
         let _ = state.update(Message::OpenContextMenu(
             ContextTarget::Preview,
             iced::Point::ORIGIN,
@@ -701,8 +763,7 @@ mod tests {
             assert!(matches!(
                 menu.entries.last(),
                 Some(ContextEntry::Item { label, icon: None, checked, message: Some(Message::ToggleShowTextFiles), .. })
-                    if label.as_ref() == if shown { "Hide Text Files (.txt)" } else { "Show Text Files (.txt)" }
-                        && *checked == shown
+                    if label.as_ref() == "Include Text Files (.txt)" && *checked == shown
             ));
             assert!(matches!(
                 menu.entries[menu.entries.len() - 2],

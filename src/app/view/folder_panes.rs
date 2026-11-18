@@ -49,6 +49,17 @@ pub(crate) struct CardSlot {
     pub width: f32,
 }
 
+/// The left/right sidebars, each already wrapped in its floating card where the plan docks or
+/// overlays it, plus what `folder_panes` needs to reserve room for a docked one.
+struct FolderOverlays<'a> {
+    left: Option<Element<'a, Message>>,
+    right: Option<Element<'a, Message>>,
+    left_docked: bool,
+    right_docked: bool,
+    left_width: Option<f32>,
+    right_width: Option<f32>,
+}
+
 impl State {
     /// The card to draw for `side`: the plan's, or the one still sliding out after the plan
     /// hid it. `None` when there is nothing to draw.
@@ -398,14 +409,15 @@ impl State {
         }
     }
 
-    pub(crate) fn folder_panes<'a>(
+    /// The left (files/recent) and right (outline/inspector) sidebar contents, before either is
+    /// wrapped in a floating card.
+    fn folder_sidebars<'a>(
         &'a self,
         root: &'a Path,
         files: &'a [PathBuf],
         query: &'a str,
         selected: Option<&'a Document>,
-    ) -> PanelBody<'a> {
-        let plan = self.layout_plan();
+    ) -> (Element<'a, Message>, Element<'a, Message>) {
         let left: Element<'a, Message> = if self.gutters.left_tab == LeftTab::Recent {
             self.recent_panel()
         } else {
@@ -435,7 +447,22 @@ impl State {
                 },
             )
         };
-        let detail: Element<'_, Message> = match selected {
+        (left, right)
+    }
+
+    /// The selected document's preview or source, a "No matches" placeholder while a folder
+    /// search comes up empty (issue #98), or the usual placeholder otherwise.
+    fn folder_detail<'a>(
+        &'a self,
+        plan: &LayoutPlan,
+        root: &Path,
+        files: &[PathBuf],
+        query: &str,
+        selected: Option<&'a Document>,
+    ) -> Element<'a, Message> {
+        let searching_blank =
+            !query.trim().is_empty() && matching_files(root, files, query).is_empty();
+        match selected.filter(|_| !searching_blank) {
             Some(doc) => {
                 let mut preview = column![].height(Fill);
                 if self.find.visible {
@@ -452,7 +479,7 @@ impl State {
                 preview = preview.push(match self.document_view {
                     DocumentView::Preview => {
                         let scroller = render_markdown(
-                            &doc.items,
+                            (&doc.items, &doc.raw),
                             self.appearance,
                             &self.find,
                             self.selection,
@@ -489,7 +516,9 @@ impl State {
                 container(preview).width(Fill).height(Fill).into()
             }
             None => center(
-                text(if files.is_empty() {
+                text(if searching_blank {
+                    "No matches"
+                } else if files.is_empty() {
                     "Choose another folder with Markdown files."
                 } else {
                     "Select a file from the sidebar."
@@ -497,13 +526,22 @@ impl State {
                 .color(theme::colors(self.appearance).text_muted),
             )
             .into(),
-        };
-        // Only Files (left) ever takes `Strip`, and only the right gutter
-        // ever takes `Overlay` (see `layout::plan`), so each side needs its
-        // own card logic rather than a shared "the one overlay side" branch.
-        // A side the plan has already hidden is still drawn, sliding out, until it is gone.
-        let left_slot = self.card_slot(&plan, GutterSide::Left);
-        let right_slot = self.card_slot(&plan, GutterSide::Right);
+        }
+    }
+
+    /// Wraps `left`/`right` in a floating gutter card wherever the plan docks or overlays them.
+    /// Only Files (left) ever takes `Strip`, and only the right gutter ever takes `Overlay` (see
+    /// `layout::plan`), so each side needs its own card logic rather than a shared "the one
+    /// overlay side" branch. A side the plan has already hidden is still drawn, sliding out,
+    /// until it is gone.
+    fn folder_overlays<'a>(
+        &'a self,
+        plan: &LayoutPlan,
+        left: Element<'a, Message>,
+        right: Element<'a, Message>,
+    ) -> FolderOverlays<'a> {
+        let left_slot = self.card_slot(plan, GutterSide::Left);
+        let right_slot = self.card_slot(plan, GutterSide::Right);
         let left_overlay = left_slot
             .filter(|slot| slot.placement == Placement::Docked)
             .map(|slot| {
@@ -552,20 +590,41 @@ impl State {
         let right_overlay = right_slot
             .zip(right_overlay)
             .map(|(_, card)| self.slid_card(card, GutterSide::Right));
+        FolderOverlays {
+            left: left_overlay,
+            right: right_overlay,
+            left_docked: left_slot.is_some_and(|slot| slot.placement == Placement::Docked),
+            right_docked: right_slot.is_some_and(|slot| slot.placement == Placement::Docked),
+            left_width: left_slot.map(|slot| slot.width),
+            right_width: right_slot.map(|slot| slot.width),
+        }
+    }
 
-        let left_docked = left_slot.is_some_and(|slot| slot.placement == Placement::Docked);
-        let right_docked = right_slot.is_some_and(|slot| slot.placement == Placement::Docked);
+    pub(crate) fn folder_panes<'a>(
+        &'a self,
+        root: &'a Path,
+        files: &'a [PathBuf],
+        query: &'a str,
+        selected: Option<&'a Document>,
+    ) -> PanelBody<'a> {
+        let plan = self.layout_plan();
+        let (left, right) = self.folder_sidebars(root, files, query, selected);
+        let detail = self.folder_detail(&plan, root, files, query, selected);
+        let overlays = self.folder_overlays(&plan, left, right);
+
         let mut panels = row![];
-        if let Some(slot) = left_slot.filter(|_| left_docked) {
+        if overlays.left_docked {
             let progress = self.gutters.slide_progress(GutterSide::Left);
-            panels = panels
-                .push(Space::new().width((slot.width + budget::gutter_overhead()) * progress));
+            let width = overlays.left_width.unwrap_or_default();
+            panels =
+                panels.push(Space::new().width((width + budget::gutter_overhead()) * progress));
         }
         panels = panels.push(container(detail).width(Fill));
-        if let Some(slot) = right_slot.filter(|_| right_docked) {
+        if overlays.right_docked {
             let progress = self.gutters.slide_progress(GutterSide::Right);
-            panels = panels
-                .push(Space::new().width((slot.width + budget::gutter_overhead()) * progress));
+            let width = overlays.right_width.unwrap_or_default();
+            panels =
+                panels.push(Space::new().width((width + budget::gutter_overhead()) * progress));
         }
         let content: Element<'a, Message> = if plan.left == Placement::Strip {
             column![self.mini_nav(root, files, query, selected), panels].into()
@@ -574,8 +633,8 @@ impl State {
         };
         PanelBody {
             content,
-            left_overlay,
-            right_overlay,
+            left_overlay: overlays.left,
+            right_overlay: overlays.right,
         }
     }
 
