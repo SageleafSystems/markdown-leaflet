@@ -19,7 +19,7 @@ fn main() {
 fn build_rev() -> String {
     let dir = env!("CARGO_MANIFEST_DIR");
     let Ok(output) = Command::new("git")
-        .args(["rev-parse", "--short=7", "HEAD"])
+        .args(["rev-parse", "--short=8", "HEAD"])
         .current_dir(dir)
         .output()
     else {

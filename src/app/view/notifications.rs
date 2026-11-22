@@ -20,13 +20,17 @@ impl State {
         let colors = theme::colors(appearance);
         let mut stack = column![].spacing(spacing::units(1.0));
         for notification in &self.notifications {
-            let mut content = row![
-                text(notification.message.clone())
-                    .size(chrome_size(13.0))
-                    .width(Fill)
-            ]
-            .spacing(spacing::GAP)
-            .align_y(Alignment::Center);
+            let mut body = column![text(notification.message.clone()).size(chrome_size(13.0))]
+                .spacing(spacing::HALF)
+                .width(Fill);
+            if let Some(detail) = &notification.detail {
+                body = body.push(
+                    text(detail.clone())
+                        .size(chrome_size(12.0))
+                        .color(colors.text_muted),
+                );
+            }
+            let mut content = row![body].spacing(spacing::GAP).align_y(Alignment::Center);
             if let Some((label, action)) = &notification.action {
                 content = content.push(
                     button(text(*label).size(chrome_size(13.0)))

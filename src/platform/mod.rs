@@ -7,3 +7,4 @@ pub mod macos_open;
 #[cfg(target_os = "macos")]
 pub mod native_menu;
 pub mod opener;
+pub mod path_install;

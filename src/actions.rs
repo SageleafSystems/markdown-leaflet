@@ -15,6 +15,9 @@ pub enum MenuAction {
     /// Deletes the on-disk cache of fetched remote images and refetches whatever's showing
     /// (issue #30 follow-up).
     ClearImageCache,
+    /// Adds or removes the command-line link, whichever `State::cli_installed` says is next
+    /// (issues #89, #104).
+    TogglePathInstall,
     ShowFiles,
     ShowOutline,
     ShowDetails,
@@ -41,6 +44,7 @@ impl std::fmt::Display for MenuAction {
             Self::Recent(item) => return f.write_str(&item.compact_label()),
             Self::CloseCurrent => "Close Current",
             Self::ClearImageCache => "Clear Image Cache",
+            Self::TogglePathInstall => "Add to PATH",
             Self::ShowFiles => "Show Files",
             Self::ShowOutline => "Show Outline",
             Self::ShowDetails => "Show Details",

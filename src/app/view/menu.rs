@@ -241,6 +241,18 @@ impl State {
                     ))
                     .push(menu_divider(appearance))
                     .push(menu_row(
+                        if self.cli_installed {
+                            "Remove from PATH"
+                        } else {
+                            "Add to PATH"
+                        },
+                        None,
+                        false,
+                        Some(Message::MenuAction(MenuAction::TogglePathInstall)),
+                        appearance,
+                    ))
+                    .push(menu_divider(appearance))
+                    .push(menu_row(
                         "About Markdown Leaflet",
                         None,
                         false,

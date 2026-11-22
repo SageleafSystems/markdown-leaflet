@@ -13,6 +13,7 @@ struct NativeMenu {
     _menu: Menu,
     recent: Submenu,
     recent_items: Vec<MenuItem>,
+    path_item: MenuItem,
 }
 
 thread_local! {
@@ -191,12 +192,16 @@ pub fn install(recents: &[RecentItem]) {
             "Keyboard Shortcuts",
             Command::ShowShortcuts,
         ))?;
+        help.append(&PredefinedMenuItem::separator())?;
+        let path_item = item("toggle_path", path_label(crate::command::cli_installed()));
+        help.append(&path_item)?;
         menu.append(&help)?;
         menu.init_for_nsapp();
         Ok(NativeMenu {
             _menu: menu,
             recent,
             recent_items: Vec::new(),
+            path_item,
         })
     })();
     match result {
@@ -206,6 +211,23 @@ pub fn install(recents: &[RecentItem]) {
         }
         Err(error) => eprintln!("Could not install macOS menu: {error}"),
     }
+}
+
+fn path_label(installed: bool) -> &'static str {
+    if installed {
+        "Remove from PATH"
+    } else {
+        "Add to PATH"
+    }
+}
+
+/// Relabels the Help menu's PATH item after it is toggled.
+pub fn set_path_installed(installed: bool) {
+    MENU.with(|slot| {
+        if let Some(native) = slot.borrow().as_ref() {
+            native.path_item.set_text(path_label(installed));
+        }
+    });
 }
 
 pub fn refresh(recents: &[RecentItem]) {
@@ -258,6 +280,7 @@ pub fn next_action(recents: &[RecentItem]) -> Option<MenuAction> {
         "reload_theme" => MenuAction::ReloadTheme,
         "ask_external_links" => MenuAction::AskAboutExternalLinks,
         "shortcuts" => MenuAction::Shortcuts,
+        "toggle_path" => MenuAction::TogglePathInstall,
         _ => {
             let index = id.strip_prefix("recent:")?.parse::<usize>().ok()?;
             MenuAction::Recent(recents.get(index)?.clone())

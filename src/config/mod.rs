@@ -28,20 +28,12 @@ impl<'de> serde::Deserialize<'de> for AppearanceChoice {
         D: serde::Deserializer<'de>,
     {
         let raw = String::deserialize(deserializer)?;
-        Ok(match raw.as_str() {
-            "system" => Self::System,
-            "slate" => Self::Slate,
-            "harbor" => Self::Harbor,
-            "nightfall" => Self::Nightfall,
-            "linen" => Self::Linen,
-            "paper" => Self::Paper,
-            _ => {
-                println!(
-                    "markdown-leaflet: unrecognized theme.appearance {raw:?}, falling back to System"
-                );
-                Self::System
-            }
-        })
+        Ok(Self::from_name(&raw).unwrap_or_else(|| {
+            println!(
+                "markdown-leaflet: unrecognized theme.appearance {raw:?}, falling back to System"
+            );
+            Self::System
+        }))
     }
 }
 
@@ -73,7 +65,13 @@ impl AppearanceChoice {
         }
     }
 
-    fn as_str(self) -> &'static str {
+    /// The choice named `name` (the config-file spelling), if there is one.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|choice| choice.as_str() == name)
+    }
+
+    /// The config-file spelling, which `--theme` also takes.
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::System => "system",
             Self::Slate => "slate",

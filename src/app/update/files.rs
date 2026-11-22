@@ -139,6 +139,7 @@ impl State {
         if generation != self.nav.load_generation {
             return Task::none();
         }
+        self.nav.loading = false;
         let Some(result) = loaded.take() else {
             return Task::none();
         };
@@ -468,6 +469,17 @@ mod tests {
             path: path.to_path_buf(),
             selected: None,
         }
+    }
+
+    #[test]
+    fn selecting_a_file_flags_the_load_and_clears_it_once_loaded() {
+        let (mut state, dir) = open_folder_state("loading-flag");
+        let _ = state.update(Message::FileSelected(dir.join("b.md")));
+        assert!(state.nav.loading, "a load is now in flight");
+        let doc = Document::open(dir.join("b.md")).unwrap();
+        let loaded = LoadedDocument::ready(Ok(doc));
+        let _ = state.document_loaded(state.nav.load_generation, loaded);
+        assert!(!state.nav.loading, "the completed load clears the flag");
     }
 
     #[test]
