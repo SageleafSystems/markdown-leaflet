@@ -10,7 +10,7 @@ use crate::app::{
 };
 use crate::domain::document::Document;
 use crate::domain::document::DocumentKind;
-use crate::domain::folder::{FolderNode, is_highlighted, matching_files, parent_key};
+use crate::domain::folder::{FolderNode, FolderStats, is_highlighted, matching_files, parent_key};
 use crate::domain::minimap::Marks;
 use crate::gutter::{GutterSide, LeftTab, RightTab};
 use crate::layout::spacing;
@@ -25,8 +25,8 @@ use crate::ui::slide::{Edge, SlideLayer};
 use crate::ui::theme::Appearance;
 use crate::ui::{icons, theme};
 use iced::widget::{
-    Column, Space, button, center, column, container, row, scrollable, stack, text, text_input,
-    tooltip,
+    Column, Space, button, center, column, container, row, scrollable, stack, svg, text,
+    text_input, tooltip,
 };
 use iced::{Alignment, Element, Fill, Length, Padding};
 use std::path::{Path, PathBuf};
@@ -189,7 +189,7 @@ impl State {
     ) -> Column<'static, Message> {
         let colors = theme::colors(self.appearance);
         let mut rows = column![].spacing(spacing::list::TREE_ROW_GAP);
-        for (name, child) in &node.folders {
+        for (name, child) in node.sorted_folders() {
             let child_path = path.join(name);
             let expanded = self.nav.expanded.contains(&child_path);
             let chevron = if expanded {
@@ -451,7 +451,10 @@ impl State {
     }
 
     /// The selected document's preview or source, a "No matches" placeholder while a folder
-    /// search comes up empty (issue #98), or the usual placeholder otherwise.
+    /// search comes up empty (issue #98), a loading indicator while a file is opening (or
+    /// `MARKDOWN_LEAFLET_DEMO_LOADING` forces it on, debug builds only), the highlighted folder's
+    /// stats when the nav cursor sits on a folder rather than a file (issue #103), or the usual
+    /// placeholder otherwise.
     fn folder_detail<'a>(
         &'a self,
         plan: &LayoutPlan,
@@ -460,8 +463,35 @@ impl State {
         query: &str,
         selected: Option<&'a Document>,
     ) -> Element<'a, Message> {
+        #[cfg(debug_assertions)]
+        if State::demo_loading() {
+            return self.loading_indicator();
+        }
         let searching_blank =
             !query.trim().is_empty() && matching_files(root, files, query).is_empty();
+        if selected.is_none() && !searching_blank {
+            // A file load is in flight, or the nav cursor already sits on a file and is only
+            // waiting out the keyboard debounce before one starts (`move_nav_selection`): either
+            // way there is no older document left to keep showing, so the leaf mark stands in
+            // rather than flashing "Select a file" first (issue #103).
+            let cursor_targets_file = self
+                .nav
+                .cursor
+                .as_deref()
+                .is_some_and(|cursor| files.iter().any(|file| file.as_path() == cursor));
+            if self.nav.loading || cursor_targets_file {
+                return self.loading_indicator();
+            }
+            let cursor_folder = self.nav.cursor.as_deref().and_then(|cursor| {
+                let stats = FolderNode::from_files(root, files)
+                    .find(root, cursor)?
+                    .stats();
+                Some((cursor, stats))
+            });
+            if let Some((cursor, stats)) = cursor_folder {
+                return self.folder_stats_panel(cursor, stats);
+            }
+        }
         match selected.filter(|_| !searching_blank) {
             Some(doc) => {
                 let mut preview = column![].height(Fill);
@@ -527,6 +557,60 @@ impl State {
             )
             .into(),
         }
+    }
+
+    /// What the preview shows for a folder highlighted in the nav instead of an open file
+    /// (issue #103): its name and how much is inside it, so the pane isn't simply blank.
+    fn folder_stats_panel<'a>(&'a self, path: &Path, stats: FolderStats) -> Element<'a, Message> {
+        let colors = theme::colors(self.appearance);
+        let name = path.file_name().map_or_else(
+            || path.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        let plural = |count: usize, word: &str| {
+            format!("{count} {word}{}", if count == 1 { "" } else { "s" })
+        };
+        center(
+            column![
+                svg_icon(icons::FOLDER, colors.folder_icon, 32.0),
+                text(name).size(chrome_size(15.0)).color(colors.text),
+                text(plural(stats.direct_folders, "subfolder"))
+                    .size(chrome_size(12.0))
+                    .color(colors.text_muted),
+                text(plural(stats.direct_files, "file"))
+                    .size(chrome_size(12.0))
+                    .color(colors.text_muted),
+                text(format!(
+                    "{} total, {} Markdown",
+                    plural(stats.total_files, "file"),
+                    stats.markdown_files
+                ))
+                .size(chrome_size(12.0))
+                .color(colors.text_muted),
+            ]
+            .spacing(spacing::GAP)
+            .align_x(Alignment::Center),
+        )
+        .into()
+    }
+
+    /// The app's own leaf mark, shown while a file loads with nothing older left to display
+    /// (issue #103), instead of the "Select a file" placeholder flashing for an instant.
+    fn loading_indicator(&self) -> Element<'_, Message> {
+        let handle = svg::Handle::from_memory(
+            include_bytes!("../../../assets/brand/markdown-leaflet-icon-small.svg").as_slice(),
+        );
+        center(
+            column![
+                svg(handle).width(40).height(40),
+                text("Loading…")
+                    .size(chrome_size(12.0))
+                    .color(theme::colors(self.appearance).text_muted),
+            ]
+            .spacing(spacing::GAP)
+            .align_x(Alignment::Center),
+        )
+        .into()
     }
 
     /// Wraps `left`/`right` in a floating gutter card wherever the plan docks or overlays them.

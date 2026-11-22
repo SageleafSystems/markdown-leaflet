@@ -79,6 +79,10 @@ fn window_settings(icon: iced::window::Icon) -> iced::window::Settings {
 /// does not report until the first resize.
 fn boot() -> (State, iced::Task<Message>) {
     let mut state = State::new();
+    #[cfg(debug_assertions)]
+    {
+        state.error = State::demo_error();
+    }
     let open = State::startup_request()
         .map_or_else(iced::Task::none, |request| state.request_open(request));
     let size = iced::window::oldest()

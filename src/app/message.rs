@@ -42,6 +42,12 @@ impl LoadedDocument {
     pub(crate) fn take(&self) -> Option<Result<Document, DocumentError>> {
         self.0.lock().ok()?.take()
     }
+
+    /// An already-resolved load, so a test can drive `document_loaded` without a runtime.
+    #[cfg(test)]
+    pub(crate) fn ready(result: Result<Document, DocumentError>) -> Self {
+        Self(Arc::new(Mutex::new(Some(result))))
+    }
 }
 
 /// A workspace opened off the interface thread: the scan and the document read can take long on a

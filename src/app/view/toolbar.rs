@@ -787,26 +787,31 @@ impl State {
         }
     }
 
-    /// A Stacked-density toolbar: sidebar toggle and right cluster on their own top row,
-    /// search and Open with below. Top-aligned, not centered: see the comment on
-    /// `State::left_nav_header` for why — a row mixing the toggle with a taller sibling must not
-    /// center it.
+    /// A Stacked-density toolbar: sidebar toggle, the title, and right cluster on their own top
+    /// row, search and Open with below. The title never moves to the search row — it stays
+    /// pinned beside the toggle at every density, truncating further as the row narrows. Top-
+    /// aligned, not centered: see the comment on `State::left_nav_header` for why — a row mixing
+    /// the toggle with a taller sibling must not center it.
     fn toolbar_stacked<'a>(
+        &'a self,
         appearance: theme::Appearance,
         sidebar_toggle: Element<'a, Message>,
         search_widget: Element<'a, Message>,
         right: RightControls<'a>,
+        files_active: bool,
     ) -> (Element<'a, Message>, f32, f32, f32) {
         let (r1, r2) = (right.cluster_shown, right.open_with_shown);
         let (g1, g2) = (toolbar_well_grow(r1), toolbar_well_grow(r2));
         let any = g1.max(g2);
+        let left_slot = self.toolbar_left_slot(sidebar_toggle, files_active, g1);
         let first_row = row![
-            sidebar_toggle,
-            Space::new().width(Fill),
+            left_slot,
+            self.toolbar_title_slot(),
+            Space::new().width(spacing::GAP - g1),
             toolbar_well(r1, right.right_cluster, appearance)
         ]
         .align_y(Alignment::Center)
-        .spacing(spacing::GAP);
+        .spacing(0);
         let second_row = row![search_widget, toolbar_well(r2, right.open_with, appearance)]
             .align_y(Alignment::Center)
             .spacing(spacing::GAP - g2);
@@ -823,13 +828,16 @@ impl State {
         )
     }
 
-    /// A TwoRow-density toolbar: sidebar toggle and the combined actions well on one row,
-    /// search below.
+    /// A TwoRow-density toolbar: sidebar toggle, the title, and the combined actions well on
+    /// one row, search below. The title never moves to the search row — it stays pinned beside
+    /// the toggle at every density, truncating further as the row narrows.
     fn toolbar_two_row<'a>(
+        &'a self,
         appearance: theme::Appearance,
         sidebar_toggle: Element<'a, Message>,
         search_widget: Element<'a, Message>,
         right: RightControls<'a>,
+        files_active: bool,
     ) -> (Element<'a, Message>, f32, f32, f32) {
         let present = right.standalone_open_with || right.cluster_shown;
         let g = toolbar_well_grow(present);
@@ -838,13 +846,15 @@ impl State {
             .extend(right.cluster_shown.then_some(right.right_cluster))
             .spacing(0)
             .align_y(Alignment::Start);
+        let left_slot = self.toolbar_left_slot(sidebar_toggle, files_active, g);
         let first_row = row![
-            sidebar_toggle,
-            Space::new().width(Fill),
+            left_slot,
+            self.toolbar_title_slot(),
+            Space::new().width(spacing::GAP - g),
             toolbar_well(present, actions.into(), appearance)
         ]
         .align_y(Alignment::Center)
-        .spacing(spacing::GAP);
+        .spacing(0);
         (
             column![
                 first_row,
@@ -856,6 +866,43 @@ impl State {
             0.0,
             g,
         )
+    }
+
+    /// The title's slot: the one `Fill` element between the left slot and the right well, so it
+    /// gets exactly the room those two leave (and truncates, via `toolbar_title()`, once that
+    /// room runs out) instead of jumping to the search row below. On Welcome, where there's no
+    /// title, it's an empty `Fill`.
+    fn toolbar_title_slot(&self) -> Element<'_, Message> {
+        container(self.toolbar_title()).width(Fill).into()
+    }
+
+    /// The toolbar's left edge, shared by every density: the sidebar toggle with a gap wide
+    /// enough to read as a separate group from whatever sits beside it, or nothing at all when a
+    /// docked card already carries these buttons in its own header. Built explicitly (not from
+    /// row spacing) so that whatever follows — the title, here — sits flush with the gutter's own
+    /// left edge rather than drifting by however wide the toggle happens to be, which is what
+    /// made the title visibly shift as the card opened, closed or slid.
+    fn toolbar_left_slot<'a>(
+        &'a self,
+        sidebar_toggle: Element<'a, Message>,
+        files_active: bool,
+        g: f32,
+    ) -> Element<'a, Message> {
+        match self.gutters.toolbar_fade(GutterSide::Left) {
+            // Mid-slide the cluster stays in the row, hidden, collapsing with its
+            // gap (the visible copy is `toolbar_ghost`), so the title glides
+            // instead of jumping by the cluster's width.
+            Some(visibility) => {
+                let cluster = row![self.left_cluster(), Space::new().width(spacing::GAP - g)];
+                Collapse::new(self.faded(cluster, 0.0), visibility).into()
+            }
+            // Open at rest: the card holds these buttons, and takes no gap.
+            _ if files_active => Space::new().into(),
+            // Closed: unlike the docked card's bordered edge, there's no well
+            // behind this cluster, so it needs a wider gap to read as a separate
+            // group from the title rather than crowding it.
+            _ => row![sidebar_toggle, Space::new().width(spacing::GAP_SECTION - g)].into(),
+        }
     }
 
     /// A Full-density toolbar: one row sharing the left cluster, a title/search slot, and the
@@ -890,24 +937,10 @@ impl State {
         } else {
             Space::new().width(Fill).into()
         };
-        // The gaps between the three are explicit, not row spacing, so that nothing is
+        // The gap between the three is explicit, not row spacing, so that nothing is
         // left between the open left card and the title once the cluster is gone.
         let gap = spacing::GAP - g;
-        let left_slot: Element<'a, Message> = match self.gutters.toolbar_fade(GutterSide::Left) {
-            // Mid-slide the cluster stays in the row, hidden, collapsing with its
-            // gap (the visible copy is `toolbar_ghost`), so the title glides
-            // instead of jumping by the cluster's width.
-            Some(visibility) => {
-                let cluster = row![self.left_cluster(), Space::new().width(gap),];
-                Collapse::new(self.faded(cluster, 0.0), visibility).into()
-            }
-            // Open at rest: the card holds these buttons, and takes no gap.
-            _ if files_active => Space::new().into(),
-            // Closed: unlike the docked card's bordered edge, there's no well
-            // behind this cluster, so it needs a wider gap to read as a separate
-            // group from the title rather than crowding it.
-            _ => row![sidebar_toggle, Space::new().width(spacing::GAP_SECTION - g)].into(),
-        };
+        let left_slot = self.toolbar_left_slot(sidebar_toggle, files_active, g);
         (
             row![
                 left_slot,
@@ -957,12 +990,20 @@ impl State {
 
         let (content, top_trim, bottom_trim, right_trim): (Element<'_, Message>, f32, f32, f32) =
             match plan.toolbar {
-                ToolbarDensity::Stacked => {
-                    Self::toolbar_stacked(appearance, sidebar_toggle, search_widget, right)
-                }
-                ToolbarDensity::TwoRow => {
-                    Self::toolbar_two_row(appearance, sidebar_toggle, search_widget, right)
-                }
+                ToolbarDensity::Stacked => self.toolbar_stacked(
+                    appearance,
+                    sidebar_toggle,
+                    search_widget,
+                    right,
+                    files_active,
+                ),
+                ToolbarDensity::TwoRow => self.toolbar_two_row(
+                    appearance,
+                    sidebar_toggle,
+                    search_widget,
+                    right,
+                    files_active,
+                ),
                 ToolbarDensity::Full => self.toolbar_full(
                     appearance,
                     sidebar_toggle,

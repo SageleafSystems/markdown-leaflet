@@ -763,14 +763,21 @@ pub fn error_banner(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
     container::Style {
         text_color: Some(c.danger),
-        background: Some(Background::Color(Color {
-            a: 0.12,
-            ..c.danger
-        })),
+        // Opaque, not a translucent tint: the banner now floats above the document and open
+        // gutter panels (issue #102), where any transparency let their content show through.
+        background: Some(Background::Color(mix(c.surface, c.danger, 0.12))),
         border: Border {
             color: c.danger,
             width: 1.0,
             radius: 6.0.into(),
+        },
+        shadow: iced::Shadow {
+            color: Color {
+                a: 0.35,
+                ..Color::BLACK
+            },
+            offset: iced::Vector::new(0.0, 4.0),
+            blur_radius: 16.0,
         },
         ..container::Style::default()
     }

@@ -68,29 +68,32 @@ impl State {
         center(welcome).into()
     }
 
-    /// `body`, under a dismissible banner when there is an error to show.
-    fn with_error_banner<'a>(&'a self, body: Element<'a, Message>) -> Element<'a, Message> {
-        if let Some(error) = &self.error {
-            let mut banner = row![text(error.message.clone()).width(Fill)]
-                .spacing(8)
-                .align_y(Alignment::Center);
-            if let Some(retry) = &error.retry {
-                banner = banner
-                    .push(button(text("Retry").size(chrome_size(13.0))).on_press(retry.clone()));
-            }
-            banner = banner.push(
-                button(text("Dismiss").size(chrome_size(13.0))).on_press(Message::DismissError),
-            );
+    /// A dismissible error banner floating above the whole window, including any open gutter
+    /// panel — it used to sit inline above the content, where an open sidebar or inspector card
+    /// covered it (issue #102). `None` when there is no error to show.
+    fn error_overlay(&self) -> Option<Element<'_, Message>> {
+        let error = self.error.as_ref()?;
+        let mut banner = row![text(error.message.clone()).width(Fill)]
+            .spacing(8)
+            .align_y(Alignment::Center);
+        if let Some(retry) = &error.retry {
+            banner =
+                banner.push(button(text("Retry").size(chrome_size(13.0))).on_press(retry.clone()));
+        }
+        banner = banner
+            .push(button(text("Dismiss").size(chrome_size(13.0))).on_press(Message::DismissError));
+        Some(
             column![
                 container(banner)
                     .padding(8)
+                    .width(Fill)
                     .style(move |_| theme::error_banner(self.appearance)),
-                body,
+                Space::new().height(Fill),
             ]
-            .into()
-        } else {
-            body
-        }
+            .width(Fill)
+            .height(Fill)
+            .into(),
+        )
     }
 
     /// The footer strip: file and heading counts on the left, the version on the right.
@@ -205,8 +208,6 @@ impl State {
             }
         };
 
-        let content = self.with_error_banner(body);
-
         let footer = self.footer();
         // The toolbar and content form the "chrome" block that the open gutters' floating cards
         // are stacked over: this is what lets a card's top reach above the toolbar and bump into
@@ -215,7 +216,7 @@ impl State {
         // (non-macOS) sits outside this stack, always visible and clickable, above it — it is
         // chrome in its own right, the same way the native macOS menu bar is, not a surface the
         // nav should visually float over.
-        let chrome = column![toolbar, container(content).height(Fill)].height(Fill);
+        let chrome = column![toolbar, container(body).height(Fill)].height(Fill);
         let mut upper = Stack::new().push(chrome).width(Fill).height(Fill);
         // Always one ghost layer, so the cards after it keep their place in the stack.
         upper = upper.push(self.toolbar_ghost());
@@ -225,6 +226,10 @@ impl State {
         }
         if let Some(card) = right_overlay {
             upper = upper.push(card);
+        }
+        // Above every gutter card, so an open panel never hides it (issue #102).
+        if let Some(error) = self.error_overlay() {
+            upper = upper.push(error);
         }
         #[cfg(not(target_os = "macos"))]
         let layout = column![self.menu_bar(), upper, footer];

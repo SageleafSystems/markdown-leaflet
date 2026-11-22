@@ -92,6 +92,7 @@ pub(crate) fn menu_row_with_info<'a>(
             .max_width(280.0)
             .padding([spacing::HALF, spacing::UNIT])
             .style(move |_| theme::tooltip_panel(appearance));
+        content = content.push(Space::new().width(spacing::HALF));
         content = content.push(
             tooltip(
                 svg_icon(icons::INFO, colors.text, 14.0),

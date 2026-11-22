@@ -71,6 +71,10 @@ impl State {
                 Task::none()
             }
             MenuAction::ClearImageCache => self.clear_image_cache(),
+            MenuAction::TogglePathInstall => {
+                self.toggle_path_install();
+                Task::none()
+            }
             MenuAction::ShowFiles => {
                 self.gutters.reveal(GutterSide::Left);
                 Task::none()
@@ -159,6 +163,29 @@ impl State {
                     }
                 }
                 Task::none()
+            }
+        }
+    }
+
+    /// Adds or removes the PATH link and reports the outcome in a toast or the error banner.
+    fn toggle_path_install(&mut self) {
+        let result = if self.cli_installed {
+            crate::command::uninstall_cli()
+        } else {
+            crate::command::install_cli()
+        };
+        match result {
+            Ok(report) => {
+                self.cli_installed = crate::command::cli_installed();
+                #[cfg(target_os = "macos")]
+                crate::platform::native_menu::set_path_installed(self.cli_installed);
+                self.notify_detail(report.title, report.detail);
+            }
+            Err(text) => {
+                self.error = Some(ErrorNotice::new(
+                    text,
+                    Some(Message::MenuAction(MenuAction::TogglePathInstall)),
+                ));
             }
         }
     }

@@ -107,6 +107,8 @@ pub(crate) struct State {
     /// The next id `State::notify` hands out, so `Message::DismissNotification`
     /// can name a specific toast even as others come and go around it.
     pub(crate) notification_seq: u64,
+    /// Whether this binary is linked on the PATH; drives the menu item's label.
+    pub(crate) cli_installed: bool,
     /// Multiplies the preview and source text size (issue #76). 1.0 is the
     /// default; `zoom_in`/`zoom_out`/`reset_zoom` keep it within `ZOOM_MIN`/`ZOOM_MAX`.
     pub(crate) zoom: f32,
@@ -127,6 +129,8 @@ pub(crate) const ZOOM_STEP: f32 = 0.1;
 pub(crate) struct Notification {
     pub(crate) id: u64,
     pub(crate) message: String,
+    /// Secondary lines under the message, drawn smaller and muted.
+    pub(crate) detail: Option<String>,
     pub(crate) action: Option<(&'static str, Message)>,
 }
 
@@ -187,6 +191,10 @@ pub(crate) struct NavState {
     pub(crate) opening: Option<OpenRequest>,
     /// Identifies the latest file open, so a slower earlier load cannot replace a newer one.
     pub(crate) load_generation: u64,
+    /// A file load is in flight. The preview shows a loading indicator for it only when there is
+    /// no document already on screen to keep showing — switching folder selection to a file,
+    /// not file to file (issue #103's flash of "Select a file" while the new one loads).
+    pub(crate) loading: bool,
     pub(crate) reload_in_flight: bool,
     /// Whether a checkbox-toggle write to the open document is in flight (issue #68); the
     /// live-reload poll skips a document while this is set, just like `reload_in_flight`.
@@ -319,12 +327,24 @@ pub(crate) fn detect_appearance() -> AppearanceKind {
 }
 
 impl State {
+    /// What the command line asked for; `main` only starts the window for a `Run`.
+    fn launch() -> crate::domain::cli::Launch {
+        match crate::domain::cli::parse(std::env::args().skip(1)) {
+            crate::domain::cli::Invocation::Run(launch) => launch,
+            _ => crate::domain::cli::Launch::default(),
+        }
+    }
+
     pub(crate) fn new() -> Self {
         let loaded = Config::load();
-        let (config, config_error) = match loaded {
+        let (mut config, config_error) = match loaded {
             Ok(config) => (config, None),
             Err(error) => (Config::default(), Some(error)),
         };
+        // `--theme` applies to this run only; Reload Theme re-reads the saved one.
+        if let Some(theme) = Self::launch().theme {
+            config.theme.appearance = theme;
+        }
         let system = detect_appearance();
         let (appearance, config_error) = match Appearance::from_config(&config, system) {
             Ok(appearance) => (appearance, config_error),
@@ -366,6 +386,7 @@ impl State {
             document_view: DocumentView::default(),
             notifications: Vec::new(),
             notification_seq: 0,
+            cli_installed: crate::command::cli_installed(),
             zoom: 1.0,
             copy_flash: HashMap::new(),
         };
@@ -381,8 +402,29 @@ impl State {
     /// What a path on the command line asks to open, if it names a file or folder. Opened from
     /// `boot`, after the window exists, so a large folder does not delay it.
     pub(crate) fn startup_request() -> Option<OpenRequest> {
-        let item = Self::recent_for_path(PathBuf::from(std::env::args().nth(1)?))?;
+        let item = Self::recent_for_path(Self::launch().path?)?;
         Some(OpenRequest::from_recent(&item))
+    }
+
+    /// A sample error, shown at startup when `MARKDOWN_LEAFLET_DEMO_ERROR` is set, so the error
+    /// banner (issue #102) can be seen and tested without first causing a real failure. Debug
+    /// builds only — this never ships.
+    #[cfg(debug_assertions)]
+    pub(crate) fn demo_error() -> Option<ErrorNotice> {
+        std::env::var_os("MARKDOWN_LEAFLET_DEMO_ERROR").map(|_| {
+            ErrorNotice::new(
+                "Demo error: this is what the banner looks like (MARKDOWN_LEAFLET_DEMO_ERROR).",
+                Some(Message::DismissError),
+            )
+        })
+    }
+
+    /// Whether `MARKDOWN_LEAFLET_DEMO_LOADING` is set, so the preview's loading indicator
+    /// (issue #103) can be seen on demand instead of only during the instant a real file takes
+    /// to load. Checked directly by the view, regardless of what is open. Debug builds only.
+    #[cfg(debug_assertions)]
+    pub(crate) fn demo_loading() -> bool {
+        std::env::var_os("MARKDOWN_LEAFLET_DEMO_LOADING").is_some()
     }
 
     /// The recent-item to open for `path`, a file or a folder; `None` if it is neither.
@@ -429,8 +471,17 @@ impl State {
             document_view: DocumentView::default(),
             notifications: Vec::new(),
             notification_seq: 0,
+            cli_installed: false,
             zoom: 1.0,
             copy_flash: HashMap::new(),
+        }
+    }
+
+    /// Queues a toast with a headline and muted detail lines under it.
+    pub(crate) fn notify_detail(&mut self, message: impl Into<String>, detail: impl Into<String>) {
+        self.notify(message, None);
+        if let Some(last) = self.notifications.last_mut() {
+            last.detail = Some(detail.into());
         }
     }
 
@@ -444,6 +495,7 @@ impl State {
         self.notifications.push(Notification {
             id: self.notification_seq,
             message: message.into(),
+            detail: None,
             action,
         });
     }

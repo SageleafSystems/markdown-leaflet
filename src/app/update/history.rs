@@ -54,6 +54,7 @@ impl State {
     pub(crate) fn load_after_reading_scroll(&mut self, path: PathBuf) -> Task<Message> {
         self.nav.load_generation = self.nav.load_generation.wrapping_add(1);
         let generation = self.nav.load_generation;
+        self.nav.loading = true;
         iced::advanced::widget::operate(ReadScroll::new())
             .map(Message::ScrollRead)
             .chain(Task::perform(LoadedDocument::load(path), move |loaded| {

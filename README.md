@@ -24,12 +24,20 @@ Install a current Rust toolchain with Cargo, then run:
 cargo run --locked
 ```
 
-Pass a Markdown file or folder to open it at launch:
+Pass a Markdown file or folder to open it at launch (`markdown-leaflet --help` lists the options):
 
 ```sh
 cargo run --locked -- path/to/notes
 cargo run --locked -- path/to/notes/readme.md
 ```
+
+Options for the installed command:
+
+| Option | Does |
+| --- | --- |
+| `-n`, `--new-window` | Opens in a detached window and returns the shell at once |
+| `--theme <name>` | Uses `system`, `slate`, `harbor`, `nightfall`, `linen` or `paper` for this run only; nothing is saved |
+| `--config-path` | Prints the config file's path |
 
 To install a user-local executable in `~/.local/bin`, run:
 
@@ -47,6 +55,8 @@ The script builds a release binary and replaces any previous copy installed at t
 | Remove the system-wide install | `./scripts/install.sh global-remove` (or `global-uninstall`) |
 
 Put the chosen `bin/` directory on your `PATH` to launch `markdown-leaflet` by name.
+
+**Without the installer:** run `markdown-leaflet install` (or Help → Add to PATH) from any copy of the app. It links the running binary into `~/.local/bin` (macOS and Linux; Windows is not supported yet) and, on Linux, adds an app-menu entry and icon. `markdown-leaflet uninstall` (or Help → Remove from PATH) undoes it. A binary that `install.sh` copied there is never overwritten or removed.
 
 **macOS app bundle:**
 

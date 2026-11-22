@@ -8,6 +8,17 @@ use crate::ui::nav_scroll::{NAV_SCROLL, RevealCursor};
 use iced::Task;
 
 impl State {
+    /// Clears the open document and any in-flight load when the nav cursor lands on a folder
+    /// (issue #103): the preview shows that folder's stats instead, and a stale load landing
+    /// later must not flip the view back to a loading spinner or an old file.
+    fn deselect_for_folder(&mut self) {
+        if let Mode::Folder { selected, .. } = &mut self.mode {
+            *selected = None;
+        }
+        self.nav.loading = false;
+        self.nav.load_generation = self.nav.load_generation.wrapping_add(1);
+    }
+
     pub(crate) fn update_navigation(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::NavCommit(generation, path) => {
@@ -31,6 +42,7 @@ impl State {
                 if !self.nav.expanded.insert(path.clone()) {
                     self.nav.expanded.remove(&path);
                 }
+                self.deselect_for_folder();
                 Task::none()
             }
             Message::SearchChanged(new_query) => {
@@ -94,7 +106,10 @@ impl State {
         let reveal =
             iced::advanced::widget::operate(RevealCursor::new()).map(Message::NavCursorLocated);
         match next {
-            NavEntry::Folder(_) => reveal,
+            NavEntry::Folder(_) => {
+                self.deselect_for_folder();
+                reveal
+            }
             NavEntry::File(path) => {
                 let generation = self.nav.generation;
                 let commit = Task::perform(
@@ -231,5 +246,52 @@ mod tests {
         };
         assert!(query.is_empty());
         assert_eq!(state.gutters.active, GutterSide::Right);
+    }
+
+    #[test]
+    fn arrow_keys_onto_a_folder_also_blank_the_stale_preview() {
+        let dir = crate::testutil::scratch_dir("navigation");
+        let sub = dir.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let open_file = dir.path().join("open.md");
+        std::fs::write(&open_file, "hello").unwrap();
+        std::fs::write(sub.join("other.md"), "hi").unwrap();
+        let doc = crate::domain::document::Document::open(open_file.clone()).unwrap();
+        let mut state = folder_state();
+        state.mode = Mode::Folder {
+            root: dir.path().to_path_buf(),
+            files: vec![open_file, sub.join("other.md")],
+            query: String::new(),
+            selected: Some(doc),
+        };
+        state.nav.loading = true;
+        // Folders list before files, so moving back from the open file lands on "sub".
+        let _ = state.move_nav_selection(-1);
+        let Mode::Folder { selected, .. } = &state.mode else {
+            panic!("folder mode");
+        };
+        assert!(selected.is_none());
+        assert!(
+            !state.nav.loading,
+            "a stale load for the old file must not land a loading spinner later"
+        );
+    }
+
+    #[test]
+    fn selecting_a_folder_blanks_the_stale_preview() {
+        let dir = crate::testutil::scratch_dir("navigation");
+        let file = dir.path().join("a.md");
+        std::fs::write(&file, "hello").unwrap();
+        let doc = crate::domain::document::Document::open(file).unwrap();
+        let mut state = folder_state();
+        let Mode::Folder { selected, .. } = &mut state.mode else {
+            panic!("folder mode");
+        };
+        *selected = Some(doc);
+        let _ = state.update_navigation(Message::ToggleFolder(PathBuf::from("/notes/sub")));
+        let Mode::Folder { selected, .. } = &state.mode else {
+            panic!("folder mode");
+        };
+        assert!(selected.is_none());
     }
 }

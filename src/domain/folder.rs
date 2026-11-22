@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Folder browsing rules shared by the sidebar and keyboard navigation.
 
+use crate::domain::document::DocumentKind;
 use fuzzy_matcher::FuzzyMatcher;
 use fuzzy_matcher::skim::SkimMatcherV2;
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,6 +11,17 @@ use std::path::{Path, PathBuf};
 pub(crate) struct FolderNode {
     pub(crate) folders: BTreeMap<String, FolderNode>,
     pub(crate) files: Vec<PathBuf>,
+}
+
+/// Counts shown for a folder that is the nav's cursor but has no file open (issue #103): how
+/// much is inside it, so a blank preview is not the only feedback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct FolderStats {
+    pub(crate) direct_folders: usize,
+    pub(crate) direct_files: usize,
+    pub(crate) total_files: usize,
+    pub(crate) markdown_files: usize,
+    pub(crate) text_files: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,7 +38,21 @@ impl NavEntry {
     }
 }
 
+/// Sort rank for a folder name: folders that start with a non-letter (a symbol like `-`/`_`/`!`
+/// or a digit, as in `00`, `01`) list above the rest, by convention (issue #101).
+fn name_rank(name: &str) -> (u8, String) {
+    let leads_with_letter = name.chars().next().is_some_and(char::is_alphabetic);
+    (u8::from(leads_with_letter), name.to_lowercase())
+}
+
 impl FolderNode {
+    /// Child folders in display order: symbol- or digit-led names first, then alphabetical.
+    pub(crate) fn sorted_folders(&self) -> Vec<(&String, &FolderNode)> {
+        let mut folders: Vec<_> = self.folders.iter().collect();
+        folders.sort_by_key(|(name, _)| name_rank(name));
+        folders
+    }
+
     pub(crate) fn from_files(root: &Path, files: &[PathBuf]) -> Self {
         let mut tree = Self::default();
         for file in files {
@@ -53,7 +79,7 @@ impl FolderNode {
         expanded: &BTreeSet<PathBuf>,
         output: &mut Vec<NavEntry>,
     ) {
-        for (name, child) in &self.folders {
+        for (name, child) in self.sorted_folders() {
             let path = root.join(name);
             output.push(NavEntry::Folder(path.clone()));
             if expanded.contains(&path) {
@@ -61,6 +87,41 @@ impl FolderNode {
             }
         }
         output.extend(self.files.iter().cloned().map(NavEntry::File));
+    }
+
+    /// The node at `path` relative to `root`, or `None` if `path` isn't a folder under this tree.
+    pub(crate) fn find(&self, root: &Path, path: &Path) -> Option<&FolderNode> {
+        let relative = path.strip_prefix(root).ok()?;
+        let mut node = self;
+        for part in relative.components() {
+            node = node
+                .folders
+                .get(&part.as_os_str().to_string_lossy().into_owned())?;
+        }
+        Some(node)
+    }
+
+    /// Markdown/text file and subfolder counts for this folder, direct and recursive.
+    pub(crate) fn stats(&self) -> FolderStats {
+        let mut stats = FolderStats {
+            direct_folders: self.folders.len(),
+            direct_files: self.files.len(),
+            ..FolderStats::default()
+        };
+        for file in &self.files {
+            stats.total_files += 1;
+            match DocumentKind::of(file) {
+                DocumentKind::Markdown => stats.markdown_files += 1,
+                DocumentKind::Text => stats.text_files += 1,
+            }
+        }
+        for child in self.folders.values() {
+            let child_stats = child.stats();
+            stats.total_files += child_stats.total_files;
+            stats.markdown_files += child_stats.markdown_files;
+            stats.text_files += child_stats.text_files;
+        }
+        stats
     }
 }
 
@@ -135,7 +196,7 @@ pub(crate) fn is_highlighted(cursor: Option<&Path>, open: Option<&Path>, path: &
 #[cfg(test)]
 mod tests {
     use super::{
-        FolderNode, NavEntry, expand_file_ancestors, is_highlighted, matching_files,
+        FolderNode, FolderStats, NavEntry, expand_file_ancestors, is_highlighted, matching_files,
         selection_target,
     };
     use std::collections::BTreeSet;
@@ -153,7 +214,10 @@ mod tests {
         .map(PathBuf::from);
         let tree = FolderNode::from_files(root, &files);
         assert_eq!(
-            tree.folders.keys().map(String::as_str).collect::<Vec<_>>(),
+            tree.sorted_folders()
+                .into_iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>(),
             ["a", "z"]
         );
 
@@ -181,6 +245,72 @@ mod tests {
                 NavEntry::File("/notes/a/one.md".into()),
                 NavEntry::Folder("/notes/z".into()),
                 NavEntry::File("/notes/readme.md".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn folders_starting_with_a_symbol_or_digit_sort_above_alphabetical_ones() {
+        let root = Path::new("/notes");
+        let files = [
+            "/notes/zebra/a.md",
+            "/notes/apple/a.md",
+            "/notes/-dash/a.md",
+            "/notes/_under/a.md",
+            "/notes/01-second/a.md",
+            "/notes/00-first/a.md",
+        ]
+        .map(PathBuf::from);
+        let tree = FolderNode::from_files(root, &files);
+        assert_eq!(
+            tree.sorted_folders()
+                .into_iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>(),
+            ["-dash", "00-first", "01-second", "_under", "apple", "zebra"]
+        );
+    }
+
+    #[test]
+    fn stats_count_a_folders_files_directly_and_recursively() {
+        let root = Path::new("/notes");
+        let files =
+            ["/notes/a/one.md", "/notes/a/notes.txt", "/notes/a/b/two.md"].map(PathBuf::from);
+        let tree = FolderNode::from_files(root, &files);
+        let a = tree.find(root, Path::new("/notes/a")).unwrap();
+        assert_eq!(
+            a.stats(),
+            FolderStats {
+                direct_folders: 1,
+                direct_files: 2,
+                total_files: 3,
+                markdown_files: 2,
+                text_files: 1,
+            }
+        );
+        assert!(tree.find(root, Path::new("/notes/missing")).is_none());
+    }
+
+    #[test]
+    fn the_sorting_fixture_folder_lists_symbols_and_digits_before_letters() {
+        use crate::domain::walk::{ScanRules, collect_markdown_files};
+
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sorting");
+        let files = collect_markdown_files(&root, &ScanRules::default());
+        let tree = FolderNode::from_files(&root, &files);
+        assert_eq!(
+            tree.sorted_folders()
+                .into_iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "!bang",
+                "-dash",
+                "00-first",
+                "01-second",
+                "_under",
+                "apple",
+                "zebra"
             ]
         );
     }
