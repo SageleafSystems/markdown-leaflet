@@ -35,9 +35,23 @@ Options for the installed command:
 
 | Option | Does |
 | --- | --- |
-| `-n`, `--new-window` | Opens in a detached window and returns the shell at once |
+| `-n`, `--new-window`, `--detached` | Opens in a detached window and returns the shell at once. The default for an installed release build |
+| `--foreground` | Stays attached to this terminal, streaming logs and responding to Ctrl+C. The default for `cargo run` |
+| `--log-level <level>` | `error`, `warn`, `info`, `debug` or `trace`; overrides `RUST_LOG` |
+| `--log-format <format>` | `text` (default) or `json` |
+| `--log-verbosity <verbosity>` | `terse` (default: one line per event) or `verbose` (today's full field dump); overrides `[logging]` in the config file |
+| `--log-file <path>` | Writes logs to this file instead of the default log directory, with no rotation |
+| `--no-file-log` | Disables persistent file logging |
+| `--quiet` | Suppresses non-error terminal output |
+| `--show-log-path` | Prints the log directory and exits |
 | `--theme <name>` | Uses `system`, `slate`, `harbor`, `nightfall`, `linen` or `paper` for this run only; nothing is saved |
 | `--config-path` | Prints the config file's path |
+
+Logs always go to a rotating file (daily, 7 days retained) under the platform's log directory
+(`--show-log-path` prints it), unless `--no-file-log` is given. A detached launch (the default
+release-build behavior) waits for the new window to confirm it started before returning the
+shell; a startup failure is reported with a nonzero exit code instead of silently leaving a dead
+process behind.
 
 To install a user-local executable in `~/.local/bin`, run:
 
@@ -84,7 +98,7 @@ Put the chosen `bin/` directory on your `PATH` to launch `markdown-leaflet` by n
 | Show Details                | Ctrl/⌘ Alt 2                |
 | Find in document            | Ctrl/⌘ F                   |
 | Next / previous match       | Ctrl/⌘ G / Ctrl/⌘ Shift G   |
-| Focus folder search         | Ctrl/⌘ Shift F              |
+| Focus folder search         | Ctrl/⌘ P                    |
 | Move through visible files  | ↑ / ↓                       |
 | Rename selected file or folder | F2                      |
 | Move selected file or folder to Trash | Delete or Ctrl/⌘ Backspace |
@@ -154,6 +168,7 @@ Other `config.toml` settings:
 | `[links]` | `external_markdown` | `ask`, `folder`, `document` | `ask` | What happens when you follow a link to a Markdown file outside the open folder: ask via dialog, open that file's folder, or open just the file. Tick "Always do this" in the dialog to set it; View → Ask About External Links resets to `ask`. |
 | `[files]` | `show_text` | `true`, `false` | `false` | List `.txt` files (opened as monospace text). Also toggled via **Show Text Files (.txt)** in any Files-list right-click menu. |
 | `[animation]` | `enabled` | `true`, `false` | `true` | `false` makes gutters open/close instantly instead of sliding. |
+| `[logging]` | `verbosity` | `terse`, `verbose` | `terse` | How much detail text-format log lines show; `--log-verbosity` on the command line overrides this. |
 
 The View → Appearance menu writes the selected mode back to `config.toml`, preserving comments and other settings.
 

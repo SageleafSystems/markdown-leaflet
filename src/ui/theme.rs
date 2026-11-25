@@ -523,6 +523,35 @@ pub fn edit_border_style(appearance: Appearance, alpha: f32) -> container::Style
     }
 }
 
+/// The accent ring around the preview's Tab-focused heading or image (issue #116): a plain,
+/// static sibling of `edit_border_style`'s fade — focus jumps rather than animating in, so it
+/// needs no `alpha`.
+pub fn focus_ring_style(appearance: Appearance) -> container::Style {
+    container::Style {
+        border: Border {
+            color: colors(appearance).accent,
+            width: 2.0,
+            radius: 6.0.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// The accent ring around a Tab-focused link's own text span (issue #118), rather than the
+/// whole block `focus_ring_style` rings a heading or image with — a link is inline inside a
+/// paragraph, list item, or quote, so only its own span should ring. No fill, so the link's own
+/// background (e.g. a find match) still shows through.
+pub fn focus_ring_highlight(appearance: Appearance) -> iced::advanced::text::Highlight {
+    iced::advanced::text::Highlight {
+        background: Background::Color(Color::TRANSPARENT),
+        border: Border {
+            color: colors(appearance).accent,
+            width: 2.0,
+            radius: 4.0.into(),
+        },
+    }
+}
+
 /// The source editor's look while editing (issue #84): flat `surface` fill, the ordinary
 /// `border`, and text colors matching the rest of the chrome.
 pub fn source_editor(

@@ -242,6 +242,12 @@ pub(crate) enum Message {
     OpenThemeDropdown(iced::Rectangle),
     /// The toolbar's Font button was pressed; the rectangle is the button's bounds.
     OpenFontDropdown(iced::Rectangle),
+    /// The document-actions button was right-clicked; the rectangle is the button's bounds.
+    OpenDocumentActionsDropdown(iced::Rectangle),
+    /// The Files tab was right-clicked; the rectangle is the tab's bounds.
+    OpenNavLayoutDropdown(iced::Rectangle),
+    /// Show the Files nav as a tree or a flat list (issue #123).
+    SetNavLayout(crate::domain::folder::NavLayout),
     /// The nav's New button was pressed; the rectangle is the button's bounds.
     OpenNewDropdown(iced::Rectangle),
     /// Start naming a new Markdown file in this folder.
@@ -303,6 +309,8 @@ pub(crate) enum Message {
     /// Open this file with the system's default program.
     OpenExternally(PathBuf),
     CopyPath(PathBuf),
+    /// Copy this path relative to the open folder, with a toast (issue #122).
+    CopyRelativePath(PathBuf),
     /// The toolbar's Open With button was pressed; the rectangle is the button's bounds.
     OpenEditorDropdown(iced::Rectangle),
     /// A details-panel metric card was pressed anywhere on it: copies its "Label: value" pair

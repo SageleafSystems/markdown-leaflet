@@ -300,8 +300,15 @@ impl State {
     /// A background reload finished: swap in the new contents if it is still the shown file.
     fn document_reloaded(&mut self, loaded: LoadedDocument) -> Task<Message> {
         self.nav.reload_in_flight = false;
-        // An unreadable file is retried on the next tick, as when it was mid-write.
-        let Some(Ok(reloaded)) = loaded.take() else {
+        // An unreadable file is retried on the next tick, as when it was mid-write. Logged at
+        // `debug`, not `warn`: at a 600ms poll interval a file mid-write for a few ticks would
+        // otherwise flood the log with what is, by design, a transient and self-correcting
+        // condition (issue #83 §3.3 "repeated identical warnings should be rate-limited").
+        let loaded = loaded.take();
+        if let Some(Err(error)) = &loaded {
+            tracing::debug!(context = "fs", %error, "reload failed, will retry");
+        }
+        let Some(Ok(reloaded)) = loaded else {
             return Task::none();
         };
         if let Mode::Folder {
@@ -419,6 +426,13 @@ impl State {
                 self.report_failure(result, "open", &path, Message::OpenExternally(path.clone()))
             }
             Message::CopyPath(path) => iced::clipboard::write(path.display().to_string()),
+            Message::CopyRelativePath(path) => {
+                let relative = self.relative_path(&path);
+                Task::batch([
+                    iced::clipboard::write(relative),
+                    self.notify_expiring("Copied relative path.", COPY_TOAST_DURATION),
+                ])
+            }
             Message::CopyMetric(label, value) => {
                 self.copy_flash.insert(label, metric_flash());
                 Task::batch([

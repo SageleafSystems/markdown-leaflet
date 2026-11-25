@@ -1,15 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use super::toolbar::{maybe_tooltip, tip};
+use super::toolbar::{maybe_tooltip, tip, with_dropdown_mark};
 use crate::app::{Message, State, TOOLBAR_CONTROL_HEIGHT, chrome_size};
 use crate::gutter::GutterSide;
 use crate::layout::budget;
 use crate::layout::spacing;
+use crate::ui::anchor_area::AnchorArea;
 use crate::ui::icons::svg_icon;
 use crate::ui::press_area::PressArea;
 use crate::ui::theme;
 use crate::ui::theme::Appearance;
 use iced::widget::{Space, Stack, button, column, container, mouse_area, row, text, tooltip};
 use iced::{Alignment, Element, Fill, Padding};
+
+/// One chip of a gutter's tab capsule: icon, label, whether the label shows, whether it is
+/// active, what a click sends, and, if it has one, the message a right-click sends with the
+/// chip's bounds.
+pub(crate) type TabChip = (
+    &'static str,
+    &'static str,
+    bool,
+    bool,
+    Message,
+    Option<fn(iced::Rectangle) -> Message>,
+);
 
 impl State {
     /// Overlays `well` (a docked card and the margins around it, `width` wide inside) with its
@@ -69,15 +82,14 @@ impl State {
     /// gutter's icon-only tabs also use the toggle buttons' subtler active highlight (a tinted
     /// background, not a filled one) rather than the right gutter's bolder filled segment —
     /// `show_label` picks both at once, since they're the same two tabs either way.
-    pub(crate) fn gutter_tabs<'a>(
-        &self,
-        chips: Vec<(&'static str, &'static str, bool, bool, Message)>,
-    ) -> Element<'a, Message> {
+    pub(crate) fn gutter_tabs<'a>(&self, chips: Vec<TabChip>) -> Element<'a, Message> {
         let appearance = self.appearance;
         let menu_open = self.menus.context.is_some();
         let last = chips.len().saturating_sub(1);
         let mut tabs = row![].spacing(spacing::GAP_TIGHT);
-        for (index, (icon, label, show_label, active, message)) in chips.into_iter().enumerate() {
+        for (index, (icon, label, show_label, active, message, menu)) in
+            chips.into_iter().enumerate()
+        {
             let ends = match index {
                 0 if last == 0 => theme::Ends::None,
                 0 => theme::Ends::Left,
@@ -120,8 +132,15 @@ impl State {
                 ))
             }
             .on_press(message);
+            // A chip with a menu opens it on right-click, marked like the other dropdown buttons.
+            let chip: Element<'_, Message> = match menu {
+                Some(open) => {
+                    AnchorArea::on_right_press(with_dropdown_mark(chip, appearance), open).into()
+                }
+                None => chip.into(),
+            };
             let chip: Element<'_, Message> = if show_label {
-                chip.into()
+                chip
             } else {
                 maybe_tooltip(
                     chip,

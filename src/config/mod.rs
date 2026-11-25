@@ -4,6 +4,7 @@ mod palette;
 pub use palette::{PaletteError, PaletteOverrides, ParsedPalette, ParsedTheme, Rgb};
 
 use crate::domain::walk::ScanRules;
+use crate::logging::Verbosity;
 use std::path::PathBuf;
 
 /// An unrecognized `appearance` value (an old theme name from before a
@@ -214,6 +215,16 @@ impl Default for AnimationConfig {
     }
 }
 
+/// The `[logging]` table: how much detail text-format log lines show by default (issue #83's
+/// follow-up -- terse one-liners by default, the old full-field-dump behavior opt-in).
+/// `--log-verbosity` on the command line overrides this for that one run; this only sets the
+/// default `main` resolves when no flag is given.
+#[derive(Default, Clone, Copy, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LoggingConfig {
+    pub verbosity: Verbosity,
+}
+
 /// How the left and right cards show their accent gradient.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -371,6 +382,8 @@ pub struct Config {
     pub(crate) files: FilesConfig,
     #[serde(default)]
     pub(crate) editing: EditingConfig,
+    #[serde(default)]
+    pub(crate) logging: LoggingConfig,
 }
 
 impl Config {
@@ -622,6 +635,26 @@ mod tests {
         let config: Config = toml::from_str(raw).unwrap();
         assert_eq!(config.theme.appearance, AppearanceChoice::System);
         assert_eq!(config.preview.font, FontChoice::Serif);
+    }
+
+    #[test]
+    fn the_logging_table_round_trips() {
+        let raw = "[logging]\nverbosity = 'verbose'\n";
+        let config: Config = toml::from_str(raw).unwrap();
+        assert_eq!(config.logging.verbosity, Verbosity::Verbose);
+    }
+
+    #[test]
+    fn a_missing_logging_table_defaults_to_terse() {
+        let config: Config = toml::from_str("").unwrap();
+        assert_eq!(config.logging.verbosity, Verbosity::Terse);
+    }
+
+    #[test]
+    fn unrecognized_verbosity_falls_back_to_terse_without_failing_the_file() {
+        let raw = "[logging]\nverbosity = 'chatty'\n";
+        let config: Config = toml::from_str(raw).unwrap();
+        assert_eq!(config.logging.verbosity, Verbosity::Terse);
     }
 
     #[test]

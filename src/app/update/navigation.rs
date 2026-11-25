@@ -2,7 +2,7 @@
 //! Folder tree selection, search, and keyboard navigation.
 
 use crate::app::{Message, Mode, NAV_DEBOUNCE, SEARCH_INPUT, State};
-use crate::domain::folder::{FolderNode, NavEntry, matching_files, selection_target};
+use crate::domain::folder::{FolderNode, NavEntry, NavLayout, matching_files, selection_target};
 use crate::gutter::GutterSide;
 use crate::ui::nav_scroll::{NAV_SCROLL, RevealCursor};
 use iced::Task;
@@ -45,6 +45,22 @@ impl State {
                 self.deselect_for_folder();
                 Task::none()
             }
+            Message::SetNavLayout(layout) => {
+                self.nav.layout = layout;
+                // A flat list has no folder rows, so a cursor left on one would highlight nothing.
+                if layout == NavLayout::List
+                    && let Mode::Folder { files, .. } = &self.mode
+                    && self
+                        .nav
+                        .cursor
+                        .as_ref()
+                        .is_some_and(|cursor| !files.contains(cursor))
+                {
+                    self.nav.cursor = None;
+                    self.nav.invalidate_pending();
+                }
+                Task::none()
+            }
             Message::SearchChanged(new_query) => {
                 if let Mode::Folder { query, .. } = &mut self.mode {
                     // Only the first character reveals Files; later keystrokes must not
@@ -78,7 +94,13 @@ impl State {
         else {
             return Task::none();
         };
-        let matches: Vec<NavEntry> = if query.trim().is_empty() {
+        let matches: Vec<NavEntry> = if self.nav.layout.is_flat(query) {
+            matching_files(root, files, query)
+                .into_iter()
+                .cloned()
+                .map(NavEntry::File)
+                .collect()
+        } else {
             let mut visible = Vec::new();
             FolderNode::from_files(root, files).visible_entries(
                 root,
@@ -86,12 +108,6 @@ impl State {
                 &mut visible,
             );
             visible
-        } else {
-            matching_files(root, files, query)
-                .into_iter()
-                .cloned()
-                .map(NavEntry::File)
-                .collect()
         };
         let selected_path = self
             .nav
@@ -131,7 +147,7 @@ impl State {
         else {
             return Task::none();
         };
-        if !query.trim().is_empty() {
+        if self.nav.layout.is_flat(query) {
             return Task::none();
         }
         let Some(cursor) = self.nav.cursor.clone() else {
@@ -163,29 +179,26 @@ impl State {
         Task::none()
     }
 
-    pub(crate) fn toggle_nav_folder(&mut self) -> Task<Message> {
+    /// Folds or unfolds the nav cursor's folder. `None` (rather than `Task::none()`) says the
+    /// cursor isn't on a folder at all, so the caller (`Command::NavToggleFolder`) can fall back
+    /// to Tab's other meaning: focusing the next heading/image in the document (issue #116).
+    pub(crate) fn toggle_nav_folder(&mut self) -> Option<Task<Message>> {
         let Mode::Folder {
             root, files, query, ..
         } = &self.mode
         else {
-            return Task::none();
+            return None;
         };
-        if !query.trim().is_empty() {
-            return Task::none();
+        if self.nav.layout.is_flat(query) {
+            return None;
         }
-        let Some(cursor) = self.nav.cursor.clone() else {
-            return Task::none();
-        };
+        let cursor = self.nav.cursor.clone()?;
         let mut entries = Vec::new();
         FolderNode::from_files(root, files).visible_entries(root, &self.nav.expanded, &mut entries);
-        if entries
+        entries
             .iter()
             .any(|entry| matches!(entry, NavEntry::Folder(path) if path == &cursor))
-        {
-            self.update(Message::ToggleFolder(cursor))
-        } else {
-            Task::none()
-        }
+            .then(|| self.update(Message::ToggleFolder(cursor)))
     }
 }
 
@@ -275,6 +288,49 @@ mod tests {
             !state.nav.loading,
             "a stale load for the old file must not land a loading spinner later"
         );
+    }
+
+    fn two_folder_state() -> State {
+        let mut state = folder_state();
+        state.mode = Mode::Folder {
+            root: PathBuf::from("/notes"),
+            files: vec![
+                PathBuf::from("/notes/a/one.md"),
+                PathBuf::from("/notes/b/two.md"),
+            ],
+            query: String::new(),
+            selected: None,
+        };
+        state
+    }
+
+    #[test]
+    fn arrow_keys_step_through_files_only_in_list_layout() {
+        // Tree layout: the first row down is the collapsed folder "a".
+        let mut tree = two_folder_state();
+        let _ = tree.move_nav_selection(1);
+        assert_eq!(tree.nav.cursor, Some(PathBuf::from("/notes/a")));
+
+        // List layout: no folder rows, so the first row is the first file, then the next.
+        let mut list = two_folder_state();
+        let _ = list.update_navigation(Message::SetNavLayout(NavLayout::List));
+        let _ = list.move_nav_selection(1);
+        assert_eq!(list.nav.cursor, Some(PathBuf::from("/notes/a/one.md")));
+        let _ = list.move_nav_selection(1);
+        assert_eq!(list.nav.cursor, Some(PathBuf::from("/notes/b/two.md")));
+    }
+
+    #[test]
+    fn switching_to_list_drops_a_cursor_left_on_a_folder() {
+        let mut state = two_folder_state();
+        state.nav.cursor = Some(PathBuf::from("/notes/a"));
+        let _ = state.update_navigation(Message::SetNavLayout(NavLayout::List));
+        assert_eq!(state.nav.cursor, None);
+
+        let mut on_file = two_folder_state();
+        on_file.nav.cursor = Some(PathBuf::from("/notes/a/one.md"));
+        let _ = on_file.update_navigation(Message::SetNavLayout(NavLayout::List));
+        assert_eq!(on_file.nav.cursor, Some(PathBuf::from("/notes/a/one.md")));
     }
 
     #[test]

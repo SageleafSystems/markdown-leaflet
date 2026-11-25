@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::app::{ContextTarget, FindState, Message};
 use crate::config::FontChoice;
+use crate::domain::focus;
 use crate::domain::paragraph::{self, Layout, Segment};
 use crate::domain::selection::Selection;
 use crate::layout::{budget, spacing, typography};
@@ -31,6 +32,9 @@ pub(crate) struct TextSetting {
     pub reserve_right: f32,
     /// Multiplies every text size in the preview (issue #76): 1.0 is the base 16px.
     pub zoom: f32,
+    /// The Tab-focused heading, image, or link (issues #116, #118), if any — an entry of
+    /// `State::focus_targets`, by way of `State::focused`.
+    pub focused: Option<focus::Target>,
 }
 
 pub(crate) fn render_markdown<'a>(
@@ -47,6 +51,7 @@ pub(crate) fn render_markdown<'a>(
         font,
         reserve_right,
         zoom,
+        focused,
     } = text;
     let body_font = fonts::body(font);
     let settings = markdown::Settings::with_text_size(
@@ -81,6 +86,10 @@ pub(crate) fn render_markdown<'a>(
         } else {
             None
         };
+        let focused_link = match focused {
+            Some(focus::Target::Link { item, nth }) if item == item_index => Some(nth),
+            _ => None,
+        };
         let rendered: Element<'a, Message> = if let Some(segments) = &group {
             render_image_paragraph(segments, appearance, images, settings)
         } else {
@@ -102,12 +111,20 @@ pub(crate) fn render_markdown<'a>(
             )
             .with_body_ratio(body_ratio)
             .with_font(body_font)
-            .with_images(images);
+            .with_images(images)
+            .with_focused_link(focused_link);
             markdown::view_with([item], settings, &viewer)
         };
         let advance = group
             .as_ref()
             .map_or(1, |segments| sibling_item_count(segments));
+        let ringed = focused == Some(focus::Target::Item(item_index));
+        let field = container(rendered).id(format!("document-find-{item_index}"));
+        let field = if ringed {
+            field.style(move |_theme| theme::focus_ring_style(appearance))
+        } else {
+            field
+        };
         if matches!(item, markdown::Item::Heading(..)) {
             let top_padding = if item_index > 0 {
                 settings.text_size.0 / 2.0
@@ -115,7 +132,7 @@ pub(crate) fn render_markdown<'a>(
                 0.0
             };
             content = content.push(
-                container(container(rendered).id(format!("document-find-{item_index}")))
+                container(field)
                     .id(format!("document-heading-{heading_index}"))
                     .padding(Padding {
                         top: top_padding,
@@ -124,7 +141,7 @@ pub(crate) fn render_markdown<'a>(
             );
             heading_index += 1;
         } else {
-            content = content.push(container(rendered).id(format!("document-find-{item_index}")));
+            content = content.push(field);
         }
         item_index += advance;
     }

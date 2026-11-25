@@ -50,6 +50,7 @@ pub(crate) use message::*;
 pub(crate) use state::*;
 
 pub fn run() -> iced::Result {
+    tracing::info!(context = "window", "creating main window");
     let icon = app_icon();
 
     let mut app = iced::application(boot, State::update, State::view)
@@ -64,6 +65,11 @@ pub fn run() -> iced::Result {
     for face in crate::ui::fonts::BUNDLED {
         app = app.font(face);
     }
+    // The window is set up at this point (iced creates it as the runtime starts, before running
+    // `app.run()`'s event loop below); a detached child signals readiness here so its parent's
+    // `process::launcher::spawn_detached` stops waiting (issue #83 §5.1). A no-op for every
+    // other invocation (`signal_ready` only writes when the parent set the marker-file env var).
+    crate::process::readiness::signal_ready();
     app.run()
 }
 

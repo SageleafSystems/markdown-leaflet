@@ -4,6 +4,7 @@
 //! `Command`. The keymap table itself lives in `domain::keymap`; this module
 //! is the only place an `iced` key is touched.
 
+use super::focus::FocusDirection;
 use crate::actions::MenuAction;
 use crate::app::{FIND_INPUT, Message, Mode, PendingDiscard, SEARCH_INPUT, State};
 use crate::domain::keymap::{self, Chord, Command, KeyName, Scope};
@@ -188,7 +189,10 @@ impl State {
             Command::NavDown => self.move_nav_selection(1),
             Command::NavExpand => self.navigate_folder(true),
             Command::NavCollapse => self.navigate_folder(false),
-            Command::NavToggleFolder => self.toggle_nav_folder(),
+            Command::NavToggleFolder => self
+                .toggle_nav_folder()
+                .unwrap_or_else(|| self.focus_document(FocusDirection::Next)),
+            Command::FocusPreviousTarget => self.focus_document(FocusDirection::Previous),
             Command::Copy => {
                 if self.selected_text().is_some() {
                     self.update(Message::CopySelection)
@@ -228,11 +232,18 @@ impl State {
             Command::ZoomOut => self.update(Message::MenuAction(MenuAction::ZoomOut)),
             Command::ZoomReset => self.update(Message::MenuAction(MenuAction::ResetZoom)),
             Command::Dismiss => self.dismiss_topmost(),
-            Command::StartEdit => self.update(Message::StartEdit),
+            // A Tab-focused link (issue #118) takes Enter over starting Edit — the same chord
+            // View already binds `StartEdit` to — and opens exactly as a click on it would
+            // (`Message::LinkClicked`, handled by `State::link_clicked`).
+            Command::StartEdit => match self.focused_link() {
+                Some(uri) => self.update(Message::LinkClicked(uri)),
+                None => self.update(Message::StartEdit),
+            },
             Command::ExitEdit => self.update(Message::ExitEdit),
             Command::SaveEdit => self.update(Message::SaveEdit),
             Command::UndoEdit => self.update(Message::UndoEdit),
             Command::RedoEdit => self.update(Message::RedoEdit),
+            Command::Noop => Task::none(),
         }
     }
 
@@ -322,6 +333,33 @@ mod tests {
             true,
         );
         assert_eq!(state.nav.history_target, None);
+    }
+
+    /// End-to-end through `KeyPressed`: Tab falls through to focus cycling (issue #116) when
+    /// the nav cursor isn't on a folder — here, because nothing is browsing the nav at all.
+    #[test]
+    fn tab_focuses_the_document_when_the_nav_has_nothing_to_fold() {
+        let mut state = with_text();
+        state.focus_targets = vec![
+            crate::domain::focus::Target::Item(0),
+            crate::domain::focus::Target::Item(1),
+        ];
+        press(
+            &mut state,
+            Key::Named(Named::Tab),
+            Modifiers::empty(),
+            false,
+        );
+        assert_eq!(state.focused, Some(0));
+        press(
+            &mut state,
+            Key::Named(Named::Tab),
+            Modifiers::empty(),
+            false,
+        );
+        assert_eq!(state.focused, Some(1));
+        press(&mut state, Key::Named(Named::Tab), Modifiers::SHIFT, false);
+        assert_eq!(state.focused, Some(0), "Shift+Tab moves the other way");
     }
 
     #[test]
@@ -521,6 +559,86 @@ mod tests {
             state.search_focused,
             "the app does not blur it behind the field's back"
         );
+    }
+
+    /// A document with one link, open and with the Tab ring already on it — the state after
+    /// cycling focus onto it, without going through rendering to get there — plus a handle to
+    /// read what its opener was asked to do.
+    fn with_focused_link() -> (
+        State,
+        crate::testutil::ScratchDir,
+        crate::testutil::RecordingOpener,
+    ) {
+        let dir = crate::testutil::scratch_dir("keyboard-link-focus");
+        std::fs::write(
+            dir.join("a.md"),
+            "See [a link](https://example.com) for more.",
+        )
+        .unwrap();
+        let mut state = State::blank();
+        state.mode = crate::app::Mode::Folder {
+            root: dir.to_path_buf(),
+            files: vec![dir.join("a.md")],
+            query: String::new(),
+            selected: crate::domain::document::Document::open(dir.join("a.md")).ok(),
+        };
+        state.refresh_selection();
+        let opener = crate::testutil::RecordingOpener::default();
+        state.opener = Box::new(opener.clone());
+        let _ = state.focus_document(super::FocusDirection::Next);
+        (state, dir, opener)
+    }
+
+    /// Enter on a Tab-focused link (issue #118) opens it exactly as a click on it already does
+    /// (`Message::LinkClicked`), instead of falling through to `StartEdit`, which Enter also
+    /// binds in `View` scope.
+    #[test]
+    fn enter_on_a_focused_link_opens_it_like_a_click_would() {
+        let (mut state, _dir, opener) = with_focused_link();
+        assert_eq!(
+            state.focus_targets,
+            vec![crate::domain::focus::Target::Link { item: 0, nth: 0 }],
+        );
+        assert_eq!(state.focused, Some(0));
+        press(
+            &mut state,
+            Key::Named(Named::Enter),
+            Modifiers::empty(),
+            false,
+        );
+        assert_eq!(
+            opener.calls(),
+            vec![crate::testutil::OpenerCall::Link(
+                "https://example.com".into()
+            )]
+        );
+        assert!(
+            state.edit.is_none(),
+            "Enter must not also fall through to StartEdit"
+        );
+    }
+
+    /// With nothing focused (or a heading/image focused, which has no open action), Enter still
+    /// falls through to `StartEdit`, same as before issue #118.
+    #[test]
+    fn enter_with_no_link_focused_still_starts_edit() {
+        let dir = crate::testutil::scratch_dir("keyboard-no-link-focus");
+        std::fs::write(dir.join("a.md"), "# Title\n\nJust text.").unwrap();
+        let mut state = State::blank();
+        state.mode = crate::app::Mode::Folder {
+            root: dir.to_path_buf(),
+            files: vec![dir.join("a.md")],
+            query: String::new(),
+            selected: crate::domain::document::Document::open(dir.join("a.md")).ok(),
+        };
+        state.refresh_selection();
+        press(
+            &mut state,
+            Key::Named(Named::Enter),
+            Modifiers::empty(),
+            false,
+        );
+        assert!(state.edit.is_some());
     }
 
     /// A document open in Edit mode, with a dirty buffer — the state the discard-changes
