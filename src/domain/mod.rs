@@ -9,6 +9,7 @@ pub mod document;
 pub mod edit;
 pub mod editors;
 pub mod find;
+pub mod focus;
 pub mod folder;
 pub mod frontmatter;
 pub mod history;

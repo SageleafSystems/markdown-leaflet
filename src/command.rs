@@ -2,8 +2,9 @@
 //! Runs the non-window command-line invocations, and the PATH install shared with the menu.
 
 use crate::config::Config;
-use crate::domain::cli::{self, Invocation, Launch};
+use crate::domain::cli::{self, Invocation};
 use crate::platform::path_install;
+use crate::{logging, process};
 use std::path::{Path, PathBuf};
 
 /// Where the PATH link and desktop entry go, and the binary they point at.
@@ -24,6 +25,15 @@ pub fn cli_installed() -> bool {
 pub struct Report {
     pub title: &'static str,
     pub detail: String,
+}
+
+impl From<process::Report> for Report {
+    fn from(report: process::Report) -> Self {
+        Self {
+            title: report.title,
+            detail: report.detail,
+        }
+    }
 }
 
 /// `path` with the home folder shown as `~`.
@@ -71,30 +81,6 @@ pub fn uninstall_cli() -> Result<Report, String> {
     })
 }
 
-/// Starts the window in its own session with no terminal attached, so the shell is free and
-/// closing the terminal does not close the window.
-fn spawn_detached(launch: &Launch) -> Result<Report, String> {
-    let exe =
-        std::env::current_exe().map_err(|error| format!("cannot find this program: {error}"))?;
-    let mut command = std::process::Command::new(exe);
-    command
-        .args(launch.to_args())
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0000_0008); // DETACHED_PROCESS
-    command
-        .spawn()
-        .map(|child| Report {
-            title: "",
-            detail: format!("Started markdown-leaflet ({})", child.id()),
-        })
-        .map_err(|error| format!("could not start a new window: {error}"))
-}
-
 /// Runs an invocation that does not open the window and returns the process exit code.
 pub fn execute(invocation: &Invocation) -> i32 {
     let report = |result: Result<Report, String>| match result {
@@ -106,13 +92,24 @@ pub fn execute(invocation: &Invocation) -> i32 {
             0
         }
         Err(text) => {
+            tracing::error!(context = "cli", error = %text, "command failed");
             eprintln!("{text}");
             1
         }
     };
     match invocation {
-        Invocation::Run(_) => 0,
-        Invocation::NewWindow(launch) => report(spawn_detached(launch)),
+        Invocation::Run(..) => 0,
+        Invocation::Detach(launch, log) => {
+            tracing::info!(context = "cli", "launching detached window");
+            report(
+                process::spawn_detached(launch, log)
+                    .map(Report::from)
+                    .inspect(|_| tracing::info!(context = "cli", "detached child became ready"))
+                    .inspect_err(|error| {
+                        tracing::error!(context = "cli", %error, "detached child did not start");
+                    }),
+            )
+        }
         Invocation::ConfigPath => report(
             Config::path()
                 .map(|path| Report {
@@ -121,6 +118,10 @@ pub fn execute(invocation: &Invocation) -> i32 {
                 })
                 .map_err(|error| error.to_string()),
         ),
+        Invocation::ShowLogPath => report(Ok(Report {
+            title: "",
+            detail: logging::log_dir().display().to_string(),
+        })),
         Invocation::Help => {
             println!("{}", cli::help_text());
             0

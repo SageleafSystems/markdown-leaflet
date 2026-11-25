@@ -134,6 +134,12 @@ pub(crate) struct State {
     /// `BlockId`, refreshed whenever the document (re)loads; read back by
     /// `Message::CopySelection`.
     pub(crate) leaves: Vec<(BlockId, String)>,
+    /// The current document's headings, images, and links, in document order — the Tab-focus
+    /// targets (issues #116, #118). Refreshed alongside `leaves`; empty outside Preview.
+    pub(crate) focus_targets: Vec<crate::domain::focus::Target>,
+    /// Which of `focus_targets` is Tab-focused, as an index into it, if any. Reset whenever
+    /// `focus_targets` is recomputed.
+    pub(crate) focused: Option<usize>,
     /// The local images of the open document and their load states.
     pub(crate) images: ImageStore,
     /// The footer's checkbox-save status, if any task-list write is in flight or just finished
@@ -262,6 +268,8 @@ pub(crate) struct NavState {
     /// toggles are coalesced rather than lost or overwritten.
     pub(crate) write_dirty: bool,
     pub(crate) expanded: BTreeSet<PathBuf>,
+    /// Tree or flat list (issue #123); per session.
+    pub(crate) layout: crate::domain::folder::NavLayout,
     /// Documents visited this session, for Back and Forward.
     pub(crate) history: History,
     /// The history index a pending Back/Forward load will land on.
@@ -417,7 +425,7 @@ impl State {
     /// What the command line asked for; `main` only starts the window for a `Run`.
     fn launch() -> crate::domain::cli::Launch {
         match crate::domain::cli::parse(std::env::args().skip(1)) {
-            crate::domain::cli::Invocation::Run(launch) => launch,
+            crate::domain::cli::Invocation::Run(launch, _) => launch,
             _ => crate::domain::cli::Launch::default(),
         }
     }
@@ -468,6 +476,8 @@ impl State {
             selecting: false,
             autoscroll: 0.0,
             leaves: Vec::new(),
+            focus_targets: Vec::new(),
+            focused: None,
             images: ImageStore::default(),
             save_status: None,
             document_view: DocumentView::default(),
@@ -556,6 +566,8 @@ impl State {
             selecting: false,
             autoscroll: 0.0,
             leaves: Vec::new(),
+            focus_targets: Vec::new(),
+            focused: None,
             images: ImageStore::default(),
             save_status: None,
             document_view: DocumentView::default(),
@@ -680,6 +692,7 @@ impl State {
                 }
             }
             Err(err) => {
+                tracing::warn!(context = "fs", error = %err, "failed to open");
                 let retry = match request {
                     OpenRequest::File(path) => Message::FileOpened(Some(path)),
                     OpenRequest::Folder { root, selected } => Message::OpenRecent(RecentItem {
@@ -791,6 +804,14 @@ impl State {
         }
     }
 
+    /// `path` relative to the open folder (see `folder::relative_to`); whole when no folder is open.
+    pub(crate) fn relative_path(&self, path: &std::path::Path) -> String {
+        match self.root() {
+            Some(root) => crate::domain::folder::relative_to(root, path),
+            None => path.display().to_string(),
+        }
+    }
+
     pub(crate) fn current_document(&self) -> Option<&Document> {
         match &self.mode {
             Mode::Welcome => None,
@@ -858,6 +879,16 @@ impl State {
                 DocumentView::Source => crate::ui::source_view::leaf_texts(&doc.raw),
             })
             .unwrap_or_default();
+        // Tab focus (issue #116) only makes sense over the rendered preview, whose items carry
+        // the headings, images, and links; Source view has no `markdown::Item`s to walk.
+        self.focus_targets = match self.document_view {
+            DocumentView::Preview => self
+                .current_document()
+                .map(|doc| crate::domain::focus::targets(&doc.items))
+                .unwrap_or_default(),
+            DocumentView::Source => Vec::new(),
+        };
+        self.focused = None;
     }
 
     /// Whether the open document is plain text (issue #79), which has no rendered form to

@@ -16,7 +16,7 @@ use std::ops::Range;
 
 /// The syntect theme to color `token` with, matched to the app's light/dark appearance so
 /// highlighted text stays legible against the panel behind it.
-fn theme_for(appearance: Appearance) -> highlighter::Theme {
+pub(crate) fn theme_for(appearance: Appearance) -> highlighter::Theme {
     if theme::is_dark(appearance) {
         highlighter::Theme::Base16Ocean
     } else {

@@ -29,10 +29,7 @@ pub const INFO: &str = r##"<circle cx="12" cy="12" r="9"/><line x1="12" y1="11" 
 /// Triangle exclamation, for the footer's frontmatter-parse-error note.
 pub const WARNING: &str = r##"<path d="M12 3.5 21.5 20H2.5Z"/><line x1="12" y1="9.5" x2="12" y2="14.5"/><circle cx="12" cy="17.2" r="0.9" fill="#000" stroke="none"/>"##;
 
-/// Square-with-arrow "share" glyph.
-pub const SHARE: &str = r#"<path d="M5 13v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/><polyline points="8 7 12 3 16 7"/><line x1="12" y1="3" x2="12" y2="15"/>"#;
-
-/// Pencil glyph for the "Open With" editor switcher.
+/// Pencil glyph for the document-actions (edit) button.
 pub const EDIT: &str =
     r#"<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/>"#;
 

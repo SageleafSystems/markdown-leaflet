@@ -45,6 +45,12 @@ pub struct FindViewer<'a> {
     body_font: iced::Font,
     /// The document's loaded images; without it every image shows its alt text.
     images: Option<&'a ImageStore>,
+    /// The `nth` link within this item that is Tab-focused (issue #118), if any — rung in
+    /// whichever leaf it renders in, including a nested list/quote paragraph.
+    focused_link: Option<usize>,
+    /// How many link runs have been rung past so far while rendering this item, matched against
+    /// `focused_link` by `ring_links`.
+    next_link: Cell<usize>,
 }
 
 impl<'a> FindViewer<'a> {
@@ -63,6 +69,12 @@ impl<'a> FindViewer<'a> {
     /// Sets the font body text is set in.
     pub fn with_font(mut self, font: iced::Font) -> Self {
         self.body_font = font;
+        self
+    }
+
+    /// Sets which link within this item is Tab-focused (issue #118), if any.
+    pub fn with_focused_link(mut self, nth: Option<usize>) -> Self {
+        self.focused_link = nth;
         self
     }
 
@@ -101,6 +113,8 @@ impl<'a> FindViewer<'a> {
             body_ratio: 1.3,
             body_font: iced::Font::DEFAULT,
             images: None,
+            focused_link: None,
+            next_link: Cell::new(0),
         }
     }
 
@@ -179,6 +193,33 @@ impl<'a> FindViewer<'a> {
         );
         self.count.set(count);
         output
+    }
+
+    /// Applies the focus ring (issue #118) to whichever link run in `spans` is `focused_link`,
+    /// advancing `next_link` once per run of spans sharing the same link. Shared by `heading`,
+    /// `paragraph`, and `image` so a focused link rings wherever it renders, including nested
+    /// inside a list or quote, matching how `domain::focus::targets` counted it.
+    fn ring_links(
+        &self,
+        mut spans: Vec<iced::widget::text::Span<'static, markdown::Uri>>,
+    ) -> Vec<iced::widget::text::Span<'static, markdown::Uri>> {
+        let mut previous: Option<markdown::Uri> = None;
+        for span in &mut spans {
+            match &span.link {
+                Some(uri) => {
+                    if previous.as_ref() != Some(uri) {
+                        self.next_link.set(self.next_link.get() + 1);
+                    }
+                    if Some(self.next_link.get() - 1) == self.focused_link {
+                        span.highlight =
+                            Some(crate::ui::theme::focus_ring_highlight(self.appearance));
+                    }
+                    previous = Some(uri.clone());
+                }
+                None => previous = None,
+            }
+        }
+        spans
     }
 
     /// Wraps a rendered leaf so it participates in drag selection.
@@ -301,6 +342,7 @@ impl<
         for span in &mut spans {
             span.color = span.color.or(Some(accent));
         }
+        let spans = self.ring_links(spans);
         let height = self.tight_height();
         let inner = rich_text(spans.clone())
             .on_link_click(Self::on_link_click)
@@ -320,6 +362,7 @@ impl<
 
     fn paragraph(&self, settings: markdown::Settings, content: &markdown::Text) -> Element<'a, M> {
         let (block, spans) = self.spans(content, settings.style);
+        let spans = self.ring_links(spans);
         let inner = rich_text(spans.clone())
             .size(settings.text_size)
             .line_height(self.body_height())
@@ -400,6 +443,7 @@ impl<
         // The alt text is a leaf whether or not it is shown, so leaf ids do not shift as images
         // load; find and copy still reach it.
         let (block, spans) = self.spans(alt, settings.style);
+        let spans = self.ring_links(spans);
         let colors = self.appearance.colors;
         let radius = settings.spacing.0 / 2.0;
         let target = self.images.and_then(|images| images.target(url));

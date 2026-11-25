@@ -89,6 +89,7 @@ impl State {
                 }
             }
             Err(SaveError::ReadOnly) => {
+                tracing::warn!(context = "fs", path = %path.display(), "failed to save: read-only");
                 self.save_status = Some(SaveStatus::ReadOnly);
                 self.nav.write_dirty = false;
                 None
@@ -96,11 +97,13 @@ impl State {
             // The next `reload_poll` tick will notice the file's real mtime no longer matches
             // ours and replace the document with the on-disk content; don't retry the write.
             Err(SaveError::ExternalChange) => {
+                tracing::warn!(context = "fs", path = %path.display(), "failed to save: changed externally");
                 self.save_status = Some(SaveStatus::ExternalChange);
                 self.nav.write_dirty = false;
                 None
             }
             Err(SaveError::Io(err)) => {
+                tracing::error!(context = "fs", path = %path.display(), error = %err, "failed to save");
                 self.save_status = Some(SaveStatus::Failed(err.to_string()));
                 None
             }

@@ -4,6 +4,7 @@
 use crate::app::view::menu_list::{MENU_WIDTH, menu_divider, menu_panel, menu_row_with_info};
 use crate::app::{ContextEntry, ContextMenu, Message, State};
 use crate::layout::spacing;
+use crate::ui::context_area::ContextArea;
 use iced::widget::{Space, Stack, column, container, mouse_area, pin};
 use iced::{Fill, Point};
 
@@ -57,9 +58,13 @@ impl State {
             (self.viewport.width, self.viewport.height),
         );
         root.push(
-            mouse_area(container(Space::new()).width(Fill).height(Fill))
-                .on_press(Message::DismissContextMenu)
-                .on_right_press(Message::DismissContextMenu),
+            // A right-click dismisses without claiming the press, so the control under the
+            // layer still opens its own menu in the same click (issue #122).
+            ContextArea::reporting(
+                mouse_area(container(Space::new()).width(Fill).height(Fill))
+                    .on_press(Message::DismissContextMenu),
+                || Message::DismissContextMenu,
+            ),
         )
         .push(
             pin(mouse_area(menu_panel(rows, appearance))

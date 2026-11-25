@@ -8,7 +8,9 @@ use crate::actions::MenuAction;
 use crate::app::{ContextEntry, ContextMenu, ContextTarget, Message, State};
 use crate::config::{AppearanceChoice, FontChoice};
 use crate::domain::create;
+use crate::domain::edit::EditSession;
 use crate::domain::editors::EDITORS;
+use crate::domain::folder::NavLayout;
 use crate::domain::stats::StatsFormat;
 use crate::ui::images::ImageTarget;
 use crate::ui::{anchor_area, icons};
@@ -52,11 +54,15 @@ impl State {
                         link,
                         self.selected_text().is_some(),
                         !self.leaves.is_empty(),
+                        self.current_document().map(|doc| doc.path.clone()),
                         self.config.preview.load_remote_images,
                     ),
                 };
-                // Every menu in the file nav can turn text files on or off (issue #79).
+                // Every menu in the file nav can switch tree/list (issue #123) and turn text files on or
+                // off (issue #79).
                 if in_nav {
+                    entries.push(ContextEntry::Divider);
+                    entries.extend(layout_entries(self.nav.layout));
                     entries.push(ContextEntry::Divider);
                     entries.push(show_text_entry(self.config.files.show_text));
                 }
@@ -69,6 +75,27 @@ impl State {
             }
             Message::OpenFileOrFolderDropdown(bounds) => {
                 self.menus.context = Some(dropdown(bounds, open_entries()));
+                Task::none()
+            }
+            Message::OpenDocumentActionsDropdown(bounds) => {
+                let Some(doc) = self.current_document() else {
+                    return Task::none();
+                };
+                let session = self.edit.as_ref();
+                let entries = document_entries(
+                    DocumentActionState {
+                        editing: self.editing,
+                        dirty: session.is_some_and(EditSession::is_dirty),
+                        can_undo: session.is_some_and(EditSession::can_undo),
+                        can_redo: session.is_some_and(EditSession::can_redo),
+                    },
+                    doc.path.clone(),
+                );
+                self.menus.context = Some(dropdown(bounds, entries));
+                Task::none()
+            }
+            Message::OpenNavLayoutDropdown(bounds) => {
+                self.menus.context = Some(dropdown(bounds, layout_entries(self.nav.layout)));
                 Task::none()
             }
             Message::OpenNewDropdown(bounds) => {
@@ -217,6 +244,12 @@ fn folder_entries(path: PathBuf, blocker: Option<String>) -> Vec<ContextEntry> {
             None,
             Some(Message::CopyPath(path.clone())),
         ),
+        item(
+            "Copy Relative Path",
+            icons::COPY,
+            None,
+            Some(Message::CopyRelativePath(path.clone())),
+        ),
         ContextEntry::Divider,
         change_item(
             "Rename…",
@@ -271,6 +304,12 @@ fn file_entries(path: PathBuf) -> Vec<ContextEntry> {
             None,
             Some(Message::CopyPath(path.clone())),
         ),
+        item(
+            "Copy Relative Path",
+            icons::COPY,
+            None,
+            Some(Message::CopyRelativePath(path.clone())),
+        ),
         ContextEntry::Divider,
         item(
             "Move to Trash",
@@ -301,6 +340,92 @@ fn open_entries() -> Vec<ContextEntry> {
             info: None,
         },
     ]
+}
+
+/// What the document-actions dropdown needs to know about the editing session.
+#[derive(Debug, Clone, Copy)]
+struct DocumentActionState {
+    editing: bool,
+    dirty: bool,
+    can_undo: bool,
+    can_redo: bool,
+}
+
+/// The document-actions button's dropdown (issue #124): the editing commands, each enabled only
+/// when it can act, then the ways to copy the document's path or source.
+fn document_entries(state: DocumentActionState, path: PathBuf) -> Vec<ContextEntry> {
+    let when = |enabled: bool, message: Message| enabled.then_some(message);
+    vec![
+        item(
+            if state.editing {
+                "Stop Editing"
+            } else {
+                "Edit Document"
+            },
+            icons::EDIT,
+            Some(if state.editing { "Esc" } else { "Enter" }),
+            Some(if state.editing {
+                Message::ExitEdit
+            } else {
+                Message::StartEdit
+            }),
+        ),
+        item(
+            "Save",
+            icons::SAVE,
+            Some("Ctrl/⌘S"),
+            when(state.dirty, Message::SaveEdit),
+        ),
+        item(
+            "Undo",
+            icons::UNDO,
+            Some("Ctrl/⌘Z"),
+            when(state.can_undo, Message::UndoEdit),
+        ),
+        item(
+            "Redo",
+            icons::REDO,
+            Some("Ctrl/⌘⇧Z"),
+            when(state.can_redo, Message::RedoEdit),
+        ),
+        ContextEntry::Divider,
+        item(
+            "Copy Path",
+            icons::COPY,
+            None,
+            Some(Message::CopyPath(path.clone())),
+        ),
+        item(
+            "Copy Relative Path",
+            icons::COPY,
+            None,
+            Some(Message::CopyRelativePath(path)),
+        ),
+        item(
+            "Copy Markdown Source",
+            icons::CODE,
+            None,
+            Some(Message::CopySource),
+        ),
+    ]
+}
+
+/// The Files tab's dropdown: tree or list, the current one checked (issue #123).
+fn layout_entries(current: NavLayout) -> Vec<ContextEntry> {
+    [
+        (NavLayout::Tree, "View as Tree"),
+        (NavLayout::List, "View as List"),
+    ]
+    .into_iter()
+    .map(|(layout, label)| ContextEntry::Item {
+        label: label.into(),
+        icon: None,
+        shortcut: None,
+        checked: layout == current,
+        message: Some(Message::SetNavLayout(layout)),
+        info: None,
+    })
+    .collect()
 }
 
 /// A menu hung beneath the control at `bounds`.
@@ -429,6 +554,7 @@ fn preview_entries(
     link: Option<markdown::Uri>,
     has_selection: bool,
     has_text: bool,
+    document: Option<PathBuf>,
     load_remote_images: bool,
 ) -> Vec<ContextEntry> {
     let mut entries = vec![
@@ -476,6 +602,12 @@ fn preview_entries(
             None,
             Some(Message::CopySource),
         ),
+        item(
+            "Copy Relative Path",
+            icons::COPY,
+            None,
+            document.map(Message::CopyRelativePath),
+        ),
         ContextEntry::Divider,
         load_remote_images_entry(load_remote_images),
     ]);
@@ -509,11 +641,12 @@ mod tests {
         );
         let folder_menu = folder_entries(dir(), None);
         let folder = labels(&folder_menu);
-        assert_eq!(folder.len(), 8);
+        assert_eq!(folder.len(), 9);
         assert_eq!(folder[0].0, "New Markdown File");
         assert_eq!(folder[4], ("Copy Path", true));
-        assert_eq!(folder[6], ("Rename…", true));
-        assert_eq!(folder[7], ("Move to Trash", true));
+        assert_eq!(folder[5], ("Copy Relative Path", true));
+        assert_eq!(folder[7], ("Rename…", true));
+        assert_eq!(folder[8], ("Move to Trash", true));
         let file_menu = file_entries(PathBuf::from("/a/docs/x.md"));
         let file = labels(&file_menu);
         assert_eq!(
@@ -526,6 +659,7 @@ mod tests {
                 "—",
                 "Rename…",
                 "Copy Path",
+                "Copy Relative Path",
                 "—",
                 "Move to Trash"
             ]
@@ -536,9 +670,9 @@ mod tests {
     fn a_folder_with_other_files_gets_disabled_rename_and_trash_with_an_explanation() {
         let menu = folder_entries(PathBuf::from("/a/docs"), Some("because".into()));
         let labelled = labels(&menu);
-        assert_eq!(labelled[6], ("Rename…", false));
-        assert_eq!(labelled[7], ("Move to Trash", false));
-        for entry in &menu[6..] {
+        assert_eq!(labelled[7], ("Rename…", false));
+        assert_eq!(labelled[8], ("Move to Trash", false));
+        for entry in &menu[7..] {
             assert!(matches!(
                 entry,
                 ContextEntry::Item { info: Some(text), .. } if text == "because"
@@ -571,6 +705,68 @@ mod tests {
             })
             .collect();
         assert_eq!(checked, ["Serif · Source Serif 4"]);
+    }
+
+    #[test]
+    fn document_actions_enable_each_edit_command_only_when_it_can_act() {
+        let path = || PathBuf::from("/a/x.md");
+        let idle = DocumentActionState {
+            editing: false,
+            dirty: false,
+            can_undo: false,
+            can_redo: false,
+        };
+        assert_eq!(
+            labels(&document_entries(idle, path())),
+            vec![
+                ("Edit Document", true),
+                ("Save", false),
+                ("Undo", false),
+                ("Redo", false),
+                ("—", false),
+                ("Copy Path", true),
+                ("Copy Relative Path", true),
+                ("Copy Markdown Source", true),
+            ]
+        );
+        let busy = DocumentActionState {
+            editing: true,
+            dirty: true,
+            can_undo: true,
+            can_redo: false,
+        };
+        let menu = document_entries(busy, path());
+        let rows = labels(&menu);
+        assert_eq!(
+            rows[..4],
+            [
+                ("Stop Editing", true),
+                ("Save", true),
+                ("Undo", true),
+                ("Redo", false),
+            ]
+        );
+    }
+
+    #[test]
+    fn layout_dropdown_offers_tree_and_list_with_the_current_one_checked() {
+        for current in [NavLayout::Tree, NavLayout::List] {
+            let entries = layout_entries(current);
+            let rows: Vec<_> = entries
+                .iter()
+                .map(|entry| match entry {
+                    ContextEntry::Item { label, checked, .. } => (label.as_ref(), *checked),
+                    ContextEntry::Divider => ("—", false),
+                })
+                .collect();
+            assert_eq!(
+                rows,
+                [
+                    ("View as Tree", current == NavLayout::Tree),
+                    ("View as List", current == NavLayout::List)
+                ]
+            );
+        }
     }
 
     #[test]
@@ -654,13 +850,20 @@ mod tests {
     #[test]
     fn preview_menu_disables_selection_items_without_a_selection() {
         assert_eq!(
-            labels(&preview_entries(None, false, true, false)),
+            labels(&preview_entries(
+                None,
+                false,
+                true,
+                Some(PathBuf::from("/a/x.md")),
+                false
+            )),
             vec![
                 ("Copy", false),
                 ("Select All", true),
                 ("Find Selection", false),
                 ("—", false),
                 ("Copy Markdown Source", true),
+                ("Copy Relative Path", true),
                 ("—", false),
                 ("Autoload Remote Images", true),
             ]
@@ -669,7 +872,7 @@ mod tests {
 
     #[test]
     fn preview_menu_adds_link_items_for_a_link() {
-        let entries = preview_entries(Some("https://example.com".into()), true, true, false);
+        let entries = preview_entries(Some("https://example.com".into()), true, true, None, false);
         assert_eq!(
             labels(&entries)[..6],
             [
@@ -769,6 +972,14 @@ mod tests {
                 menu.entries[menu.entries.len() - 2],
                 ContextEntry::Divider
             ));
+            // Above it, a divider and the checked tree/list pair.
+            let n = menu.entries.len();
+            assert!(
+                matches!(menu.entries[n - 4], ContextEntry::Item { ref label, checked: true, .. } if label.as_ref() == "View as Tree")
+            );
+            assert!(
+                matches!(menu.entries[n - 3], ContextEntry::Item { ref label, checked: false, .. } if label.as_ref() == "View as List")
+            );
         }
         // The New dropdown does not carry it, and neither does the preview's menu.
         assert_eq!(new_entries(PathBuf::from("/a")).len(), 2);

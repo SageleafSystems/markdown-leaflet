@@ -11,6 +11,7 @@ mod edit;
 mod external_link;
 mod files;
 mod find;
+mod focus;
 mod gutters;
 mod history;
 mod images;
@@ -55,7 +56,9 @@ impl State {
             Message::DocumentLoaded(..) => self.update_files(message),
             Message::DocumentReloaded(..) => self.update_files(message),
             Message::NavCommit(..) => self.update_navigation(message),
-            Message::ToggleFolder(..) => self.update_navigation(message),
+            Message::ToggleFolder(..) | Message::SetNavLayout(..) => {
+                self.update_navigation(message)
+            }
             Message::NavCursorLocated(..) => self.update_navigation(message),
             Message::SearchChanged(..) => self.update_navigation(message),
             Message::SearchCleared => self.update_navigation(message),
@@ -147,9 +150,12 @@ impl State {
             | Message::OpenInNewWindow(..)
             | Message::OpenExternally(..)
             | Message::CopyPath(..)
+            | Message::CopyRelativePath(..)
             | Message::CopyMetric(..)
             | Message::CopyAllStats(..) => self.update_files(message),
             Message::OpenNewDropdown(..)
+            | Message::OpenNavLayoutDropdown(..)
+            | Message::OpenDocumentActionsDropdown(..)
             | Message::OpenFileOrFolderDropdown(..)
             | Message::OpenFontDropdown(..)
             | Message::OpenThemeDropdown(..)

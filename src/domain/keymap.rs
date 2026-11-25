@@ -37,6 +37,10 @@ pub enum Command {
     NavExpand,
     NavCollapse,
     NavToggleFolder,
+    /// Shift+Tab in normal mode: focus the previous heading, image, or link in the document
+    /// (issues #116, #118). Plain Tab shares `NavToggleFolder`'s chord — it tries the nav fold
+    /// first and falls back to focusing the next one when that's a no-op.
+    FocusPreviousTarget,
     ShowShortcuts,
     ReloadTheme,
     /// Rename the file or folder highlighted in the nav.
@@ -73,6 +77,12 @@ pub enum Command {
     UndoEdit,
     /// Redo the last undone edit.
     RedoEdit,
+    /// Tab/Shift+Tab while a scope with no real use for them (Search, Find, Edit) is active:
+    /// claims the chord so `resolve` doesn't fall through to `View`'s
+    /// `NavToggleFolder`/`FocusPreviousTarget` and move the preview's focus ring behind the
+    /// field the user is typing in (issue #116). Not shown in the Help dialog or README —
+    /// there is nothing for the user to learn, it just keeps Tab in the field.
+    Noop,
 }
 
 /// The active input surfaces, innermost first. `State::input_scopes` builds
@@ -499,6 +509,15 @@ pub fn defaults() -> &'static [Binding] {
             Group::App,
             "Dismiss menu or dialog",
         ),
+        // Ctrl/⌘ P first, so it is the chord tooltips and the README show (issue #122);
+        // Ctrl/⌘ Shift F stays as an alias.
+        binding(
+            FocusFolderSearch,
+            Chord::primary(Char('p')),
+            Global,
+            Group::Files,
+            "Focus folder search",
+        ),
         binding(
             FocusFolderSearch,
             Chord::primary(Char('f')).with_shift(),
@@ -560,7 +579,14 @@ pub fn defaults() -> &'static [Binding] {
             Chord::new(Tab),
             View,
             Group::Navigation,
-            "Toggle folder",
+            "Toggle folder, or focus the next heading/image/link",
+        ),
+        binding(
+            FocusPreviousTarget,
+            Chord::new(Tab).with_shift(),
+            View,
+            Group::Navigation,
+            "Focus the previous heading/image/link",
         ),
         binding(
             Copy,
@@ -688,6 +714,14 @@ pub fn defaults() -> &'static [Binding] {
             Group::Edit,
             "Redo",
         ),
+        // Tab/Shift+Tab must not fall through from Search, Find, or Edit to View's focus
+        // cycling (issue #116) — see `Command::Noop`.
+        binding(Noop, Chord::new(Tab), Search, Group::Files, ""),
+        binding(Noop, Chord::new(Tab).with_shift(), Search, Group::Files, ""),
+        binding(Noop, Chord::new(Tab), Find, Group::Find, ""),
+        binding(Noop, Chord::new(Tab).with_shift(), Find, Group::Find, ""),
+        binding(Noop, Chord::new(Tab), Edit, Group::Edit, ""),
+        binding(Noop, Chord::new(Tab).with_shift(), Edit, Group::Edit, ""),
     ];
     DEFAULTS
 }
@@ -734,7 +768,9 @@ pub fn help_sections(mac: bool) -> Vec<(&'static str, Vec<String>)> {
         .map(|group| {
             let mut lines: Vec<String> = defaults()
                 .iter()
-                .filter(|binding| binding.group == group)
+                .filter(|binding| {
+                    binding.group == group && !matches!(binding.command, Command::Noop)
+                })
                 .map(|binding| format!("{}  {}", binding.chord.display(mac), binding.label))
                 .collect();
             lines.dedup();
@@ -930,6 +966,20 @@ mod tests {
     }
 
     #[test]
+    fn primary_p_focuses_folder_search_from_every_mode() {
+        let chord = Chord::primary(KeyName::Char('p'));
+        for scopes in [
+            vec![Scope::Global],
+            vec![Scope::View, Scope::Global],
+            vec![Scope::Edit, Scope::View, Scope::Global],
+        ] {
+            assert_eq!(resolve(&scopes, chord), Some(Command::FocusFolderSearch));
+        }
+        // The tooltip and README chord is the first binding.
+        assert_eq!(chord_for(Command::FocusFolderSearch), Some(chord));
+    }
+
+    #[test]
     fn tab_in_a_dialog_moves_dialog_focus_instead_of_cycling_the_right_tab() {
         let scopes = [Scope::Dialog, Scope::View, Scope::Global];
         assert_eq!(
@@ -996,6 +1046,27 @@ mod tests {
             Some("Ctrl+O")
         );
         assert_eq!(label_for(Command::OpenFolder, true).as_deref(), Some("⌘⇧O"));
+    }
+
+    /// Tab/Shift+Tab must never fall through from Search, Find, or Edit to `View`'s focus
+    /// cycling (issue #116): each of those scopes claims the chord itself.
+    #[test]
+    fn tab_does_not_fall_through_to_view_focus_cycling_from_search_find_or_edit() {
+        let tab = Chord::new(KeyName::Tab);
+        let shift_tab = Chord::new(KeyName::Tab).with_shift();
+        for scope in [Scope::Search, Scope::Find, Scope::Edit] {
+            let scopes = [scope, Scope::View, Scope::Global];
+            assert_eq!(
+                resolve(&scopes, tab),
+                Some(Command::Noop),
+                "{scope:?} must consume Tab instead of letting it reach View"
+            );
+            assert_eq!(
+                resolve(&scopes, shift_tab),
+                Some(Command::Noop),
+                "{scope:?} must consume Shift+Tab instead of letting it reach View"
+            );
+        }
     }
 
     /// Catches a chord changed in `defaults()` without updating the

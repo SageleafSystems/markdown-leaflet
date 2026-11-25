@@ -3,6 +3,7 @@
 
 use crate::actions::MenuAction;
 use crate::config::{AppearanceChoice, FontChoice};
+use crate::domain::editors::{EDITORS, EditorOption};
 use crate::domain::keymap::{self, Command, KeyName};
 use crate::domain::recent::RecentItem;
 use muda::accelerator::{Accelerator, CMD_OR_CTRL, Code, Modifiers};
@@ -19,6 +20,22 @@ struct NativeMenu {
 thread_local! {
     static MENU: RefCell<Option<NativeMenu>> = const { RefCell::new(None) };
     static ATTEMPTED: Cell<bool> = const { Cell::new(false) };
+}
+
+const DEFAULT_EDITOR_BUILTIN: &str = "default_editor:builtin";
+const DEFAULT_EDITOR_PREFIX: &str = "default_editor:";
+
+/// Maps a "Double-Click Opens" menu id to its choice: `Some(None)` is the
+/// built-in editor, `Some(Some(_))` an external one, `None` not our id.
+fn default_editor_choice(id: &str) -> Option<Option<EditorOption>> {
+    if id == DEFAULT_EDITOR_BUILTIN {
+        return Some(None);
+    }
+    let index = id
+        .strip_prefix(DEFAULT_EDITOR_PREFIX)?
+        .parse::<usize>()
+        .ok()?;
+    Some(Some(EDITORS.get(index)?.clone()))
 }
 
 fn item(id: &'static str, label: &'static str) -> MenuItem {
@@ -184,6 +201,22 @@ pub fn install(recents: &[RecentItem]) {
         ))?;
         view.append(&PredefinedMenuItem::separator())?;
         view.append(&item("ask_external_links", "Ask About External Links"))?;
+        let editor = Submenu::new("Double-Click Opens", true);
+        editor.append(&MenuItem::with_id(
+            DEFAULT_EDITOR_BUILTIN,
+            "Built-in Editor",
+            true,
+            None,
+        ))?;
+        for (index, option) in EDITORS.iter().enumerate() {
+            editor.append(&MenuItem::with_id(
+                format!("{DEFAULT_EDITOR_PREFIX}{index}"),
+                option.name,
+                true,
+                None,
+            ))?;
+        }
+        view.append(&editor)?;
         menu.append(&view)?;
 
         let help = Submenu::new("Help", true);
@@ -282,9 +315,29 @@ pub fn next_action(recents: &[RecentItem]) -> Option<MenuAction> {
         "shortcuts" => MenuAction::Shortcuts,
         "toggle_path" => MenuAction::TogglePathInstall,
         _ => {
-            let index = id.strip_prefix("recent:")?.parse::<usize>().ok()?;
-            MenuAction::Recent(recents.get(index)?.clone())
+            if let Some(choice) = default_editor_choice(id) {
+                MenuAction::SetDefaultEditor(choice)
+            } else {
+                let index = id.strip_prefix("recent:")?.parse::<usize>().ok()?;
+                MenuAction::Recent(recents.get(index)?.clone())
+            }
         }
     };
     Some(action)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_editor_ids_map_to_choices() {
+        assert_eq!(default_editor_choice("default_editor:builtin"), Some(None));
+        assert_eq!(
+            default_editor_choice("default_editor:1"),
+            Some(Some(EDITORS[1].clone()))
+        );
+        assert_eq!(default_editor_choice("default_editor:99"), None);
+        assert_eq!(default_editor_choice("recent:1"), None);
+    }
 }

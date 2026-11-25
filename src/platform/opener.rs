@@ -63,7 +63,14 @@ impl Opener for SystemOpener {
     }
 
     fn open_new_window(&self, path: &Path) -> std::io::Result<()> {
+        // `--foreground` here, not the bare path: the running app spawning another instance of
+        // itself is already the "new window" the user asked for, so that instance must run
+        // directly rather than spawn (and wait on the readiness handshake for) yet another
+        // detached child underneath it — the installed binary's detached-by-default (issue #83
+        // §5.1) would otherwise double the process count for no reason.
         std::process::Command::new(std::env::current_exe()?)
+            .arg("--foreground")
+            .arg("--")
             .arg(path)
             .spawn()
             .map(drop)

@@ -261,10 +261,7 @@ impl State {
     ) -> Element<'a, Message> {
         let matches = matching_files(root, files, query);
         let mut list: Column<'_, Message> = column![].spacing(spacing::list::TREE_ROW_GAP);
-        if query.trim().is_empty() {
-            let tree = FolderNode::from_files(root, files);
-            list = list.push(self.folder_tree_rows(root, &tree, root, 0, selected));
-        } else {
+        if self.nav.layout.is_flat(query) {
             for path in &matches {
                 let is_selected = is_highlighted(
                     self.nav.cursor.as_deref(),
@@ -273,6 +270,9 @@ impl State {
                 );
                 list = list.push(self.folder_file_row(root, path, is_selected, true, 0));
             }
+        } else {
+            let tree = FolderNode::from_files(root, files);
+            list = list.push(self.folder_tree_rows(root, &tree, root, 0, selected));
         }
         if files.is_empty() {
             column![
@@ -372,6 +372,20 @@ impl State {
         let appearance = self.appearance;
         let editor = text_editor(&edit.content)
             .id(crate::app::DOCUMENT_EDITOR)
+            .font(crate::ui::fonts::mono())
+            .highlight_with::<iced::highlighter::Highlighter>(
+                iced::highlighter::Settings {
+                    theme: crate::ui::syntax::theme_for(appearance),
+                    token: "md".to_string(),
+                },
+                |highlight, _theme| iced::advanced::text::highlighter::Format {
+                    color: highlight.color(),
+                    font: highlight.font().map(|f| iced::Font {
+                        family: crate::ui::fonts::mono().family,
+                        ..f
+                    }),
+                },
+            )
             .height(Fill)
             .padding(PREVIEW_INSET)
             .style(move |theme, status| theme::source_editor(appearance)(theme, status))
@@ -579,6 +593,10 @@ impl State {
                                         0.0
                                     },
                                     zoom: self.zoom,
+                                    focused: self
+                                        .focused
+                                        .and_then(|index| self.focus_targets.get(index))
+                                        .copied(),
                                 },
                                 &self.images,
                             );
@@ -603,16 +621,18 @@ impl State {
                 let alpha = self.edit_border.value();
                 let appearance = self.appearance;
                 let pane = container(preview).width(Fill).height(Fill);
-                if alpha > 0.0 {
-                    container(pane)
-                        .width(Fill)
-                        .height(Fill)
-                        .padding(2.0)
-                        .style(move |_| theme::edit_border_style(appearance, alpha))
-                        .into()
-                } else {
-                    pane.into()
-                }
+                // The border is a layer over the pane, always present (clear at alpha 0), so
+                // entering Edit mode moves no pixels and the widget tree keeps one shape
+                // (issue #122). It takes no events.
+                iced::widget::Stack::new()
+                    .push(pane)
+                    .push(
+                        container(Space::new())
+                            .width(Fill)
+                            .height(Fill)
+                            .style(move |_| theme::edit_border_style(appearance, alpha)),
+                    )
+                    .into()
             }
             None => center(
                 text(if searching_blank {

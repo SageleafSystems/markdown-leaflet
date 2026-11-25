@@ -7,6 +7,24 @@ use fuzzy_matcher::skim::SkimMatcherV2;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+/// How the Files nav lists documents (issue #123).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum NavLayout {
+    /// Folders that expand, files nested under them.
+    #[default]
+    Tree,
+    /// Every file as one flat list, each row naming its folder, like search results.
+    List,
+}
+
+impl NavLayout {
+    /// Whether rows are a flat list rather than the tree: always in `List`, and in either layout
+    /// while a search filters, since matches are ranked rather than nested.
+    pub(crate) fn is_flat(self, query: &str) -> bool {
+        self == Self::List || !query.trim().is_empty()
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct FolderNode {
     pub(crate) folders: BTreeMap<String, FolderNode>,
@@ -125,6 +143,15 @@ impl FolderNode {
     }
 }
 
+/// `path` as the open folder shows it: relative to `root`, or unchanged when it is not under it
+/// (an external document).
+pub(crate) fn relative_to(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .display()
+        .to_string()
+}
+
 pub(crate) fn parent_key(root: &Path, path: &Path) -> PathBuf {
     path.parent()
         .and_then(|parent| parent.strip_prefix(root).ok())
@@ -201,6 +228,29 @@ mod tests {
     };
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn the_nav_is_flat_in_list_layout_or_while_searching() {
+        use super::NavLayout::{List, Tree};
+        assert!(!Tree.is_flat(""));
+        assert!(!Tree.is_flat("   "));
+        assert!(Tree.is_flat("notes"));
+        assert!(List.is_flat(""));
+        assert!(List.is_flat("notes"));
+    }
+
+    #[test]
+    fn relative_to_strips_the_root_and_keeps_outside_paths_whole() {
+        let root = Path::new("/notes");
+        assert_eq!(
+            super::relative_to(root, Path::new("/notes/a/b.md")),
+            Path::new("a").join("b.md").display().to_string()
+        );
+        assert_eq!(
+            super::relative_to(root, Path::new("/elsewhere/c.md")),
+            Path::new("/elsewhere/c.md").display().to_string()
+        );
+    }
 
     #[test]
     fn folder_tree_starts_closed_and_reveals_nested_files_in_display_order() {

@@ -4,7 +4,6 @@ use crate::app::view::search_bar;
 use crate::app::{
     DocumentView, ICON_SIZE, Message, Mode, State, TOOLBAR_CONTROL_HEIGHT, chrome_size,
 };
-use crate::domain::document::Document;
 use crate::domain::keymap::{self, Command};
 use crate::gutter::{GutterSide, LeftTab, RightTab};
 use crate::layout::Placement;
@@ -12,14 +11,14 @@ use crate::layout::ToolbarDensity;
 use crate::layout::budget;
 use crate::layout::spacing;
 use crate::ui::anchor_area::AnchorArea;
-use crate::ui::ellipsis_text::{ElidedTooltip, EllipsisText, truncate_middle};
+use crate::ui::ellipsis_text::{EllipsisText, truncate_middle};
 use crate::ui::focus_watch::FocusWatch;
 use crate::ui::icons::svg_icon;
 use crate::ui::slide::Collapse;
 use crate::ui::theme::Ends;
 use crate::ui::title_search::TitleSearch;
 use crate::ui::{icons, theme};
-use iced::widget::{Space, button, column, container, row, tooltip};
+use iced::widget::{Space, button, column, container, mouse_area, row, tooltip};
 use iced::{Alignment, Color, Element, Fill, Padding};
 
 /// Tooltip content: compact label on a raised, bordered chip. When `command`
@@ -313,8 +312,9 @@ impl State {
     /// The Open With button; opens a dropdown of editors like the Recent button.
     pub(crate) fn open_with_button(&self, ends: Ends) -> Element<'_, Message> {
         let appearance = self.appearance;
+        // Not the pencil: that is the document-actions (edit) button's icon.
         let button = button(svg_icon(
-            icons::EDIT,
+            icons::EXTERNAL,
             theme::colors(appearance).text,
             ICON_SIZE,
         ))
@@ -444,134 +444,6 @@ impl State {
         )
     }
 
-    /// Edit mode's toolbar controls (issue #84): Edit (toggle), Save, Undo, and Redo, each its
-    /// own standalone pill — not joined into the theme/font/minimap/source capsule, since they
-    /// come and go with whether a document is open rather than always being present.
-    pub(crate) fn edit_controls(&self) -> Element<'_, Message> {
-        let appearance = self.appearance;
-        let dirty = self
-            .edit
-            .as_ref()
-            .is_some_and(crate::domain::edit::EditSession::is_dirty);
-        let can_undo = self
-            .edit
-            .as_ref()
-            .is_some_and(crate::domain::edit::EditSession::can_undo);
-        let can_redo = self
-            .edit
-            .as_ref()
-            .is_some_and(crate::domain::edit::EditSession::can_redo);
-        let edit_button = {
-            let on = self.editing;
-            let button = button(svg_icon(
-                icons::EDIT,
-                theme::colors(appearance).text,
-                ICON_SIZE,
-            ))
-            .padding(spacing::CONTROL_PAD_V)
-            .height(TOOLBAR_CONTROL_HEIGHT)
-            .style(move |t, s| {
-                theme::icon_button_ends(appearance, on, Ends::Both, TOOLBAR_CONTROL_HEIGHT / 2.0)(
-                    t, s,
-                )
-            })
-            .on_press(if on {
-                Message::ExitEdit
-            } else {
-                Message::StartEdit
-            });
-            maybe_tooltip(
-                button,
-                tip(
-                    if on { "Stop editing" } else { "Edit document" },
-                    Some(Command::StartEdit),
-                    appearance,
-                ),
-                tooltip::Position::Bottom,
-                self.menus.context.is_some(),
-            )
-        };
-        let save_button = {
-            let button =
-                button(svg_icon(
-                    icons::SAVE,
-                    theme::colors(appearance).text,
-                    ICON_SIZE,
-                ))
-                .padding(spacing::CONTROL_PAD_V)
-                .height(TOOLBAR_CONTROL_HEIGHT)
-                .style(move |t, s| {
-                    theme::icon_button_ends(
-                        appearance,
-                        false,
-                        Ends::Both,
-                        TOOLBAR_CONTROL_HEIGHT / 2.0,
-                    )(t, s)
-                })
-                .on_press_maybe(dirty.then_some(Message::SaveEdit));
-            maybe_tooltip(
-                button,
-                tip("Save", Some(Command::SaveEdit), appearance),
-                tooltip::Position::Bottom,
-                self.menus.context.is_some(),
-            )
-        };
-        let undo_button = {
-            let button =
-                button(svg_icon(
-                    icons::UNDO,
-                    theme::colors(appearance).text,
-                    ICON_SIZE,
-                ))
-                .padding(spacing::CONTROL_PAD_V)
-                .height(TOOLBAR_CONTROL_HEIGHT)
-                .style(move |t, s| {
-                    theme::icon_button_ends(
-                        appearance,
-                        false,
-                        Ends::Both,
-                        TOOLBAR_CONTROL_HEIGHT / 2.0,
-                    )(t, s)
-                })
-                .on_press_maybe(can_undo.then_some(Message::UndoEdit));
-            maybe_tooltip(
-                button,
-                tip("Undo", Some(Command::UndoEdit), appearance),
-                tooltip::Position::Bottom,
-                self.menus.context.is_some(),
-            )
-        };
-        let redo_button = {
-            let button =
-                button(svg_icon(
-                    icons::REDO,
-                    theme::colors(appearance).text,
-                    ICON_SIZE,
-                ))
-                .padding(spacing::CONTROL_PAD_V)
-                .height(TOOLBAR_CONTROL_HEIGHT)
-                .style(move |t, s| {
-                    theme::icon_button_ends(
-                        appearance,
-                        false,
-                        Ends::Both,
-                        TOOLBAR_CONTROL_HEIGHT / 2.0,
-                    )(t, s)
-                })
-                .on_press_maybe(can_redo.then_some(Message::RedoEdit));
-            maybe_tooltip(
-                button,
-                tip("Redo", Some(Command::RedoEdit), appearance),
-                tooltip::Position::Bottom,
-                self.menus.context.is_some(),
-            )
-        };
-        row![edit_button, save_button, undo_button, redo_button]
-            .spacing(spacing::GAP_TIGHT)
-            .align_y(Alignment::Center)
-            .into()
-    }
-
     /// The left nav's header zone, shown above its content while it is open: its own toggle,
     /// document history, Open, and the icon-only Files|Recent capsule, all packed together —
     /// unlike the right header, nothing pushes the tabs away to the opposite end, since that
@@ -584,6 +456,7 @@ impl State {
                 false,
                 self.gutters.left_tab == LeftTab::Files,
                 Message::SelectLeftTab(LeftTab::Files),
+                Some(Message::OpenNavLayoutDropdown),
             ),
             (
                 icons::RECENT,
@@ -591,6 +464,7 @@ impl State {
                 false,
                 self.gutters.left_tab == LeftTab::Recent,
                 Message::SelectLeftTab(LeftTab::Recent),
+                None,
             ),
         ]);
         // Top-aligned, like the toolbar's own primary row (see `State::toolbar`): with matching
@@ -671,7 +545,7 @@ impl State {
             actions = actions.push(self.open_with_button(Ends::Left));
         }
         actions = actions
-            .push(self.copy_path_button(ends(!has_document)))
+            .push(self.document_actions_button(ends(!has_document)))
             .push(self.right_gutter_toggle(true, Ends::Right));
         let tabs = self.gutter_tabs(vec![
             (
@@ -680,6 +554,7 @@ impl State {
                 true,
                 self.gutters.right_tab == RightTab::Outline,
                 Message::SelectRightTab(RightTab::Outline),
+                None,
             ),
             (
                 icons::INFO,
@@ -687,6 +562,7 @@ impl State {
                 true,
                 self.gutters.right_tab == RightTab::Details,
                 Message::SelectRightTab(RightTab::Details),
+                None,
             ),
         ]);
         row![
@@ -699,26 +575,47 @@ impl State {
         .into()
     }
 
-    /// Copies the current document's source path; travels with the right
-    /// gutter's toggle (see [`State::right_gutter_header`]) since both sit
-    /// in the toolbar region a docked or overlaid right gutter floats over.
-    pub(crate) fn copy_path_button(&self, ends: Ends) -> Element<'_, Message> {
+    /// The document-actions button (issue #124): Edit, Save, Undo, Redo and the copy-path rows in
+    /// one icon. A left-click toggles editing, the common case; a right-click opens the rest.
+    /// It travels with the right gutter's own toggle (both sit in the toolbar region a docked or
+    /// overlaid right gutter floats over), always just left of it.
+    pub(crate) fn document_actions_button(&self, ends: Ends) -> Element<'_, Message> {
         let appearance = self.appearance;
         let has_document = self.current_document().is_some();
+        let on = self.editing;
         let button = button(svg_icon(
-            icons::SHARE,
+            icons::EDIT,
             theme::colors(appearance).text,
             ICON_SIZE,
         ))
         .padding(spacing::CONTROL_PAD_V)
         .height(TOOLBAR_CONTROL_HEIGHT)
         .style(move |t, s| {
-            theme::icon_button_ends(appearance, false, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+            theme::icon_button_ends(appearance, on, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
         })
-        .on_press_maybe(has_document.then_some(Message::CopySource));
+        .on_press_maybe(has_document.then_some(if on {
+            Message::ExitEdit
+        } else {
+            Message::StartEdit
+        }));
+        let tip_content = tip(
+            if on { "Stop editing" } else { "Edit document" },
+            Some(Command::StartEdit),
+            appearance,
+        );
+        if !has_document {
+            return maybe_tooltip(
+                button,
+                tip_content,
+                tooltip::Position::Bottom,
+                self.menus.context.is_some(),
+            );
+        }
         maybe_tooltip(
-            button,
-            tip("Copy source path", None, appearance),
+            AnchorArea::on_right_press(with_dropdown_mark(button, appearance), |bounds| {
+                Message::OpenDocumentActionsDropdown(bounds)
+            }),
+            tip_content,
             tooltip::Position::Bottom,
             self.menus.context.is_some(),
         )
@@ -783,12 +680,13 @@ impl State {
 
     /// The open document's title for the toolbar — its frontmatter `title` if it has one,
     /// otherwise its file name (`Document::display_title`) — one line, ending in an ellipsis
-    /// when it does not fit (the full name shows on hover), or nothing when no document is open.
+    /// when it does not fit, or nothing when no document is open. Hovering shows the file's path
+    /// relative to the open folder; clicking copies it (issue #122).
     fn toolbar_title(&self) -> Element<'_, Message> {
-        let Some(name) = self.current_document().map(Document::display_title) else {
+        let Some(doc) = self.current_document() else {
             return Space::new().into();
         };
-        let text = EllipsisText::new(name.clone())
+        let text = EllipsisText::new(doc.display_title())
             .size(chrome_size(13.0))
             .color(theme::colors(self.appearance).text)
             .font(iced::Font {
@@ -796,7 +694,15 @@ impl State {
                 ..iced::Font::DEFAULT
             })
             .shrink();
-        ElidedTooltip::new(text, tip(name, None, self.appearance)).into()
+        let copy = mouse_area(text)
+            .on_press(Message::CopyRelativePath(doc.path.clone()))
+            .interaction(iced::mouse::Interaction::Pointer);
+        maybe_tooltip(
+            copy,
+            tip(self.relative_path(&doc.path), None, self.appearance),
+            tooltip::Position::Bottom,
+            self.menus.context.is_some(),
+        )
     }
 
     /// The controls at the toolbar's left edge when the left card is not docked to hold them: the
@@ -889,7 +795,7 @@ impl State {
             }
             if docs_shown {
                 docs = docs
-                    .push(self.copy_path_button(ends_at(i)))
+                    .push(self.document_actions_button(ends_at(i)))
                     .push(self.right_gutter_toggle(false, ends_at(i + 1)));
                 let docs: Element<'_, Message> =
                     row![Space::new().width(spacing::GAP_TIGHT), docs].into();
@@ -905,19 +811,6 @@ impl State {
             }
         } else {
             Space::new().into()
-        };
-        // Edit mode's controls (issue #84) sit apart from the joined capsule above, since they
-        // come and go with whether a document is open rather than always being present.
-        let right_cluster: Element<'_, Message> = if has_document && docs_shown {
-            row![
-                right_cluster,
-                Space::new().width(spacing::GAP_TIGHT),
-                self.edit_controls()
-            ]
-            .align_y(Alignment::Center)
-            .into()
-        } else {
-            right_cluster
         };
         RightControls {
             open_with,
