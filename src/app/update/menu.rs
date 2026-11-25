@@ -2,7 +2,9 @@
 //! Menus and dialogs.
 
 use crate::actions::MenuAction;
-use crate::app::{Dialog, ErrorNotice, FindState, Message, Mode, State, detect_appearance};
+use crate::app::{
+    Dialog, ErrorNotice, FindState, Message, Mode, PendingDiscard, State, detect_appearance,
+};
 use crate::config::{Config, ConfigError, ExternalLinkAction};
 use crate::gutter::{GutterSide, RightTab};
 use crate::ui::theme::Appearance;
@@ -13,18 +15,48 @@ impl State {
     pub(crate) fn open_dialog(&mut self, dialog: Dialog) {
         self.dialog_restores_search = self.search_focused;
         self.menus.dialog = Some(dialog);
+        self.menus.dialog_highlight = dialog.safe_default_index();
     }
 
     /// Activates whichever button Enter should hit in the open dialog, since
     /// `iced` buttons can't take keyboard focus for Tab/Space to reach. Only
     /// a dialog with one unambiguous, non-destructive-by-default action gets
     /// a binding; `ExternalLink` offers several open choices and no single
-    /// default, so it falls through to Cancel via Escape instead.
+    /// default, so it falls through to Cancel via Escape instead. A dialog
+    /// with `Dialog::button_count().is_some()` instead activates whichever of
+    /// its buttons `self.menus.dialog_highlight` currently names.
     pub(crate) fn dialog_default_action(&mut self) -> Task<Message> {
         match self.menus.dialog {
             Some(Dialog::About | Dialog::Shortcuts) => self.update(Message::DismissDialog),
-            Some(Dialog::ConfirmDelete) => self.update(Message::ConfirmDelete),
+            Some(Dialog::ConfirmDelete) => match self.menus.dialog_highlight {
+                crate::app::CONFIRM_DELETE_TRASH => self.update(Message::ConfirmDelete),
+                _ => self.update(Message::CancelDelete),
+            },
+            Some(Dialog::DiscardEditChanges) => match self.menus.dialog_highlight {
+                crate::app::DISCARD_DIALOG_SAVE => self.update(Message::SaveEdit),
+                crate::app::DISCARD_DIALOG_DISCARD => self.update(Message::ConfirmDiscardEdit),
+                _ => self.update(Message::CancelDiscardEdit),
+            },
             Some(Dialog::NewItem | Dialog::ExternalLink) | None => Task::none(),
+        }
+    }
+
+    /// Tab/Shift+Tab inside a dialog. A dialog with `Dialog::button_count().is_some()` has no
+    /// text input to move real keyboard focus to, so this instead cycles
+    /// `MenuState::dialog_highlight` among its buttons (wrapping); every other dialog keeps the
+    /// original `focus_next`/`focus_previous` behavior, for a text input such as `NewItem`'s
+    /// name field.
+    pub(crate) fn dialog_focus_move(&mut self, direction: i32) -> Task<Message> {
+        if let Some(count) = self.menus.dialog.and_then(Dialog::button_count) {
+            let count = count as i32;
+            let current = self.menus.dialog_highlight as i32;
+            self.menus.dialog_highlight = (current + direction).rem_euclid(count) as usize;
+            return Task::none();
+        }
+        if direction > 0 {
+            iced::widget::operation::focus_next()
+        } else {
+            iced::widget::operation::focus_previous()
         }
     }
 
@@ -33,6 +65,8 @@ impl State {
         self.menus.dialog = None;
         // Dismissing by Escape leaves nothing pending for the next dialog to act on.
         self.nav.pending_external = None;
+        self.nav.pending_discard = None;
+        self.nav.edit_after_load = false;
         if std::mem::take(&mut self.dialog_restores_search) {
             iced::widget::operation::focus(crate::app::SEARCH_INPUT)
         } else {
@@ -56,11 +90,16 @@ impl State {
                 self.open_dialog(Dialog::Shortcuts);
                 Task::none()
             }
-            MenuAction::Quit => iced::exit(),
+            MenuAction::Quit => self
+                .guard_dirty_action(PendingDiscard::Quit)
+                .unwrap_or_else(iced::exit),
             MenuAction::OpenFile => self.update(Message::OpenFileClicked),
             MenuAction::OpenFolder => self.update(Message::OpenFolderClicked),
             MenuAction::Recent(item) => self.update(Message::OpenRecent(item)),
             MenuAction::CloseCurrent => {
+                if let Some(guard) = self.guard_dirty_action(PendingDiscard::CloseCurrent) {
+                    return guard;
+                }
                 self.mode = Mode::Welcome;
                 self.nav.history.clear();
                 self.nav.history_target = None;
@@ -68,6 +107,11 @@ impl State {
                 self.nav.cursor = None;
                 self.nav.invalidate_pending();
                 self.clear_minimap();
+                // Defensive: nothing should be dirty here (the guard above already caught
+                // that), but a clean, non-`None` session must not linger either.
+                self.edit = None;
+                self.editing = false;
+                self.edit_border.snap_to(0.0);
                 Task::none()
             }
             MenuAction::ClearImageCache => self.clear_image_cache(),
@@ -139,6 +183,17 @@ impl State {
             }
             MenuAction::ResetZoom => {
                 self.reset_zoom();
+                Task::none()
+            }
+            MenuAction::SetDefaultEditor(editor) => {
+                let command = editor.as_ref().map(|editor| editor.command);
+                match Config::save_default_editor(command) {
+                    Ok(()) => {
+                        self.config.editing.default_editor = command.map(ToString::to_string);
+                        self.error = None;
+                    }
+                    Err(error) => self.error = Some(ErrorNotice::new(error, None)),
+                }
                 Task::none()
             }
             MenuAction::ReloadTheme => {
@@ -224,6 +279,9 @@ impl State {
                 Task::none()
             }
             Message::DismissDialog => self.close_dialog(),
+            Message::WindowCloseRequested => self
+                .guard_dirty_action(PendingDiscard::Quit)
+                .unwrap_or_else(iced::exit),
             #[cfg(target_os = "macos")]
             Message::NativeMenuTick => {
                 crate::platform::native_menu::install(&self.recents);
@@ -253,5 +311,90 @@ impl State {
             }
             _ => unreachable!("menu messages are routed by State::update"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::document::Document;
+    use iced::widget::text_editor::{Action, Edit};
+
+    fn editing_dirty_document() -> (State, crate::testutil::ScratchDir) {
+        let dir = crate::testutil::scratch_dir("menu-editing");
+        std::fs::write(dir.join("a.md"), "hello").unwrap();
+        let mut state = State::blank();
+        state.mode = Mode::Folder {
+            root: dir.to_path_buf(),
+            files: vec![dir.join("a.md")],
+            query: String::new(),
+            selected: Document::open(dir.join("a.md")).ok(),
+        };
+        let _ = state.update(Message::StartEdit);
+        let _ = state.update(Message::EditorAction(Action::Edit(Edit::Insert('!'))));
+        assert!(state.edit.as_ref().unwrap().is_dirty());
+        (state, dir)
+    }
+
+    #[test]
+    fn close_current_asks_before_discarding_a_dirty_buffer() {
+        let (mut state, _dir) = editing_dirty_document();
+        let _ = state.update(Message::MenuAction(MenuAction::CloseCurrent));
+        assert!(matches!(
+            state.menus.dialog,
+            Some(Dialog::DiscardEditChanges)
+        ));
+        assert!(matches!(
+            state.nav.pending_discard,
+            Some(PendingDiscard::CloseCurrent)
+        ));
+        assert!(matches!(state.mode, Mode::Folder { .. }), "not closed yet");
+        assert!(state.editing, "and still editing");
+    }
+
+    #[test]
+    fn confirming_discard_then_closes_the_folder() {
+        let (mut state, _dir) = editing_dirty_document();
+        let _ = state.update(Message::MenuAction(MenuAction::CloseCurrent));
+        let _ = state.update(Message::ConfirmDiscardEdit);
+        assert!(matches!(state.mode, Mode::Welcome));
+        assert!(state.edit.is_none() && !state.editing);
+    }
+
+    #[test]
+    fn close_current_proceeds_immediately_when_nothing_is_dirty() {
+        let mut state = State::blank();
+        state.mode = Mode::Welcome;
+        let _ = state.update(Message::MenuAction(MenuAction::CloseCurrent));
+        assert!(state.menus.dialog.is_none());
+        assert!(matches!(state.mode, Mode::Welcome));
+    }
+
+    #[test]
+    fn quit_asks_before_discarding_a_dirty_buffer() {
+        let (mut state, _dir) = editing_dirty_document();
+        let _ = state.update(Message::MenuAction(MenuAction::Quit));
+        assert!(matches!(
+            state.menus.dialog,
+            Some(Dialog::DiscardEditChanges)
+        ));
+        assert!(matches!(
+            state.nav.pending_discard,
+            Some(PendingDiscard::Quit)
+        ));
+    }
+
+    #[test]
+    fn window_close_requested_asks_before_discarding_a_dirty_buffer() {
+        let (mut state, _dir) = editing_dirty_document();
+        let _ = state.update(Message::WindowCloseRequested);
+        assert!(matches!(
+            state.menus.dialog,
+            Some(Dialog::DiscardEditChanges)
+        ));
+        assert!(matches!(
+            state.nav.pending_discard,
+            Some(PendingDiscard::Quit)
+        ));
     }
 }

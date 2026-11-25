@@ -1,0 +1,473 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Edit mode (issue #84): entering/leaving the source editor, keystrokes, undo/redo, and the
+//! explicit save that persists the buffer. Saving follows `tasks.rs`'s write lifecycle exactly
+//! (an in-flight guard, the same `SavedDocument::save` future, a stale-path guard on
+//! completion), since the editor replaces the checkbox-clickable preview while active, so there
+//! is no concurrent write path to race against.
+
+use super::tasks::filename;
+use crate::actions::MenuAction;
+use crate::app::message::SavedDocument;
+use crate::app::{Dialog, Message, Mode, PendingDiscard, SaveStatus, State};
+use crate::domain::document::SaveError;
+use crate::domain::edit::EditSession;
+use iced::Task;
+use std::path::PathBuf;
+use std::time::{Instant, SystemTime};
+
+impl State {
+    pub(crate) fn update_edit(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::StartEdit => self.start_edit(),
+            Message::ExitEdit => self.exit_edit(),
+            Message::EditorAction(action) => self.editor_action(action),
+            Message::SaveEdit => self.save_edit(),
+            Message::EditSaved(path, text, saved) => self.edit_saved(path, text, saved),
+            Message::UndoEdit => {
+                if self.editing
+                    && let Some(edit) = &mut self.edit
+                {
+                    edit.undo();
+                }
+                Task::none()
+            }
+            Message::RedoEdit => {
+                if self.editing
+                    && let Some(edit) = &mut self.edit
+                {
+                    edit.redo();
+                }
+                Task::none()
+            }
+            Message::ConfirmDiscardEdit => self.confirm_discard_edit(),
+            Message::CancelDiscardEdit => {
+                self.nav.pending_discard = None;
+                self.close_dialog()
+            }
+            Message::InsertMarkdown(kind) => {
+                if self.editing
+                    && let Some(edit) = &mut self.edit
+                {
+                    edit.insert_markdown(kind, Instant::now());
+                }
+                Task::none()
+            }
+            _ => unreachable!("edit messages are routed by State::update"),
+        }
+    }
+
+    fn start_edit(&mut self) -> Task<Message> {
+        if self.current_document().is_none() {
+            return Task::none();
+        }
+        if self.edit.is_none() {
+            let Mode::Folder {
+                selected: Some(doc),
+                ..
+            } = &self.mode
+            else {
+                return Task::none();
+            };
+            self.edit = Some(EditSession::new(&doc.raw));
+        }
+        self.editing = true;
+        self.start_edit_border_animation(1.0);
+        // The editor only accepts keystrokes while focused (iced drops them otherwise); without
+        // this, typing right after pressing Enter would silently go nowhere, and the left nav
+        // would still look and act focused.
+        iced::widget::operation::focus(crate::app::DOCUMENT_EDITOR)
+    }
+
+    /// Leaves the editor back to Preview/Source, keeping the buffer and history (issue #84
+    /// §4). If the buffer is dirty, re-renders it so Preview shows the live text rather than
+    /// the stale on-disk content (§4.1).
+    fn exit_edit(&mut self) -> Task<Message> {
+        if !self.editing {
+            return Task::none();
+        }
+        self.editing = false;
+        self.start_edit_border_animation(0.0);
+        if let Some(edit) = &mut self.edit {
+            edit.render();
+        }
+        self.refresh_selection();
+        self.refresh_find();
+        Task::none()
+    }
+
+    fn start_edit_border_animation(&mut self, target: f32) {
+        if self.config.animation.enabled {
+            self.edit_border.set_target(
+                target,
+                Instant::now(),
+                crate::app::EDIT_BORDER_DURATION,
+                crate::gutter::motion::Easing::Out,
+            );
+        } else {
+            self.edit_border.snap_to(target);
+        }
+    }
+
+    fn editor_action(&mut self, action: iced::widget::text_editor::Action) -> Task<Message> {
+        if !self.editing {
+            return Task::none();
+        }
+        if let Some(edit) = &mut self.edit {
+            edit.perform(action, Instant::now());
+        }
+        Task::none()
+    }
+
+    /// Saves the buffer unless there is nothing to save or a save for this document is already
+    /// in flight — coalesced through `nav.write_dirty` exactly like a checkbox toggle.
+    fn save_edit(&mut self) -> Task<Message> {
+        let Mode::Folder {
+            selected: Some(doc),
+            ..
+        } = &self.mode
+        else {
+            return Task::none();
+        };
+        let Some(edit) = &self.edit else {
+            return Task::none();
+        };
+        if !edit.is_dirty() {
+            return Task::none();
+        }
+        if self.nav.write_in_flight {
+            self.nav.write_dirty = true;
+            return Task::none();
+        }
+        let (path, text, mtime) = (doc.path.clone(), edit.text(), doc.mtime());
+        self.spawn_edit_save(path, text, mtime)
+    }
+
+    fn spawn_edit_save(
+        &mut self,
+        path: PathBuf,
+        text: String,
+        mtime: Option<SystemTime>,
+    ) -> Task<Message> {
+        self.nav.write_in_flight = true;
+        self.save_status = Some(SaveStatus::Saving);
+        let future = SavedDocument::save(path.clone(), text.clone(), mtime);
+        Task::perform(future, move |saved| {
+            Message::EditSaved(path.clone(), text.clone(), saved)
+        })
+    }
+
+    /// A save finished (or failed). Ignored if the open document changed mid-save, or if a
+    /// newer save for it already landed first. `saved_text` is the exact snapshot that save
+    /// captured — not re-read from the buffer, which may have moved on while it was in flight
+    /// (issue #84 §5.2).
+    fn edit_saved(
+        &mut self,
+        path: PathBuf,
+        saved_text: String,
+        saved: SavedDocument,
+    ) -> Task<Message> {
+        let Some(result) = saved.take() else {
+            return Task::none();
+        };
+        let Mode::Folder {
+            selected: Some(doc),
+            ..
+        } = &mut self.mode
+        else {
+            return Task::none();
+        };
+        if doc.path != path {
+            return Task::none();
+        }
+        self.nav.write_in_flight = false;
+        let retry = match result {
+            Ok(mtime) => {
+                doc.note_written(mtime);
+                if self.nav.write_dirty {
+                    self.nav.write_dirty = false;
+                    self.edit
+                        .as_ref()
+                        .map(|edit| (doc.path.clone(), edit.text(), doc.mtime()))
+                } else {
+                    if let Some(edit) = &mut self.edit {
+                        // A save-while-typing race (issue #84 §5.2) means the buffer may have
+                        // moved on past what this save actually captured, in which case
+                        // `mark_saved` correctly leaves the document dirty.
+                        let still_current = edit.text() == saved_text;
+                        edit.mark_saved(still_current);
+                        if still_current {
+                            let (items, outline) =
+                                crate::domain::document::parse_markdown(&edit.text());
+                            doc.raw = edit.text();
+                            doc.items = items;
+                            doc.outline = outline;
+                        }
+                    }
+                    self.save_status = Some(SaveStatus::Saved(filename(&doc.path)));
+                    None
+                }
+            }
+            Err(SaveError::ReadOnly) => {
+                self.save_status = Some(SaveStatus::ReadOnly);
+                self.nav.write_dirty = false;
+                None
+            }
+            Err(SaveError::ExternalChange) => {
+                self.save_status = Some(SaveStatus::ExternalChange);
+                self.nav.write_dirty = false;
+                None
+            }
+            Err(SaveError::Io(err)) => {
+                self.save_status = Some(SaveStatus::Failed(err.to_string()));
+                None
+            }
+        };
+        let after_save = match self.nav.pending_discard.take() {
+            Some(action) if self.edit.as_ref().is_none_or(|edit| !edit.is_dirty()) => {
+                self.edit = None;
+                self.editing = false;
+                self.close_dialog().chain(self.replay(action))
+            }
+            Some(action) => {
+                // Still dirty (a race, or the write failed): leave the dialog up so the user
+                // can try again rather than silently dropping the action they asked for.
+                self.nav.pending_discard = Some(action);
+                Task::none()
+            }
+            None => Task::none(),
+        };
+        match retry {
+            Some((path, text, mtime)) => {
+                Task::batch([self.spawn_edit_save(path, text, mtime), after_save])
+            }
+            None => after_save,
+        }
+    }
+
+    /// Discards the dirty buffer and proceeds with the action it was blocking.
+    fn confirm_discard_edit(&mut self) -> Task<Message> {
+        self.edit = None;
+        self.editing = false;
+        let action = self.nav.pending_discard.take();
+        let restore = self.close_dialog();
+        let Some(action) = action else {
+            return restore;
+        };
+        restore.chain(self.replay(action))
+    }
+
+    /// Replays a `PendingDiscard` action once the discard-changes dialog resolves in its
+    /// favor (confirmed, or a deferred save finished and the buffer is clean again).
+    fn replay(&mut self, action: PendingDiscard) -> Task<Message> {
+        match action {
+            PendingDiscard::OpenFile(path) => self.update(Message::FileSelected(path)),
+            PendingDiscard::HistoryBack => self.update(Message::HistoryBack),
+            PendingDiscard::HistoryForward => self.update(Message::HistoryForward),
+            PendingDiscard::CloseCurrent => {
+                self.update(Message::MenuAction(MenuAction::CloseCurrent))
+            }
+            PendingDiscard::Quit => iced::exit(),
+        }
+    }
+
+    /// Guards a navigate-away or quit action against an open, dirty editing session: stashes
+    /// it and asks Save/Discard/Cancel instead of silently dropping unsaved changes (issue
+    /// #84's "close dirty document" rule). Returns `None` when there's nothing to guard
+    /// against, so the caller proceeds with `action` as usual.
+    pub(crate) fn guard_dirty_action(&mut self, action: PendingDiscard) -> Option<Task<Message>> {
+        if !self.edit.as_ref().is_some_and(EditSession::is_dirty) {
+            return None;
+        }
+        self.nav.pending_discard = Some(action);
+        self.open_dialog(Dialog::DiscardEditChanges);
+        Some(Task::none())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::document::Document;
+    use iced::widget::text_editor::{Action, Edit, Motion};
+    use std::fs;
+
+    fn open_doc(dir: &std::path::Path, name: &str, body: &str) -> (State, PathBuf) {
+        let path = dir.join(name);
+        fs::write(&path, body).unwrap();
+        let mut state = State::blank();
+        let doc = Document::open(path.clone()).unwrap();
+        state.mode = Mode::Folder {
+            root: dir.to_path_buf(),
+            files: vec![path.clone()],
+            query: String::new(),
+            selected: Some(doc),
+        };
+        (state, path)
+    }
+
+    /// Types `c` at the end of the buffer, through the same `Message` path the view would send.
+    fn type_char(state: &mut State, c: char) {
+        let _ = state.update(Message::EditorAction(Action::Move(Motion::DocumentEnd)));
+        let _ = state.update(Message::EditorAction(Action::Edit(Edit::Insert(c))));
+    }
+
+    #[test]
+    fn editing_without_saving_leaves_the_file_on_disk_unchanged() {
+        let dir = crate::testutil::scratch_dir("edit-no-save");
+        let (mut state, path) = open_doc(&dir, "a.md", "hello");
+        let _ = state.update(Message::StartEdit);
+        assert!(state.editing);
+        type_char(&mut state, '!');
+        assert_eq!(fs::read_to_string(&path).unwrap(), "hello");
+        assert!(state.edit.as_ref().unwrap().is_dirty());
+    }
+
+    #[test]
+    fn saving_writes_the_file_and_marks_the_session_clean() {
+        let dir = crate::testutil::scratch_dir("edit-save");
+        let (mut state, path) = open_doc(&dir, "a.md", "hello");
+        let _ = state.update(Message::StartEdit);
+        type_char(&mut state, '!');
+        let _ = state.update(Message::SaveEdit);
+        assert!(state.nav.write_in_flight);
+        let mtime = fs::metadata(&path).unwrap().modified().unwrap();
+        let _ = state.update(Message::EditSaved(
+            path.clone(),
+            "hello!".into(),
+            SavedDocument::ready(Ok(mtime)),
+        ));
+        assert!(!state.nav.write_in_flight);
+        assert!(!state.edit.as_ref().unwrap().is_dirty());
+        assert_eq!(state.save_status, Some(SaveStatus::Saved("a.md".into())));
+    }
+
+    #[test]
+    fn exiting_and_reentering_keeps_the_buffer_and_history() {
+        let dir = crate::testutil::scratch_dir("edit-reenter");
+        let (mut state, _path) = open_doc(&dir, "a.md", "hello");
+        let _ = state.update(Message::StartEdit);
+        type_char(&mut state, '!');
+        let _ = state.update(Message::ExitEdit);
+        assert!(!state.editing, "back to preview");
+        assert!(
+            state.edit.is_some(),
+            "the session itself survives leaving edit mode"
+        );
+        let _ = state.update(Message::StartEdit);
+        assert!(state.editing);
+        assert_eq!(state.edit.as_ref().unwrap().text(), "hello!");
+        assert!(state.edit.as_ref().unwrap().can_undo());
+    }
+
+    #[test]
+    fn selecting_another_file_with_a_dirty_buffer_asks_first() {
+        let dir = crate::testutil::scratch_dir("edit-guard");
+        let other = dir.join("b.md");
+        fs::write(&other, "# b").unwrap();
+        let (mut state, _path) = open_doc(&dir, "a.md", "hello");
+        if let Mode::Folder { files, .. } = &mut state.mode {
+            files.push(other.clone());
+        }
+        let _ = state.update(Message::StartEdit);
+        type_char(&mut state, '!');
+        let _ = state.update(Message::FileSelected(other.clone()));
+        assert!(matches!(
+            state.menus.dialog,
+            Some(Dialog::DiscardEditChanges)
+        ));
+        assert!(matches!(
+            state.nav.pending_discard,
+            Some(PendingDiscard::OpenFile(ref p)) if p == &other
+        ));
+        // The navigation did not happen yet — the original file is still open.
+        if let Mode::Folder { selected, .. } = &state.mode {
+            assert!(selected.as_ref().unwrap().path.ends_with("a.md"));
+        }
+    }
+
+    #[test]
+    fn discarding_opens_the_file_that_was_waiting() {
+        let dir = crate::testutil::scratch_dir("edit-discard");
+        let other = dir.join("b.md");
+        fs::write(&other, "# b").unwrap();
+        let (mut state, _path) = open_doc(&dir, "a.md", "hello");
+        if let Mode::Folder { files, .. } = &mut state.mode {
+            files.push(other.clone());
+        }
+        let _ = state.update(Message::StartEdit);
+        type_char(&mut state, '!');
+        let _ = state.update(Message::FileSelected(other.clone()));
+        let _ = state.update(Message::ConfirmDiscardEdit);
+        assert!(state.edit.is_none() && !state.editing);
+        assert!(state.menus.dialog.is_none());
+        assert_eq!(state.nav.cursor, Some(other));
+    }
+
+    #[test]
+    fn cancelling_keeps_the_dirty_buffer_and_the_original_file_open() {
+        let dir = crate::testutil::scratch_dir("edit-cancel");
+        let other = dir.join("b.md");
+        fs::write(&other, "# b").unwrap();
+        let (mut state, _path) = open_doc(&dir, "a.md", "hello");
+        if let Mode::Folder { files, .. } = &mut state.mode {
+            files.push(other.clone());
+        }
+        let _ = state.update(Message::StartEdit);
+        type_char(&mut state, '!');
+        let _ = state.update(Message::FileSelected(other));
+        let _ = state.update(Message::CancelDiscardEdit);
+        assert!(state.menus.dialog.is_none());
+        assert!(state.nav.pending_discard.is_none());
+        assert!(state.edit.as_ref().unwrap().is_dirty());
+        if let Mode::Folder { selected, .. } = &state.mode {
+            assert!(selected.as_ref().unwrap().path.ends_with("a.md"));
+        }
+    }
+
+    #[test]
+    fn a_save_for_a_document_no_longer_open_is_ignored() {
+        let dir = crate::testutil::scratch_dir("edit-stale-save");
+        let (mut state, _path) = open_doc(&dir, "a.md", "hello");
+        let other = dir.join("other.md");
+        fs::write(&other, "# other").unwrap();
+        let _ = state.update(Message::EditSaved(
+            other,
+            "# other".into(),
+            SavedDocument::ready(Ok(SystemTime::now())),
+        ));
+        assert!(state.save_status.is_none());
+    }
+
+    #[test]
+    fn save_while_typing_leaves_the_newer_edit_dirty() {
+        let dir = crate::testutil::scratch_dir("edit-race");
+        let (mut state, path) = open_doc(&dir, "a.md", "hello");
+        let _ = state.update(Message::StartEdit);
+        type_char(&mut state, '!');
+        let _ = state.update(Message::SaveEdit);
+        // More typing happens before the save completes.
+        type_char(&mut state, '?');
+        let mtime = fs::metadata(&path).unwrap().modified().unwrap();
+        let _ = state.update(Message::EditSaved(
+            path.clone(),
+            "hello!".into(),
+            SavedDocument::ready(Ok(mtime)),
+        ));
+        assert!(
+            state.edit.as_ref().unwrap().is_dirty(),
+            "the save only captured \"hello!\", not \"hello!?\""
+        );
+    }
+
+    #[test]
+    fn undo_and_redo_round_trip_through_the_messages() {
+        let dir = crate::testutil::scratch_dir("edit-undo");
+        let (mut state, _path) = open_doc(&dir, "a.md", "hello");
+        let _ = state.update(Message::StartEdit);
+        type_char(&mut state, '!');
+        let _ = state.update(Message::UndoEdit);
+        assert_eq!(state.edit.as_ref().unwrap().text(), "hello");
+        let _ = state.update(Message::RedoEdit);
+        assert_eq!(state.edit.as_ref().unwrap().text(), "hello!");
+    }
+}

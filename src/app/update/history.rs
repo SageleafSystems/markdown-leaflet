@@ -2,7 +2,7 @@
 //! Back and Forward through the documents visited this session.
 
 use crate::app::message::LoadedDocument;
-use crate::app::{Message, Mode, State};
+use crate::app::{Message, Mode, PendingDiscard, State};
 use crate::domain::history::History;
 use crate::ui::locate_heading::{DOC_SCROLL, ReadScroll};
 use iced::Task;
@@ -11,8 +11,18 @@ use std::path::PathBuf;
 impl State {
     pub(crate) fn update_history(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::HistoryBack => self.history_step(-1),
-            Message::HistoryForward => self.history_step(1),
+            Message::HistoryBack => {
+                if let Some(guard) = self.guard_dirty_action(PendingDiscard::HistoryBack) {
+                    return guard;
+                }
+                self.history_step(-1)
+            }
+            Message::HistoryForward => {
+                if let Some(guard) = self.guard_dirty_action(PendingDiscard::HistoryForward) {
+                    return guard;
+                }
+                self.history_step(1)
+            }
             Message::ScrollRead(Some(offset)) => {
                 self.nav.scroll_y = offset;
                 Task::none()
@@ -96,4 +106,69 @@ fn scroll_preview_to(y: f32) -> Task<Message> {
             y: Some(y),
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::Dialog;
+    use crate::domain::document::Document;
+    use iced::widget::text_editor::{Action, Edit};
+
+    /// A document open in Edit mode, with a dirty buffer, and one more step of history to go
+    /// back to — the state `HistoryBack`'s guard needs to matter.
+    fn editing_dirty_with_history() -> (State, crate::testutil::ScratchDir) {
+        let dir = crate::testutil::scratch_dir("history-editing");
+        std::fs::write(dir.join("a.md"), "a").unwrap();
+        std::fs::write(dir.join("b.md"), "b").unwrap();
+        let mut state = State::blank();
+        state.mode = Mode::Folder {
+            root: dir.to_path_buf(),
+            files: vec![dir.join("a.md"), dir.join("b.md")],
+            query: String::new(),
+            selected: Document::open(dir.join("b.md")).ok(),
+        };
+        state.nav.history.visit(dir.join("a.md"));
+        state.nav.history.visit(dir.join("b.md"));
+        let _ = state.update(Message::StartEdit);
+        let _ = state.update(Message::EditorAction(Action::Edit(Edit::Insert('!'))));
+        assert!(state.edit.as_ref().unwrap().is_dirty());
+        (state, dir)
+    }
+
+    #[test]
+    fn history_back_asks_before_leaving_a_dirty_buffer() {
+        let (mut state, dir) = editing_dirty_with_history();
+        let _ = state.update(Message::HistoryBack);
+        assert!(matches!(
+            state.menus.dialog,
+            Some(Dialog::DiscardEditChanges)
+        ));
+        assert!(matches!(
+            state.nav.pending_discard,
+            Some(PendingDiscard::HistoryBack)
+        ));
+        // Nothing navigated yet.
+        if let Mode::Folder { selected, .. } = &state.mode {
+            assert!(selected.as_ref().unwrap().path.ends_with("b.md"));
+        }
+        let _ = dir;
+    }
+
+    #[test]
+    fn history_forward_asks_before_leaving_a_dirty_buffer() {
+        // The guard fires before `history_step` even looks for a forward entry, so this only
+        // needs a dirty buffer, not a fully simulated step-back-then-forward (which would
+        // require the async DocumentLoaded this unit test can't run).
+        let (mut state, _dir) = editing_dirty_with_history();
+        let _ = state.update(Message::HistoryForward);
+        assert!(matches!(
+            state.menus.dialog,
+            Some(Dialog::DiscardEditChanges)
+        ));
+        assert!(matches!(
+            state.nav.pending_discard,
+            Some(PendingDiscard::HistoryForward)
+        ));
+    }
 }

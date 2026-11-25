@@ -112,7 +112,7 @@ impl State {
     }
 }
 
-fn filename(path: &std::path::Path) -> String {
+pub(super) fn filename(path: &std::path::Path) -> String {
     path.file_name()
         .unwrap_or_default()
         .to_string_lossy()

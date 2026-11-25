@@ -444,6 +444,134 @@ impl State {
         )
     }
 
+    /// Edit mode's toolbar controls (issue #84): Edit (toggle), Save, Undo, and Redo, each its
+    /// own standalone pill — not joined into the theme/font/minimap/source capsule, since they
+    /// come and go with whether a document is open rather than always being present.
+    pub(crate) fn edit_controls(&self) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        let dirty = self
+            .edit
+            .as_ref()
+            .is_some_and(crate::domain::edit::EditSession::is_dirty);
+        let can_undo = self
+            .edit
+            .as_ref()
+            .is_some_and(crate::domain::edit::EditSession::can_undo);
+        let can_redo = self
+            .edit
+            .as_ref()
+            .is_some_and(crate::domain::edit::EditSession::can_redo);
+        let edit_button = {
+            let on = self.editing;
+            let button = button(svg_icon(
+                icons::EDIT,
+                theme::colors(appearance).text,
+                ICON_SIZE,
+            ))
+            .padding(spacing::CONTROL_PAD_V)
+            .height(TOOLBAR_CONTROL_HEIGHT)
+            .style(move |t, s| {
+                theme::icon_button_ends(appearance, on, Ends::Both, TOOLBAR_CONTROL_HEIGHT / 2.0)(
+                    t, s,
+                )
+            })
+            .on_press(if on {
+                Message::ExitEdit
+            } else {
+                Message::StartEdit
+            });
+            maybe_tooltip(
+                button,
+                tip(
+                    if on { "Stop editing" } else { "Edit document" },
+                    Some(Command::StartEdit),
+                    appearance,
+                ),
+                tooltip::Position::Bottom,
+                self.menus.context.is_some(),
+            )
+        };
+        let save_button = {
+            let button =
+                button(svg_icon(
+                    icons::SAVE,
+                    theme::colors(appearance).text,
+                    ICON_SIZE,
+                ))
+                .padding(spacing::CONTROL_PAD_V)
+                .height(TOOLBAR_CONTROL_HEIGHT)
+                .style(move |t, s| {
+                    theme::icon_button_ends(
+                        appearance,
+                        false,
+                        Ends::Both,
+                        TOOLBAR_CONTROL_HEIGHT / 2.0,
+                    )(t, s)
+                })
+                .on_press_maybe(dirty.then_some(Message::SaveEdit));
+            maybe_tooltip(
+                button,
+                tip("Save", Some(Command::SaveEdit), appearance),
+                tooltip::Position::Bottom,
+                self.menus.context.is_some(),
+            )
+        };
+        let undo_button = {
+            let button =
+                button(svg_icon(
+                    icons::UNDO,
+                    theme::colors(appearance).text,
+                    ICON_SIZE,
+                ))
+                .padding(spacing::CONTROL_PAD_V)
+                .height(TOOLBAR_CONTROL_HEIGHT)
+                .style(move |t, s| {
+                    theme::icon_button_ends(
+                        appearance,
+                        false,
+                        Ends::Both,
+                        TOOLBAR_CONTROL_HEIGHT / 2.0,
+                    )(t, s)
+                })
+                .on_press_maybe(can_undo.then_some(Message::UndoEdit));
+            maybe_tooltip(
+                button,
+                tip("Undo", Some(Command::UndoEdit), appearance),
+                tooltip::Position::Bottom,
+                self.menus.context.is_some(),
+            )
+        };
+        let redo_button = {
+            let button =
+                button(svg_icon(
+                    icons::REDO,
+                    theme::colors(appearance).text,
+                    ICON_SIZE,
+                ))
+                .padding(spacing::CONTROL_PAD_V)
+                .height(TOOLBAR_CONTROL_HEIGHT)
+                .style(move |t, s| {
+                    theme::icon_button_ends(
+                        appearance,
+                        false,
+                        Ends::Both,
+                        TOOLBAR_CONTROL_HEIGHT / 2.0,
+                    )(t, s)
+                })
+                .on_press_maybe(can_redo.then_some(Message::RedoEdit));
+            maybe_tooltip(
+                button,
+                tip("Redo", Some(Command::RedoEdit), appearance),
+                tooltip::Position::Bottom,
+                self.menus.context.is_some(),
+            )
+        };
+        row![edit_button, save_button, undo_button, redo_button]
+            .spacing(spacing::GAP_TIGHT)
+            .align_y(Alignment::Center)
+            .into()
+    }
+
     /// The left nav's header zone, shown above its content while it is open: its own toggle,
     /// document history, Open, and the icon-only Files|Recent capsule, all packed together —
     /// unlike the right header, nothing pushes the tabs away to the opposite end, since that
@@ -777,6 +905,19 @@ impl State {
             }
         } else {
             Space::new().into()
+        };
+        // Edit mode's controls (issue #84) sit apart from the joined capsule above, since they
+        // come and go with whether a document is open rather than always being present.
+        let right_cluster: Element<'_, Message> = if has_document && docs_shown {
+            row![
+                right_cluster,
+                Space::new().width(spacing::GAP_TIGHT),
+                self.edit_controls()
+            ]
+            .align_y(Alignment::Center)
+            .into()
+        } else {
+            right_cluster
         };
         RightControls {
             open_with,

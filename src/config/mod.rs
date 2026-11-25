@@ -155,6 +155,19 @@ pub struct FilesConfig {
     pub show_text: bool,
 }
 
+/// The `[editing]` table (issue #84).
+#[derive(Default, Clone, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EditingConfig {
+    /// Which program double-clicking a file opens it with. Unset (the default) uses the
+    /// built-in editor; otherwise it must name one of `domain::editors::EDITORS`' `command`
+    /// strings. An unrecognized value falls back to the built-in editor — checked where it's
+    /// read (`Config::default_editor_choice`), the same "don't fail the whole file" policy an
+    /// unrecognized `theme.appearance` gets, just without needing a custom `Deserialize` for a
+    /// plain `Option<String>`.
+    pub default_editor: Option<String>,
+}
+
 /// What to do when a link points at a Markdown file outside the open folder.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -314,6 +327,8 @@ pub enum UpdateError {
     PreviewNotTable,
     #[error("files must be a TOML table")]
     FilesNotTable,
+    #[error("editing must be a TOML table")]
+    EditingNotTable,
     #[error("links must be a TOML table")]
     LinksNotTable,
     #[error(transparent)]
@@ -354,6 +369,8 @@ pub struct Config {
     pub(crate) links: LinksConfig,
     #[serde(default)]
     pub(crate) files: FilesConfig,
+    #[serde(default)]
+    pub(crate) editing: EditingConfig,
 }
 
 impl Config {
@@ -435,6 +452,20 @@ impl Config {
 
     pub fn scan_rules(&self) -> ScanRules {
         ScanRules::new(self.include.clone()).with_text(self.files.show_text)
+    }
+
+    /// What double-clicking a file opens it with (issue #84): `None` for the built-in editor,
+    /// or the matching `domain::editors::EDITORS` entry. An unrecognized or absent saved value
+    /// is `None`, same as a missing setting.
+    pub fn default_editor_choice(&self) -> Option<&'static crate::domain::editors::EditorOption> {
+        let command = self.editing.default_editor.as_deref()?;
+        crate::domain::editors::EDITORS
+            .iter()
+            .find(|editor| editor.command == command)
+    }
+
+    pub fn save_default_editor(command: Option<&str>) -> Result<(), ConfigError> {
+        Self::save_with(|raw| update_default_editor(raw, command))
     }
 }
 
@@ -518,6 +549,27 @@ fn update_show_text(raw: &str, shown: bool) -> Result<String, UpdateError> {
         .as_table_mut()
         .ok_or(UpdateError::FilesNotTable)?;
     table.insert("show_text", toml_edit::value(shown));
+    Ok(doc.to_string())
+}
+
+fn update_default_editor(raw: &str, command: Option<&str>) -> Result<String, UpdateError> {
+    let config: Config = toml::from_str(raw)?;
+    config.theme.parse()?;
+    let mut doc = raw.parse::<toml_edit::DocumentMut>()?;
+    if !doc.contains_key("editing") {
+        doc["editing"] = toml_edit::Item::Table(toml_edit::Table::new());
+    }
+    let table = doc["editing"]
+        .as_table_mut()
+        .ok_or(UpdateError::EditingNotTable)?;
+    match command {
+        Some(command) => {
+            table.insert("default_editor", toml_edit::value(command));
+        }
+        None => {
+            table.remove("default_editor");
+        }
+    }
     Ok(doc.to_string())
 }
 
@@ -740,5 +792,26 @@ mod tests {
                 .unwrap()
                 .contains("show_text = true")
         );
+    }
+
+    #[test]
+    fn setting_and_clearing_the_default_editor_round_trips() {
+        let updated = update_default_editor("", Some("code")).unwrap();
+        let config: Config = toml::from_str(&updated).unwrap();
+        assert_eq!(config.editing.default_editor.as_deref(), Some("code"));
+        assert_eq!(
+            config.default_editor_choice().map(|editor| editor.name),
+            Some("Visual Studio Code")
+        );
+        let cleared = update_default_editor(&updated, None).unwrap();
+        let config: Config = toml::from_str(&cleared).unwrap();
+        assert!(config.editing.default_editor.is_none());
+        assert!(config.default_editor_choice().is_none());
+    }
+
+    #[test]
+    fn an_unrecognized_default_editor_command_falls_back_to_the_built_in_editor() {
+        let config: Config = toml::from_str("[editing]\ndefault_editor = 'nonexistent'\n").unwrap();
+        assert!(config.default_editor_choice().is_none());
     }
 }

@@ -80,6 +80,15 @@ pub struct Document {
     mtime: Option<std::time::SystemTime>,
 }
 
+/// Parses a Markdown body into render items and its heading outline — the one parse path shared
+/// by `Document::open` and Edit mode's "render the current buffer" step (issue #84), so leaving
+/// the editor on a dirty buffer re-renders through the exact same pipeline a fresh load uses.
+pub fn parse_markdown(body: &str) -> (Vec<markdown::Item>, Vec<OutlineEntry>) {
+    let items: Vec<_> = markdown::parse(body).collect();
+    let outline = extract_outline(&items);
+    (items, outline)
+}
+
 /// Largest Markdown file the viewer will load. Larger files would stall parsing and layout and
 /// can exhaust memory, so they are refused with an explanation.
 pub const MAX_DOCUMENT_BYTES: u64 = 64 * 1024 * 1024;
@@ -120,8 +129,7 @@ impl Document {
         // feature: as a thematic break and a stray paragraph, not swallowed.
         let body = if frontmatter.is_some() { body } else { &text };
         let body_offset = text.len() - body.len();
-        let items: Vec<_> = markdown::parse(body).collect();
-        let outline = extract_outline(&items);
+        let (items, outline) = parse_markdown(body);
         let metadata = std::fs::metadata(&path).ok();
         let mtime = metadata.as_ref().and_then(|m| m.modified().ok());
         let read_only = metadata
@@ -270,6 +278,10 @@ pub enum SaveError {
 /// matches `expected_mtime` (someone else changed it since it was read, so overwriting it would
 /// silently discard that change). Returns the file's new mtime on success, recorded by the
 /// caller so the live-reload poll does not mistake this write for an external one.
+///
+/// Writes through a temporary file in the same directory, then renames it over `path`, so a
+/// crash or power loss mid-write cannot leave a truncated or partially-written document; the
+/// rename is atomic on the platforms this app supports.
 pub fn save(
     path: &std::path::Path,
     raw: &str,
@@ -283,7 +295,18 @@ pub fn save(
     if Some(on_disk) != expected_mtime {
         return Err(SaveError::ExternalChange);
     }
-    std::fs::write(path, raw).map_err(SaveError::Io)?;
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let temp_name = format!(
+        ".{}.tmp-{}",
+        path.file_name().unwrap_or_default().to_string_lossy(),
+        std::process::id()
+    );
+    let temp_path = dir.join(temp_name);
+    std::fs::write(&temp_path, raw).map_err(SaveError::Io)?;
+    std::fs::rename(&temp_path, path).map_err(|source| {
+        let _ = std::fs::remove_file(&temp_path);
+        SaveError::Io(source)
+    })?;
     std::fs::metadata(path)
         .and_then(|m| m.modified())
         .map_err(SaveError::Io)
@@ -477,6 +500,34 @@ mod tests {
             "- [ ] a\n- [ ] b\n",
             "the external change was not overwritten"
         );
+    }
+
+    #[test]
+    fn save_preserves_crlf_line_endings() {
+        let dir = crate::testutil::scratch_dir("save-crlf");
+        let path = dir.join("a.md");
+        std::fs::write(&path, "one\r\ntwo\r\n").unwrap();
+        let doc = Document::open(path.clone()).unwrap();
+        assert_eq!(doc.raw, "one\r\ntwo\r\n", "CRLF kept verbatim on read");
+        let mtime = doc.mtime();
+        save(&path, &doc.raw, mtime).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(bytes, b"one\r\ntwo\r\n", "CRLF kept verbatim on write");
+    }
+
+    #[test]
+    fn save_preserves_a_leading_utf8_bom() {
+        let dir = crate::testutil::scratch_dir("save-bom");
+        let path = dir.join("a.md");
+        let mut bytes = vec![0xEF, 0xBB, 0xBF];
+        bytes.extend_from_slice(b"hello\n");
+        std::fs::write(&path, &bytes).unwrap();
+        let doc = Document::open(path.clone()).unwrap();
+        assert!(doc.raw.starts_with('\u{feff}'), "BOM kept in raw on read");
+        let mtime = doc.mtime();
+        save(&path, &doc.raw, mtime).unwrap();
+        let written = std::fs::read(&path).unwrap();
+        assert_eq!(written, bytes, "BOM kept verbatim on write");
     }
 
     #[test]

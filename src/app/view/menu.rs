@@ -222,6 +222,20 @@ impl State {
                     Some(Message::MenuAction(MenuAction::AskAboutExternalLinks)),
                     appearance,
                 ));
+                items = items.push(menu_divider(appearance));
+                for (label, choice) in std::iter::once(("Built-in Editor", None)).chain(
+                    crate::domain::editors::EDITORS
+                        .iter()
+                        .map(|editor| (editor.name, Some(editor.clone()))),
+                ) {
+                    items = items.push(menu_row(
+                        &format!("Double-Click Opens: {label}"),
+                        None,
+                        self.config.default_editor_choice() == choice.as_ref(),
+                        Some(Message::MenuAction(MenuAction::SetDefaultEditor(choice))),
+                        appearance,
+                    ));
+                }
                 items = items.push(menu_divider(appearance)).push(menu_row(
                     "Reload Theme",
                     keymap::label_for(Command::ReloadTheme, mac).as_deref(),

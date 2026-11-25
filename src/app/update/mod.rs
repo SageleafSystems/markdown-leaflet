@@ -7,6 +7,7 @@ use iced::Task;
 
 mod context_menu;
 mod delete;
+mod edit;
 mod external_link;
 mod files;
 mod find;
@@ -38,6 +39,7 @@ impl State {
             #[cfg(not(target_os = "macos"))]
             Message::DismissMenu => self.update_menu(message),
             Message::DismissDialog => self.update_menu(message),
+            Message::WindowCloseRequested => self.update_menu(message),
             #[cfg(target_os = "macos")]
             Message::NativeMenuTick => self.update_menu(message),
             Message::OpenRecent(..) => self.update_files(message),
@@ -49,6 +51,7 @@ impl State {
             Message::FolderPoll | Message::ToggleShowTextFiles => self.update_files(message),
             Message::FolderScanned(..) | Message::WorkspaceOpened(..) => self.update_files(message),
             Message::FileSelected(..) => self.update_files(message),
+            Message::FileDoubleClicked(..) => self.update_files(message),
             Message::DocumentLoaded(..) => self.update_files(message),
             Message::DocumentReloaded(..) => self.update_files(message),
             Message::NavCommit(..) => self.update_navigation(message),
@@ -125,6 +128,16 @@ impl State {
             Message::DeleteItem(..) | Message::ConfirmDelete | Message::CancelDelete => {
                 self.update_delete(message)
             }
+            Message::StartEdit
+            | Message::ExitEdit
+            | Message::EditorAction(..)
+            | Message::SaveEdit
+            | Message::EditSaved(..)
+            | Message::UndoEdit
+            | Message::RedoEdit
+            | Message::ConfirmDiscardEdit
+            | Message::CancelDiscardEdit
+            | Message::InsertMarkdown(..) => self.update_edit(message),
             Message::ExternalLinkAlways(..)
             | Message::ExternalLinkOpenFolder
             | Message::ExternalLinkOpenDocument

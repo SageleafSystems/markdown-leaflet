@@ -6,6 +6,7 @@ pub mod archive;
 pub mod cli;
 pub mod create;
 pub mod document;
+pub mod edit;
 pub mod editors;
 pub mod find;
 pub mod folder;

@@ -22,11 +22,11 @@ use crate::ui::minimap::{self, Minimap};
 use crate::ui::nav_scroll::{NAV_CURSOR, NAV_SCROLL};
 use crate::ui::selectable_text::Drag;
 use crate::ui::slide::{Edge, SlideLayer};
-use crate::ui::theme::Appearance;
+use crate::ui::theme::{Appearance, Ends};
 use crate::ui::{icons, theme};
 use iced::widget::{
     Column, Space, button, center, column, container, row, scrollable, stack, svg, text,
-    text_input, tooltip,
+    text_editor, text_input, tooltip,
 };
 use iced::{Alignment, Element, Fill, Length, Padding};
 use std::path::{Path, PathBuf};
@@ -361,6 +361,52 @@ impl State {
         .into()
     }
 
+    /// The source editor, shown in place of the preview/source view while in Edit mode (issue
+    /// #84): a row of Markdown-formatting buttons above the editable text. Returns an empty
+    /// space if there is no open session — `view`'s caller only takes this branch when there
+    /// is, but a defensive fallback avoids a panic if that ever drifts.
+    fn source_editor(&self) -> Element<'_, Message> {
+        let Some(edit) = &self.edit else {
+            return Space::new().into();
+        };
+        let appearance = self.appearance;
+        let editor = text_editor(&edit.content)
+            .id(crate::app::DOCUMENT_EDITOR)
+            .height(Fill)
+            .padding(PREVIEW_INSET)
+            .style(move |theme, status| theme::source_editor(appearance)(theme, status))
+            .on_action(Message::EditorAction);
+        column![self.markdown_toolbar(), editor].height(Fill).into()
+    }
+
+    /// The formatting toolbar above the editor (issue #84 follow-up): plain text buttons, since
+    /// this is meant as a simple, low-ceremony set of common insertions rather than a full
+    /// Markdown-editing ribbon.
+    fn markdown_toolbar(&self) -> Element<'_, Message> {
+        use crate::domain::edit::MarkdownInsert;
+        let appearance = self.appearance;
+        let button = |label: &'static str, kind: MarkdownInsert| {
+            button(text(label).size(chrome_size(12.0)))
+                .padding([spacing::HALF, spacing::UNIT])
+                .style(move |t, s| {
+                    theme::icon_button_ends(appearance, false, Ends::Both, 4.0)(t, s)
+                })
+                .on_press(Message::InsertMarkdown(kind))
+        };
+        row![
+            button("B", MarkdownInsert::Bold),
+            button("I", MarkdownInsert::Italic),
+            button("Code", MarkdownInsert::Code),
+            button("H", MarkdownInsert::Heading),
+            button("List", MarkdownInsert::BulletList),
+            button("Quote", MarkdownInsert::Quote),
+            button("Link", MarkdownInsert::Link),
+        ]
+        .spacing(spacing::GAP_TIGHT)
+        .padding([spacing::HALF, PREVIEW_INSET])
+        .into()
+    }
+
     /// The preview's scrolled content, with the minimap strip laid over it when it is turned on.
     fn with_minimap<'a>(&'a self, scroller: Element<'a, Message>) -> Element<'a, Message> {
         let geometry = self.minimap.geometry;
@@ -506,44 +552,67 @@ impl State {
                 // runs under the toolbar and to the window's bottom, so it is cut off cleanly
                 // instead of leaving a gap. The text inset lives in the scrolled content (see
                 // `render_markdown`).
-                preview = preview.push(match self.document_view {
-                    DocumentView::Preview => {
-                        let scroller = render_markdown(
-                            (&doc.items, &doc.raw),
+                preview = preview.push(if self.editing && self.edit.is_some() {
+                    self.source_editor()
+                } else {
+                    match self.document_view {
+                        DocumentView::Preview => {
+                            let (items, raw): (&[iced::widget::markdown::Item], &str) = self
+                                .edit
+                                .as_ref()
+                                .and_then(crate::domain::edit::EditSession::rendered)
+                                .map_or((&doc.items, doc.raw.as_str()), |(raw, items, _)| {
+                                    (items, raw)
+                                });
+                            let scroller = render_markdown(
+                                (items, raw),
+                                self.appearance,
+                                &self.find,
+                                self.selection,
+                                drag,
+                                TextSetting {
+                                    measure: plan.text_measure(),
+                                    font: self.config.preview.font,
+                                    reserve_right: if self.config.preview.minimap {
+                                        minimap::WIDTH
+                                    } else {
+                                        0.0
+                                    },
+                                    zoom: self.zoom,
+                                },
+                                &self.images,
+                            );
+                            self.with_minimap(scroller)
+                        }
+                        // The minimap's blocks are measured from the rendered preview, so it
+                        // stays hidden over raw source (see the issue #71 design note).
+                        DocumentView::Source => crate::ui::source_view::render_source(
+                            &doc.raw,
                             self.appearance,
                             &self.find,
                             self.selection,
                             drag,
-                            TextSetting {
+                            crate::ui::source_view::SourceSetting {
                                 measure: plan.text_measure(),
-                                font: self.config.preview.font,
-                                reserve_right: if self.config.preview.minimap {
-                                    minimap::WIDTH
-                                } else {
-                                    0.0
-                                },
+                                plain: doc.kind == DocumentKind::Text,
                                 zoom: self.zoom,
                             },
-                            &self.images,
-                        );
-                        self.with_minimap(scroller)
+                        ),
                     }
-                    // The minimap's blocks are measured from the rendered preview, so it stays
-                    // hidden over raw source (see the issue #71 design note).
-                    DocumentView::Source => crate::ui::source_view::render_source(
-                        &doc.raw,
-                        self.appearance,
-                        &self.find,
-                        self.selection,
-                        drag,
-                        crate::ui::source_view::SourceSetting {
-                            measure: plan.text_measure(),
-                            plain: doc.kind == DocumentKind::Text,
-                            zoom: self.zoom,
-                        },
-                    ),
                 });
-                container(preview).width(Fill).height(Fill).into()
+                let alpha = self.edit_border.value();
+                let appearance = self.appearance;
+                let pane = container(preview).width(Fill).height(Fill);
+                if alpha > 0.0 {
+                    container(pane)
+                        .width(Fill)
+                        .height(Fill)
+                        .padding(2.0)
+                        .style(move |_| theme::edit_border_style(appearance, alpha))
+                        .into()
+                } else {
+                    pane.into()
+                }
             }
             None => center(
                 text(if searching_blank {
@@ -890,7 +959,8 @@ fn press_to_open<'a>(
     let message = Message::FileSelected(path.to_path_buf());
     button(
         iced::widget::mouse_area(container(content).padding(padding).width(width))
-            .on_press(message.clone()),
+            .on_press(message.clone())
+            .on_double_click(Message::FileDoubleClicked(path.to_path_buf())),
     )
     .padding(0)
     .width(width)

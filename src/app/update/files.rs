@@ -143,11 +143,15 @@ impl State {
         let Some(result) = loaded.take() else {
             return Task::none();
         };
+        // Taken unconditionally so a failed load, not just a successful one, clears it: it
+        // must never carry over to a later, unrelated file (issue #84's double-click-to-edit).
+        let start_edit = std::mem::take(&mut self.nav.edit_after_load);
         let mut recent_folder = None;
         let mut opened = None;
         let mut scroll = Task::none();
         let mut images = Task::none();
         let mut remeasure = Task::none();
+        let mut start_edit_task = Task::none();
         if let Mode::Folder { selected, .. } = &mut self.mode {
             match result {
                 Ok(doc) => {
@@ -164,6 +168,9 @@ impl State {
                     self.save_status = None;
                     self.nav.write_in_flight = false;
                     self.nav.write_dirty = false;
+                    self.edit = None;
+                    self.editing = false;
+                    self.edit_border.snap_to(0.0);
                     if let Mode::Folder { root, .. } = &self.mode {
                         recent_folder = Some(root.clone());
                     }
@@ -174,6 +181,9 @@ impl State {
                     }
                     images = self.load_images();
                     remeasure = self.measure_preview_soon();
+                    if start_edit {
+                        start_edit_task = self.update(Message::StartEdit);
+                    }
                 }
                 Err(err) => {
                     self.fail_load();
@@ -186,7 +196,35 @@ impl State {
             expand_file_ancestors(&root, &path, &mut self.nav.expanded);
             self.remember(RecentKind::Folder, root, Some(path));
         }
-        Task::batch([scroll, images, remeasure])
+        Task::batch([scroll, images, remeasure, start_edit_task])
+    }
+
+    /// A file row was double-clicked (issue #84): hand it to the configured external editor, or
+    /// open and start editing it in the built-in one. A dirty editing session elsewhere still
+    /// gets its usual discard-changes guard through `FileSelected`; this just skips setting
+    /// `edit_after_load` in that case, so the double-click's "also start editing" intent is
+    /// simply dropped rather than firing on whatever the user navigates to next.
+    fn file_double_clicked(&mut self, path: PathBuf) -> Task<Message> {
+        if let Some(editor) = self.config.default_editor_choice() {
+            let (name, command) = (editor.name, editor.command);
+            if let Err(err) = self.opener.open_with(&path, command) {
+                self.error = Some(ErrorNotice::new(
+                    format!("Couldn't open {} with {name}: {err}", path.display()),
+                    Some(Message::FileDoubleClicked(path)),
+                ));
+            } else {
+                self.error = None;
+            }
+            return Task::none();
+        }
+        if !self
+            .edit
+            .as_ref()
+            .is_some_and(crate::domain::edit::EditSession::is_dirty)
+        {
+            self.nav.edit_after_load = true;
+        }
+        self.update(Message::FileSelected(path))
     }
 
     /// A link in the preview was clicked: open it here, ask about it, or hand it to the OS.
@@ -215,7 +253,10 @@ impl State {
 
     /// Checks whether the shown document changed on disk and reloads it in the background.
     fn reload_poll(&mut self) -> Task<Message> {
-        if self.nav.reload_in_flight || self.nav.write_in_flight {
+        // Also skipped while an edit session is open (issue #84): an external change must never
+        // silently clobber an open buffer, dirty or not — reloading a clean-but-open session
+        // would still reset its undo history and cursor out from under the reader.
+        if self.nav.reload_in_flight || self.nav.write_in_flight || self.edit.is_some() {
             return Task::none();
         }
         let Mode::Folder {
@@ -320,6 +361,11 @@ impl State {
                 self.folder_scanned(scanned_root, scanned_files, took)
             }
             Message::FileSelected(path) => {
+                if let Some(guard) =
+                    self.guard_dirty_action(crate::app::PendingDiscard::OpenFile(path.clone()))
+                {
+                    return guard;
+                }
                 self.nav.cursor = Some(path.clone());
                 self.nav.invalidate_pending();
                 if !matches!(self.mode, Mode::Folder { .. }) {
@@ -328,6 +374,7 @@ impl State {
                 self.nav.history_target = None;
                 self.load_after_reading_scroll(path)
             }
+            Message::FileDoubleClicked(path) => self.file_double_clicked(path),
             Message::DocumentLoaded(generation, loaded) => self.document_loaded(generation, loaded),
             Message::LinkClicked(uri) => self.link_clicked(uri),
             Message::ReloadPoll => self.reload_poll(),
@@ -672,5 +719,48 @@ mod tests {
         state.complete_pending_open();
         let real = std::fs::canonicalize(second.join("two.md")).unwrap();
         assert_eq!(files_of(&state), vec![real]);
+    }
+
+    #[test]
+    fn double_clicking_a_different_file_opens_it_already_editing() {
+        let (mut state, dir) = open_folder_state("double-click");
+        let _ = state.update(Message::FileDoubleClicked(dir.join("b.md")));
+        assert!(state.nav.edit_after_load);
+        let doc = Document::open(dir.join("b.md")).unwrap();
+        let _ = state.update(Message::DocumentLoaded(
+            state.nav.load_generation,
+            LoadedDocument::ready(Ok(doc)),
+        ));
+        assert!(state.editing, "the double-click's intent survives the load");
+        assert!(!state.nav.edit_after_load, "consumed once acted on");
+    }
+
+    #[test]
+    fn double_clicking_opens_the_configured_external_editor_instead() {
+        let (mut state, dir) = open_folder_state("double-click-external");
+        state.opener = Box::new(crate::testutil::RecordingOpener::default());
+        state.config.editing.default_editor = Some("code".to_string());
+        let _ = state.update(Message::FileDoubleClicked(dir.join("b.md")));
+        assert!(
+            !state.nav.edit_after_load,
+            "an external editor never starts the built-in one"
+        );
+        assert!(!state.editing);
+    }
+
+    #[test]
+    fn a_failed_load_does_not_leave_edit_after_load_stuck() {
+        let (mut state, dir) = open_folder_state("double-click-fail");
+        let _ = state.update(Message::FileDoubleClicked(dir.join("b.md")));
+        assert!(state.nav.edit_after_load);
+        let _ = state.update(Message::DocumentLoaded(
+            state.nav.load_generation,
+            LoadedDocument::ready(Err(crate::domain::document::DocumentError {
+                path: dir.join("b.md"),
+                source: std::io::Error::other("boom"),
+            })),
+        ));
+        assert!(!state.nav.edit_after_load);
+        assert!(!state.editing);
     }
 }
