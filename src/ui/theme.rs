@@ -11,7 +11,7 @@ use crate::config::{
     AppearanceChoice, Config, GradientConfig, GradientStyle, ParsedPalette, Rgb, ThemeError,
 };
 use iced::gradient::Linear;
-use iced::widget::{button, container};
+use iced::widget::{button, container, text_editor};
 use iced::{Background, Border, Color, Gradient, Radians};
 
 /// Which palette is active. Detected once at launch from the
@@ -504,6 +504,43 @@ pub fn icon_well(appearance: Appearance) -> container::Style {
     }
 }
 
+/// The document viewport's accent border while in Edit mode (issue #84 §7.1), its opacity driven
+/// by `State::edit_border` so it fades in and out rather than snapping on. `alpha` is that
+/// value, `0.0..=1.0`. A plain, animated sibling of `accent_card`, which is built for the
+/// gutter cards' static gradient look rather than an animated ramp.
+pub fn edit_border_style(appearance: Appearance, alpha: f32) -> container::Style {
+    let c = colors(appearance);
+    container::Style {
+        border: Border {
+            color: Color {
+                a: alpha,
+                ..c.accent
+            },
+            width: 2.0,
+            radius: 8.0.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// The source editor's look while editing (issue #84): flat `surface` fill, the ordinary
+/// `border`, and text colors matching the rest of the chrome.
+pub fn source_editor(
+    appearance: Appearance,
+) -> impl Fn(&iced::Theme, text_editor::Status) -> text_editor::Style {
+    let c = colors(appearance);
+    move |_theme, _status| text_editor::Style {
+        background: Background::Color(c.surface),
+        border: Border::default(),
+        placeholder: c.text_muted,
+        value: c.text,
+        selection: Color {
+            a: 0.35,
+            ..c.accent
+        },
+    }
+}
+
 /// `detail_group`'s look as a clickable button: a metric card, whose whole area copies its
 /// value when pressed, with a faint hover/press fill so the press target reads as clickable.
 pub fn card_button(
@@ -602,6 +639,28 @@ pub fn dialog_well(appearance: Appearance) -> container::Style {
             radius: 8.0.into(),
         },
         ..container::Style::default()
+    }
+}
+
+/// Overlays a 2px accent ring on `style`'s existing border when `focused`, for a dialog button
+/// that Tab has moved the keyboard to (`Dialog::DiscardEditChanges`): `iced` buttons aren't
+/// focusable, so this stands in for a real focus ring.
+pub fn with_focus_ring(
+    style: impl Fn(&iced::Theme, button::Status) -> button::Style,
+    appearance: Appearance,
+    focused: bool,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    let accent = colors(appearance).accent;
+    move |theme, status| {
+        let mut base = style(theme, status);
+        if focused {
+            base.border = Border {
+                color: accent,
+                width: 2.0,
+                radius: base.border.radius,
+            };
+        }
+        base
     }
 }
 

@@ -80,6 +80,7 @@ impl State {
 
         let animation = if self.gutters.is_animating()
             || self.search_expand.is_animating()
+            || self.edit_border.is_animating()
             || !self.copy_flash.is_empty()
         {
             iced::time::every(gutter::ANIMATION_FRAME).map(|_| Message::AnimationTick)
@@ -103,6 +104,16 @@ impl State {
             _ => None,
         });
 
+        // `exit_on_close_request(false)` (app/mod.rs) means nothing closes the window on its
+        // own; this is what lets `Message::WindowCloseRequested` run the same dirty-editing
+        // check Quit does before the app actually exits (issue #115).
+        let close_requested = iced::event::listen_with(|event, _status, _window| match event {
+            iced::Event::Window(iced::window::Event::CloseRequested) => {
+                Some(Message::WindowCloseRequested)
+            }
+            _ => None,
+        });
+
         let subscriptions = [
             window_resize,
             reload_poll,
@@ -114,6 +125,7 @@ impl State {
             animation,
             autoscroll,
             file_dropped,
+            close_requested,
         ];
         #[cfg(target_os = "macos")]
         return iced::Subscription::batch([

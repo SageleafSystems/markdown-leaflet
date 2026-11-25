@@ -66,6 +66,12 @@ impl State {
                 self.selection = None;
                 self.selecting = false;
                 self.leaves.clear();
+                // Deleting the file being edited is already a deliberate, confirmed action
+                // (the delete dialog itself) — no second prompt — but the session must not
+                // linger stale, pointing at a document that's now gone (issue #115).
+                self.edit = None;
+                self.editing = false;
+                self.edit_border.snap_to(0.0);
             }
         }
         if self
@@ -114,9 +120,30 @@ mod tests {
     }
 
     #[test]
-    fn enter_on_the_confirm_delete_dialog_confirms_it() {
-        let (mut state, _root, file) = state_with("enter-confirms");
+    fn enter_on_the_confirm_delete_dialog_cancels_by_default() {
+        // Enter activates whichever button is highlighted, and Cancel — the non-destructive
+        // choice — is the highlight `open_dialog` starts on, so a reflex Enter never trashes
+        // anything (issue #115).
+        let (mut state, _root, file) = state_with("enter-cancels-by-default");
         let _ = state.update(Message::DeleteItem(file.clone()));
+        assert_eq!(
+            state.menus.dialog_highlight,
+            crate::app::CONFIRM_DELETE_CANCEL
+        );
+        let _ = state.dialog_default_action();
+        assert!(file.exists(), "Cancel is the safe default, not Trash");
+        assert!(state.menus.dialog.is_none());
+    }
+
+    #[test]
+    fn tab_moves_the_highlight_to_trash_and_enter_then_confirms() {
+        let (mut state, _root, file) = state_with("tab-then-confirm");
+        let _ = state.update(Message::DeleteItem(file.clone()));
+        let _ = state.dialog_focus_move(1);
+        assert_eq!(
+            state.menus.dialog_highlight,
+            crate::app::CONFIRM_DELETE_TRASH
+        );
         let _ = state.dialog_default_action();
         assert!(!file.exists());
         assert!(state.menus.dialog.is_none());
@@ -135,6 +162,26 @@ mod tests {
             panic!("folder mode");
         };
         assert!(files.is_empty());
+    }
+
+    #[test]
+    fn deleting_the_file_being_edited_clears_the_session_instead_of_leaving_it_stale() {
+        let (mut state, _root, file) = state_with("deleting-while-editing");
+        state.mode = Mode::Folder {
+            root: _root.to_path_buf(),
+            files: vec![file.clone()],
+            query: String::new(),
+            selected: crate::domain::document::Document::open(file.clone()).ok(),
+        };
+        let _ = state.update(Message::StartEdit);
+        let _ = state.update(Message::EditorAction(
+            iced::widget::text_editor::Action::Edit(iced::widget::text_editor::Edit::Insert('!')),
+        ));
+        assert!(state.edit.as_ref().unwrap().is_dirty());
+        let _ = state.update(Message::DeleteItem(file.clone()));
+        let _ = state.update(Message::ConfirmDelete);
+        assert!(state.edit.is_none());
+        assert!(!state.editing);
     }
 
     #[test]

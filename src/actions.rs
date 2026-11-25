@@ -2,6 +2,7 @@
 //! User-triggered menu commands shared by the in-window and native menus.
 
 use crate::config::{AppearanceChoice, FontChoice};
+use crate::domain::editors::EditorOption;
 use crate::domain::recent::RecentItem;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +33,9 @@ pub enum MenuAction {
     ZoomIn,
     ZoomOut,
     ResetZoom,
+    /// What double-clicking a file opens it with (issue #84): the built-in editor (`None`) or a
+    /// named external one.
+    SetDefaultEditor(Option<EditorOption>),
 }
 
 impl std::fmt::Display for MenuAction {
@@ -66,6 +70,10 @@ impl std::fmt::Display for MenuAction {
             Self::ZoomIn => "Zoom In",
             Self::ZoomOut => "Zoom Out",
             Self::ResetZoom => "Reset Zoom",
+            Self::SetDefaultEditor(None) => "Double-Click Opens: Built-in Editor",
+            Self::SetDefaultEditor(Some(editor)) => {
+                return write!(f, "Double-Click Opens: {}", editor.name);
+            }
         };
         f.write_str(label)
     }

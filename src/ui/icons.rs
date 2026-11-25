@@ -36,6 +36,16 @@ pub const SHARE: &str = r#"<path d="M5 13v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>
 pub const EDIT: &str =
     r#"<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/>"#;
 
+/// Floppy-disk glyph for the Save control (issue #84).
+pub const SAVE: &str = r#"<path d="M5 4h11l3 3v13H5Z"/><path d="M8 4v5h8V4"/><rect x="8" y="14" width="8" height="6"/>"#;
+
+/// Counter-clockwise curved arrow for Undo (issue #84).
+pub const UNDO: &str = r#"<polyline points="9 7 4 12 9 17"/><path d="M4 12h9a7 7 0 1 1 0 14h-2"/>"#;
+
+/// Clockwise curved arrow for Redo (issue #84), mirroring `UNDO`.
+pub const REDO: &str =
+    r#"<polyline points="15 7 20 12 15 17"/><path d="M20 12h-9a7 7 0 1 0 0 14h2"/>"#;
+
 /// Page/file glyph for list rows (outline entries, file-list rows).
 pub const FILE: &str = r#"<path d="M14 2.5H7a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><polyline points="14 2.5 14 8 19.5 8"/>"#;
 

@@ -5,6 +5,10 @@ use crate::layout::spacing;
 use crate::ui::theme;
 
 const SEARCH_INPUT: &str = "folder-search";
+/// The source editor's widget id (issue #84), so `StartEdit` can request focus for it directly
+/// — without this, the focused-widget-only key handling `text_editor` uses would silently drop
+/// every keystroke.
+const DOCUMENT_EDITOR: &str = "document-editor";
 const FIND_INPUT: &str = "document-find";
 const NEW_ITEM_INPUT: &str = "new-item-name";
 const RELOAD_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(600);
@@ -32,6 +36,10 @@ const TOOLBAR_CONTROL_HEIGHT: f32 = ICON_SIZE + spacing::CONTROL_PAD_V * 2.0;
 const SEARCH_EXPAND_DURATION: std::time::Duration = std::time::Duration::from_millis(180);
 const SEARCH_COLLAPSE_DURATION: std::time::Duration = std::time::Duration::from_millis(180);
 
+/// How long the accent border around the viewport takes to fade in or out when entering or
+/// leaving Edit mode (issue #84).
+const EDIT_BORDER_DURATION: std::time::Duration = std::time::Duration::from_millis(150);
+
 mod message;
 mod state;
 mod subscription;
@@ -48,7 +56,11 @@ pub fn run() -> iced::Result {
         .title(State::title)
         .theme(|state: &State| theme::theme(state.appearance))
         .subscription(State::subscription)
-        .window(window_settings(icon));
+        .window(window_settings(icon))
+        // The OS close button (and other close requests outside Cmd/Ctrl+Q) must go through
+        // the same dirty-editing-session check Quit does, not exit unconditionally (issue
+        // #115) — `Message::WindowCloseRequested` makes that decision instead.
+        .exit_on_close_request(false);
     for face in crate::ui::fonts::BUNDLED {
         app = app.font(face);
     }

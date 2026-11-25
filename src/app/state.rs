@@ -4,6 +4,7 @@ use crate::app::{LoadedWorkspace, Message};
 use crate::config::{Config, ConfigError};
 use crate::domain::create::NewItem;
 use crate::domain::document::Document;
+use crate::domain::edit::EditSession;
 use crate::domain::folder::expand_file_ancestors;
 use crate::domain::history::History;
 use crate::domain::minimap::{Block, Geometry};
@@ -37,7 +38,7 @@ pub(crate) enum Mode {
     },
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Dialog {
     About,
     Shortcuts,
@@ -47,6 +48,51 @@ pub(crate) enum Dialog {
     ConfirmDelete,
     /// Asks what to do with the linked file in `NavState::pending_external`.
     ExternalLink,
+    /// Asks whether to Save, Discard, or Cancel before leaving a dirty editing session, for the
+    /// action in `NavState::pending_discard` (issue #84).
+    DiscardEditChanges,
+}
+
+/// `Dialog::DiscardEditChanges`'s buttons, in display order.
+pub(crate) const DISCARD_DIALOG_SAVE: usize = 0;
+pub(crate) const DISCARD_DIALOG_DISCARD: usize = 1;
+pub(crate) const DISCARD_DIALOG_CANCEL: usize = 2;
+
+/// `Dialog::ConfirmDelete`'s buttons, in display order.
+pub(crate) const CONFIRM_DELETE_TRASH: usize = 0;
+pub(crate) const CONFIRM_DELETE_CANCEL: usize = 1;
+
+impl Dialog {
+    /// `Some(n)` for a dialog whose only interactive surface is `n` buttons, in display order —
+    /// opts it into `MenuState::dialog_highlight` cycling (Tab/Shift+Tab), Enter activating
+    /// whichever is highlighted, and an accent focus ring (`theme::with_focus_ring`) on it, all
+    /// driven generically by `State::dialog_focus_move`/`State::dialog_default_action`. `None`
+    /// for a dialog with a real focusable widget already in `iced`'s own focus chain
+    /// (`NewItem`'s text field, `ExternalLink`'s checkbox) or with nothing worth cycling
+    /// (`About`/`Shortcuts`'s single Close button) — those keep their existing behavior.
+    ///
+    /// A future button-only dialog opts into this the same way `ConfirmDelete` and
+    /// `DiscardEditChanges` do: add a match arm here and in `safe_default_index`, give its
+    /// buttons their own `..._BUTTON` index constants, and wrap each button's style with
+    /// `theme::with_focus_ring(.., appearance, highlight == that index)` in its view. Nothing
+    /// else needs touching — the cycling, activation, and ring are shared.
+    pub(crate) fn button_count(self) -> Option<usize> {
+        match self {
+            Self::ConfirmDelete => Some(2),
+            Self::DiscardEditChanges => Some(3),
+            Self::About | Self::Shortcuts | Self::NewItem | Self::ExternalLink => None,
+        }
+    }
+
+    /// Which button index Enter activates before any Tab press — always the non-destructive
+    /// choice, so a reflex Enter never does something irreversible. Only meaningful when
+    /// `button_count` is `Some`.
+    pub(crate) fn safe_default_index(self) -> usize {
+        match self {
+            Self::ConfirmDelete => CONFIRM_DELETE_CANCEL,
+            _ => DISCARD_DIALOG_CANCEL,
+        }
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -116,6 +162,18 @@ pub(crate) struct State {
     /// is copied; keyed by the metric's label. A finished tween is pruned by `AnimationTick`
     /// rather than left to sit at rest, so this stays empty whenever nothing just flashed.
     pub(crate) copy_flash: HashMap<&'static str, Tween>,
+    /// The open document's in-memory editing session (issue #84), if Edit mode has been entered
+    /// at least once since it opened. Kept alive across Preview↔Edit toggles so the buffer,
+    /// undo history, and dirty state survive; cleared when the open document changes or the
+    /// user discards.
+    pub(crate) edit: Option<EditSession>,
+    /// Whether the viewport currently shows the source editor rather than the preview/source
+    /// view. Separate from `edit.is_some()`: Esc leaves the session alive but switches the
+    /// viewport back to Preview.
+    pub(crate) editing: bool,
+    /// How lit the accent border around the viewport is while editing: 0 at rest, 1 while
+    /// `editing`.
+    pub(crate) edit_border: Eased,
 }
 
 /// `State::zoom`'s bounds and step, shared by the keyboard, menu, and tests.
@@ -219,8 +277,30 @@ pub(crate) struct NavState {
     pub(crate) pending_delete: Option<PathBuf>,
     /// The linked Markdown file, outside the open folder, that the external-link dialog is about.
     pub(crate) pending_external: Option<PathBuf>,
+    /// The action a `guard_dirty_action` call deferred, while the discard-changes dialog asks
+    /// about the dirty editing session in the way (issue #84).
+    pub(crate) pending_discard: Option<PendingDiscard>,
+    /// Set by a double-click that asked to edit a file not already open (issue #84): once its
+    /// `DocumentLoaded` lands, `files::document_loaded` starts editing it. Left `false` by a
+    /// double-click deferred behind the discard-changes dialog, so cancelling or discarding
+    /// there never leaves a later, unrelated load starting edit mode by surprise.
+    pub(crate) edit_after_load: bool,
     /// The external-link dialog's "Always do this" checkbox.
     pub(crate) external_always: bool,
+}
+
+/// An action `State::guard_dirty_action` deferred behind `Dialog::DiscardEditChanges`, to
+/// replay once the dialog resolves (issue #84). Covers only the navigate-away paths that are
+/// actually guarded; `OpenRecent`/`FolderOpened`/`FileDropped`/`ExternalLinkOpenFolder` and
+/// deleting the open file stay unguarded (see `State::show_workspace` and
+/// `update::delete::forget_path`, which just clear `edit`/`editing` defensively instead).
+#[derive(Debug, Clone)]
+pub(crate) enum PendingDiscard {
+    OpenFile(PathBuf),
+    HistoryBack,
+    HistoryForward,
+    CloseCurrent,
+    Quit,
 }
 
 impl NavState {
@@ -234,6 +314,13 @@ impl NavState {
 #[derive(Default)]
 pub(crate) struct MenuState {
     pub(crate) dialog: Option<Dialog>,
+    /// Which button index Tab/Shift+Tab has moved the keyboard to, for whichever open dialog
+    /// has `Dialog::button_count().is_some()` (`iced` buttons otherwise aren't focusable, so
+    /// this stands in for real focus). Reset to that dialog's `safe_default_index` by
+    /// `open_dialog`; meaningless, and never read, for a dialog with a real focusable widget
+    /// or nothing to cycle, which still go through `DialogFocusNext`/`Previous`'s
+    /// `focus_next`/`previous` operations as before.
+    pub(crate) dialog_highlight: usize,
     #[cfg(not(target_os = "macos"))]
     pub(crate) active: Option<AppMenu>,
     #[cfg(not(target_os = "macos"))]
@@ -389,6 +476,9 @@ impl State {
             cli_installed: crate::command::cli_installed(),
             zoom: 1.0,
             copy_flash: HashMap::new(),
+            edit: None,
+            editing: false,
+            edit_border: Eased::default(),
         };
 
         // Finder hands over files to open as an Apple Event, which may arrive before the first
@@ -474,6 +564,9 @@ impl State {
             cli_installed: false,
             zoom: 1.0,
             copy_flash: HashMap::new(),
+            edit: None,
+            editing: false,
+            edit_border: Eased::default(),
         }
     }
 
@@ -646,6 +739,13 @@ impl State {
             query: String::new(),
             selected,
         };
+        // Reached from OpenRecent/FolderOpened/FileDropped/ExternalLinkOpenFolder, none of
+        // which guard against a dirty editing session (issue #115 leaves that unguarded for
+        // now) — but an old session must never linger stale, pointing at a document this new
+        // workspace no longer shows.
+        self.edit = None;
+        self.editing = false;
+        self.edit_border.snap_to(0.0);
         self.gutters.reveal(GutterSide::Left);
         self.nav.history.clear();
         self.nav.history_target = None;
@@ -702,14 +802,23 @@ impl State {
     /// Mirrors today's Escape precedence: a context/app menu closes before
     /// a dialog would, and either closes before the Find bar or a leftover
     /// selection. `View` and `Global` are always present.
+    /// Whether a context menu, or (off macOS) the in-window/native-style menu bar, is open —
+    /// shared by `input_scopes` and the Escape-exits-edit-mode special case in
+    /// `update_keyboard`, so the two can't drift apart on what counts as "something already
+    /// layered over the editor."
+    pub(crate) fn menu_open(&self) -> bool {
+        #[cfg(not(target_os = "macos"))]
+        return self.menus.context.is_some()
+            || self.menus.active.is_some()
+            || self.menus.recent_open;
+        #[cfg(target_os = "macos")]
+        self.menus.context.is_some()
+    }
+
     pub(crate) fn input_scopes(&self) -> Vec<crate::domain::keymap::Scope> {
         use crate::domain::keymap::Scope;
         let mut scopes = Vec::with_capacity(5);
-        #[cfg(not(target_os = "macos"))]
-        let menu_open =
-            self.menus.context.is_some() || self.menus.active.is_some() || self.menus.recent_open;
-        #[cfg(target_os = "macos")]
-        let menu_open = self.menus.context.is_some();
+        let menu_open = self.menu_open();
         if menu_open {
             scopes.push(Scope::Menu);
         }
@@ -723,6 +832,9 @@ impl State {
         }
         if self.find.visible {
             scopes.push(Scope::Find);
+        }
+        if self.editing {
+            scopes.push(Scope::Edit);
         }
         scopes.push(Scope::View);
         scopes.push(Scope::Global);
@@ -841,5 +953,29 @@ mod tests {
             vec![],
         ));
         assert!(state.error.is_none());
+    }
+
+    /// `show_workspace` (reached from `OpenRecent`/`FolderOpened`/`FileDropped`/
+    /// `ExternalLinkOpenFolder`, none of which guard against a dirty editing session — issue
+    /// #115) must never leave `edit`/`editing` stale, pointing at a document the new
+    /// workspace no longer shows, even though it doesn't ask first.
+    #[test]
+    fn show_workspace_never_leaves_a_stale_editing_session() {
+        let mut state = State::blank();
+        state.edit = Some(crate::domain::edit::EditSession::new("dirty"));
+        let mut edit = state.edit.take().unwrap();
+        edit.perform(
+            iced::widget::text_editor::Action::Edit(iced::widget::text_editor::Edit::Insert('!')),
+            std::time::Instant::now(),
+        );
+        state.edit = Some(edit);
+        state.editing = true;
+        assert!(state.edit.as_ref().unwrap().is_dirty());
+        state.show_workspace(crate::domain::workspace::Workspace::new(
+            PathBuf::from("/other"),
+            vec![],
+        ));
+        assert!(state.edit.is_none());
+        assert!(!state.editing);
     }
 }

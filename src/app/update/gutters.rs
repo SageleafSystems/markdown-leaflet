@@ -139,6 +139,7 @@ impl State {
                 let now = std::time::Instant::now();
                 self.gutters.advance_animations();
                 self.search_expand.advance(now);
+                self.edit_border.advance(now);
                 self.copy_flash.retain(|_, tween| !tween.sample(now).1);
                 Task::none()
             }

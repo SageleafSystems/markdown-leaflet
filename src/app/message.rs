@@ -143,6 +143,9 @@ pub(crate) enum Message {
     /// a slower earlier open cannot replace a newer one.
     WorkspaceOpened(u64, OpenRequest, LoadedWorkspace),
     FileSelected(PathBuf),
+    /// A file row was double-clicked (issue #84): opens it for editing — in the built-in editor,
+    /// or externally, following `Config::default_editor_choice`.
+    FileDoubleClicked(PathBuf),
     /// A document requested by `FileSelected` finished loading; the number is its request.
     DocumentLoaded(u64, LoadedDocument),
     /// The open document was re-read after changing on disk.
@@ -252,6 +255,30 @@ pub(crate) enum Message {
     /// The delete dialog's confirm button.
     ConfirmDelete,
     CancelDelete,
+    /// Enter, or the toolbar Edit button: show the source editor instead of the preview.
+    StartEdit,
+    /// Esc, or the toolbar Edit button again: back to the preview, keeping the buffer.
+    ExitEdit,
+    /// A keystroke, selection change, or other edit inside the source editor.
+    EditorAction(iced::widget::text_editor::Action),
+    /// Ctrl/Cmd+S, or the toolbar Save button.
+    SaveEdit,
+    /// An edit-mode write finished; the path identifies which document like `DocumentSaved`,
+    /// and the text is the exact snapshot that was written, so the handler can tell whether a
+    /// newer edit has since moved ahead of it (issue #84 §5.2) without re-reading the buffer's
+    /// current, possibly different text.
+    EditSaved(PathBuf, String, SavedDocument),
+    /// Ctrl/Cmd+Z, or the toolbar Undo button.
+    UndoEdit,
+    /// Ctrl/Cmd+Shift+Z, or the toolbar Redo button.
+    RedoEdit,
+    /// The discard-changes dialog's Discard button.
+    ConfirmDiscardEdit,
+    /// The discard-changes dialog's Cancel button.
+    CancelDiscardEdit,
+    /// A formatting-toolbar button while editing (issue #84 follow-up): wraps the selection, or
+    /// prefixes the current line, with the chosen Markdown syntax.
+    InsertMarkdown(crate::domain::edit::MarkdownInsert),
     /// The external-link dialog's "Always do this" checkbox.
     ExternalLinkAlways(bool),
     /// Open the linked file's folder as the workspace.
@@ -314,6 +341,10 @@ pub(crate) enum Message {
     #[cfg(not(target_os = "macos"))]
     DismissMenu,
     DismissDialog,
+    /// The OS asked to close the window (close button, Alt+F4, etc.) — must go through the
+    /// same dirty-editing-session check as Quit, since `exit_on_close_request(false)` means
+    /// nothing closes the app on its own (issue #115).
+    WindowCloseRequested,
     #[cfg(target_os = "macos")]
     NativeMenuTick,
 }

@@ -193,17 +193,26 @@ impl State {
             }
             None => format!("“{name}” will be moved to the Trash."),
         };
+        let highlight = self.menus.dialog_highlight;
         let content = column![
             text("Move to Trash?").size(chrome_size(19.0)),
             text(format!("{message} You can restore it from there.")).size(chrome_size(13.0)),
             row![
                 button(text("Move to Trash").size(chrome_size(13.0)))
                     .padding([spacing::units(0.75), spacing::units(2.0)])
-                    .style(theme::dialog_button_danger(appearance))
+                    .style(theme::with_focus_ring(
+                        theme::dialog_button_danger(appearance),
+                        appearance,
+                        highlight == crate::app::CONFIRM_DELETE_TRASH,
+                    ))
                     .on_press(Message::ConfirmDelete),
                 button(text("Cancel").size(chrome_size(13.0)))
                     .padding([spacing::units(0.75), spacing::units(2.0)])
-                    .style(theme::dialog_button_secondary(appearance))
+                    .style(theme::with_focus_ring(
+                        theme::dialog_button_secondary(appearance),
+                        appearance,
+                        highlight == crate::app::CONFIRM_DELETE_CANCEL,
+                    ))
                     .on_press(Message::CancelDelete),
             ]
             .spacing(spacing::GAP),
@@ -211,6 +220,63 @@ impl State {
         .spacing(spacing::units(1.5));
         container(content)
             .width(iced::Length::Fixed(400.0))
+            .padding(spacing::units(3.0))
+            .style(move |_| theme::dialog_panel(appearance))
+            .into()
+    }
+
+    /// Asks what to do with unsaved editing changes before navigating away (issue #84): Save,
+    /// Discard, or Cancel, the same three choices the issue's spec asks for. Cancel is the
+    /// non-destructive default (`dialog_default_action`), so there is no Enter binding onto
+    /// Save or Discard.
+    pub(crate) fn discard_edit_dialog(&self) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        let name = self
+            .current_document()
+            .map(crate::domain::document::Document::display_title)
+            .unwrap_or_default();
+        let saving = matches!(self.save_status, Some(crate::app::SaveStatus::Saving));
+        let highlight = self.menus.dialog_highlight;
+        let content = column![
+            text("Save changes?").size(chrome_size(19.0)),
+            text(format!(
+                "“{name}” has unsaved changes. Save them before leaving, or discard them."
+            ))
+            .size(chrome_size(13.0)),
+            text("Tab cycles the buttons below; Enter activates the highlighted one.")
+                .size(chrome_size(11.0))
+                .color(theme::colors(appearance).text_muted),
+            row![
+                button(text(if saving { "Saving…" } else { "Save" }).size(chrome_size(13.0)))
+                    .padding([spacing::units(0.75), spacing::units(2.0)])
+                    .style(theme::with_focus_ring(
+                        theme::dialog_button_primary(appearance),
+                        appearance,
+                        highlight == crate::app::DISCARD_DIALOG_SAVE,
+                    ))
+                    .on_press_maybe((!saving).then_some(Message::SaveEdit)),
+                button(text("Discard").size(chrome_size(13.0)))
+                    .padding([spacing::units(0.75), spacing::units(2.0)])
+                    .style(theme::with_focus_ring(
+                        theme::dialog_button_danger(appearance),
+                        appearance,
+                        highlight == crate::app::DISCARD_DIALOG_DISCARD,
+                    ))
+                    .on_press(Message::ConfirmDiscardEdit),
+                button(text("Cancel").size(chrome_size(13.0)))
+                    .padding([spacing::units(0.75), spacing::units(2.0)])
+                    .style(theme::with_focus_ring(
+                        theme::dialog_button_secondary(appearance),
+                        appearance,
+                        highlight == crate::app::DISCARD_DIALOG_CANCEL,
+                    ))
+                    .on_press(Message::CancelDiscardEdit),
+            ]
+            .spacing(spacing::GAP),
+        ]
+        .spacing(spacing::units(1.5));
+        container(content)
+            .width(iced::Length::Fixed(420.0))
             .padding(spacing::units(3.0))
             .style(move |_| theme::dialog_panel(appearance))
             .into()

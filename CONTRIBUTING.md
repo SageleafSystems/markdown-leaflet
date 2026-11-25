@@ -22,4 +22,3 @@ The code map is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Folder navigati
 ## License and sign-off
 
 Markdown Leaflet is licensed under [GPL-3.0-or-later](LICENSE), copyright Sageleaf Systems. By contributing you agree that your work is released under the same license. There is no CLA; instead, certify the [Developer Certificate of Origin](https://developercertificate.org/) by signing off each commit:
-

@@ -103,6 +103,39 @@ impl State {
                 .save_status
                 .as_ref()
                 .map_or_else(String::new, crate::app::SaveStatus::label),
+            // Edit mode's own status (issue #84 §7.2), once there's no save feedback to show
+            // instead: whether the viewport shows the editor and whether its buffer is dirty.
+            _ if self.editing || self.edit.is_some() => {
+                let dirty = self
+                    .edit
+                    .as_ref()
+                    .is_some_and(crate::domain::edit::EditSession::is_dirty);
+                if self.editing {
+                    // Named explicitly, not just implied by the toolbar icons, since the
+                    // footer is the one place every reader's eye already goes to for status.
+                    let mac = cfg!(target_os = "macos");
+                    let save = crate::domain::keymap::label_for(
+                        crate::domain::keymap::Command::SaveEdit,
+                        mac,
+                    )
+                    .unwrap_or_default();
+                    let exit = crate::domain::keymap::label_for(
+                        crate::domain::keymap::Command::ExitEdit,
+                        mac,
+                    )
+                    .unwrap_or_default();
+                    let label = if dirty {
+                        "Editing · Unsaved"
+                    } else {
+                        "Editing"
+                    };
+                    format!("{label} — {save} to save, {exit} to exit")
+                } else if dirty {
+                    "Preview · Unsaved".to_string()
+                } else {
+                    "Preview".to_string()
+                }
+            }
             _ if self.nav.opening.is_some() => {
                 format!(
                     "Opening “{}”…",

@@ -5,7 +5,7 @@
 //! is the only place an `iced` key is touched.
 
 use crate::actions::MenuAction;
-use crate::app::{FIND_INPUT, Message, Mode, SEARCH_INPUT, State};
+use crate::app::{FIND_INPUT, Message, Mode, PendingDiscard, SEARCH_INPUT, State};
 use crate::domain::keymap::{self, Chord, Command, KeyName, Scope};
 use crate::gutter::{GutterSide, LeftTab, RightTab};
 use crate::platform::dialogs::{pick_file, pick_folder};
@@ -70,6 +70,22 @@ impl State {
                 {
                     return self.update(Message::NewItemCancel);
                 }
+                // The focused text editor captures Escape itself (to unfocus), so it never
+                // reaches here as an uncaptured key the keymap could resolve; check for it
+                // directly, the same way the draft above does. Only when nothing is already
+                // layered over the editor, though — with a dialog (e.g. the discard-changes
+                // prompt) or a menu open, Escape must reach *that* first (its own Dismiss/
+                // Cancel binding), not silently exit edit mode out from under it.
+                if self.editing
+                    && self.menus.dialog.is_none()
+                    && !self.menu_open()
+                    && matches!(
+                        key.as_ref(),
+                        iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
+                    )
+                {
+                    return self.update(Message::ExitEdit);
+                }
                 let Some(chord) = chord_from(&key, modifiers) else {
                     return Task::none();
                 };
@@ -109,7 +125,9 @@ impl State {
                 Task::perform(pick_folder(self.config.clone()), Message::FolderOpened)
             }
             Command::CloseCurrent => self.update(Message::MenuAction(MenuAction::CloseCurrent)),
-            Command::Quit => iced::exit(),
+            Command::Quit => self
+                .guard_dirty_action(PendingDiscard::Quit)
+                .unwrap_or_else(iced::exit),
             Command::ToggleFiles => self.update(Message::TogglePanel(GutterSide::Left)),
             Command::ToggleRightGutter => self.update(Message::TogglePanel(GutterSide::Right)),
             Command::ShowOutline => self.update(Message::SelectRightTab(RightTab::Outline)),
@@ -118,8 +136,8 @@ impl State {
                 self.update(Message::MenuAction(MenuAction::ToggleSourceView))
             }
             Command::ShowDetails => self.update(Message::SelectRightTab(RightTab::Details)),
-            Command::DialogFocusNext => iced::widget::operation::focus_next(),
-            Command::DialogFocusPrevious => iced::widget::operation::focus_previous(),
+            Command::DialogFocusNext => self.dialog_focus_move(1),
+            Command::DialogFocusPrevious => self.dialog_focus_move(-1),
             Command::DialogDefaultAction => self.dialog_default_action(),
             Command::CycleRightTab => {
                 if !matches!(self.mode, Mode::Folder { .. }) {
@@ -210,6 +228,11 @@ impl State {
             Command::ZoomOut => self.update(Message::MenuAction(MenuAction::ZoomOut)),
             Command::ZoomReset => self.update(Message::MenuAction(MenuAction::ResetZoom)),
             Command::Dismiss => self.dismiss_topmost(),
+            Command::StartEdit => self.update(Message::StartEdit),
+            Command::ExitEdit => self.update(Message::ExitEdit),
+            Command::SaveEdit => self.update(Message::SaveEdit),
+            Command::UndoEdit => self.update(Message::UndoEdit),
+            Command::RedoEdit => self.update(Message::RedoEdit),
         }
     }
 
@@ -498,5 +521,113 @@ mod tests {
             state.search_focused,
             "the app does not blur it behind the field's back"
         );
+    }
+
+    /// A document open in Edit mode, with a dirty buffer — the state the discard-changes
+    /// dialog's guard puts the app in.
+    fn editing_dirty_document() -> (State, crate::testutil::ScratchDir) {
+        let dir = crate::testutil::scratch_dir("keyboard-editing");
+        std::fs::write(dir.join("a.md"), "hello").unwrap();
+        let mut state = State::blank();
+        state.mode = crate::app::Mode::Folder {
+            root: dir.to_path_buf(),
+            files: vec![dir.join("a.md")],
+            query: String::new(),
+            selected: crate::domain::document::Document::open(dir.join("a.md")).ok(),
+        };
+        let _ = state.update(Message::StartEdit);
+        let _ = state.update(Message::EditorAction(
+            iced::widget::text_editor::Action::Edit(iced::widget::text_editor::Edit::Insert('!')),
+        ));
+        assert!(state.editing && state.edit.as_ref().unwrap().is_dirty());
+        (state, dir)
+    }
+
+    #[test]
+    fn escape_exits_edit_mode_when_nothing_else_is_open() {
+        let (mut state, _dir) = editing_dirty_document();
+        press(
+            &mut state,
+            Key::Named(Named::Escape),
+            Modifiers::empty(),
+            false,
+        );
+        assert!(!state.editing, "back to preview");
+        assert!(
+            state.edit.is_some(),
+            "the buffer and its dirty state survive"
+        );
+    }
+
+    #[test]
+    fn escape_closes_the_discard_dialog_instead_of_exiting_edit_mode() {
+        let (mut state, dir) = editing_dirty_document();
+        let _ = state.update(Message::FileSelected(dir.join("other.md")));
+        assert!(
+            matches!(
+                state.menus.dialog,
+                Some(crate::app::Dialog::DiscardEditChanges)
+            ),
+            "a different file while dirty opens the discard dialog"
+        );
+        press(
+            &mut state,
+            Key::Named(Named::Escape),
+            Modifiers::empty(),
+            false,
+        );
+        assert!(
+            state.editing,
+            "Escape must close the dialog, not silently exit edit mode out from under it"
+        );
+        assert!(state.menus.dialog.is_none(), "the dialog itself closes");
+        assert!(
+            state.nav.pending_discard.is_none(),
+            "the deferred navigation is dropped, same as Cancel"
+        );
+    }
+
+    #[test]
+    fn tab_cycles_the_discard_dialogs_buttons_and_enter_activates_the_highlighted_one() {
+        let (mut state, dir) = editing_dirty_document();
+        let _ = state.update(Message::FileSelected(dir.join("other.md")));
+        assert_eq!(
+            state.menus.dialog_highlight,
+            crate::app::DISCARD_DIALOG_CANCEL,
+            "Cancel is the safe default before any Tab press"
+        );
+        press(
+            &mut state,
+            Key::Named(Named::Tab),
+            Modifiers::empty(),
+            false,
+        );
+        assert_eq!(
+            state.menus.dialog_highlight,
+            crate::app::DISCARD_DIALOG_SAVE
+        );
+        press(
+            &mut state,
+            Key::Named(Named::Tab),
+            Modifiers::empty(),
+            false,
+        );
+        assert_eq!(
+            state.menus.dialog_highlight,
+            crate::app::DISCARD_DIALOG_DISCARD
+        );
+        press(&mut state, Key::Named(Named::Tab), Modifiers::SHIFT, false);
+        assert_eq!(
+            state.menus.dialog_highlight,
+            crate::app::DISCARD_DIALOG_SAVE,
+            "Shift+Tab cycles the other way"
+        );
+        press(
+            &mut state,
+            Key::Named(Named::Enter),
+            Modifiers::empty(),
+            false,
+        );
+        assert!(state.nav.write_in_flight, "Enter activated Save");
     }
 }

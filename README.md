@@ -92,6 +92,8 @@ Put the chosen `bin/` directory on your `PATH` to launch `markdown-leaflet` by n
 | Select all preview text     | Ctrl/⌘ A                   |
 | Copy selected text          | Ctrl/⌘ C or Ctrl Insert     |
 | Find the selected text      | Ctrl/⌘ E                   |
+| Edit document               | Enter                       |
+| Save / Undo / Redo          | Ctrl/⌘ S / Ctrl/⌘ Z / Ctrl/⌘ Shift Z |
 | Show keyboard shortcuts     | Ctrl/⌘ /                   |
 | Reload theme                | Ctrl/⌘ Shift R              |
 | Quit                        | Ctrl/⌘ Q                   |

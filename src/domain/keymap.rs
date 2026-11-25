@@ -63,6 +63,16 @@ pub enum Command {
     ZoomOut,
     /// Return the preview/source text to its default size.
     ZoomReset,
+    /// Enter: show the source editor instead of the preview (issue #84).
+    StartEdit,
+    /// Esc, while editing: back to the preview, keeping the buffer.
+    ExitEdit,
+    /// Save the editing buffer to disk.
+    SaveEdit,
+    /// Undo the last edit.
+    UndoEdit,
+    /// Redo the last undone edit.
+    RedoEdit,
 }
 
 /// The active input surfaces, innermost first. `State::input_scopes` builds
@@ -82,6 +92,8 @@ pub enum Scope {
     Menu,
     /// The About or Shortcuts dialog is open.
     Dialog,
+    /// The source editor is open (issue #84): Save/Undo/Redo bind here.
+    Edit,
 }
 
 /// Display/Help-dialog sectioning, independent of dispatch `Scope`.
@@ -92,6 +104,7 @@ pub enum Group {
     Panels,
     Find,
     Navigation,
+    Edit,
 }
 
 impl Group {
@@ -102,6 +115,7 @@ impl Group {
             Self::Panels => "Panels",
             Self::Find => "Find",
             Self::Navigation => "Navigation",
+            Self::Edit => "Edit",
         }
     }
 }
@@ -639,6 +653,41 @@ pub fn defaults() -> &'static [Binding] {
             Group::Panels,
             "Reset zoom",
         ),
+        binding(
+            StartEdit,
+            Chord::new(Enter),
+            View,
+            Group::Edit,
+            "Edit document",
+        ),
+        binding(
+            ExitEdit,
+            Chord::new(Escape),
+            Edit,
+            Group::Edit,
+            "Stop editing",
+        ),
+        binding(
+            SaveEdit,
+            Chord::primary(Char('s')),
+            Edit,
+            Group::Edit,
+            "Save",
+        ),
+        binding(
+            UndoEdit,
+            Chord::primary(Char('z')),
+            Edit,
+            Group::Edit,
+            "Undo",
+        ),
+        binding(
+            RedoEdit,
+            Chord::primary(Char('z')).with_shift(),
+            Edit,
+            Group::Edit,
+            "Redo",
+        ),
     ];
     DEFAULTS
 }
@@ -672,12 +721,13 @@ pub fn label_for(command: Command, mac: bool) -> Option<String> {
 /// per distinct chord+label within a section. Shared by the Help dialog and
 /// the README drift test so both read the same table.
 pub fn help_sections(mac: bool) -> Vec<(&'static str, Vec<String>)> {
-    const ORDER: [Group; 5] = [
+    const ORDER: [Group; 6] = [
         Group::App,
         Group::Files,
         Group::Panels,
         Group::Find,
         Group::Navigation,
+        Group::Edit,
     ];
     ORDER
         .into_iter()
@@ -790,6 +840,19 @@ fn readme_rows() -> Vec<(&'static str, String)> {
             chord(Command::FindSelection).display_combined(),
         ),
         (
+            "Edit document",
+            chord(Command::StartEdit).display_combined(),
+        ),
+        (
+            "Save / Undo / Redo",
+            format!(
+                "{} / {} / {}",
+                chord(Command::SaveEdit).display_combined(),
+                chord(Command::UndoEdit).display_combined(),
+                chord(Command::RedoEdit).display_combined()
+            ),
+        ),
+        (
             "Show keyboard shortcuts",
             chord(Command::ShowShortcuts).display_combined(),
         ),
@@ -814,6 +877,7 @@ mod tests {
             Scope::Search,
             Scope::Menu,
             Scope::Dialog,
+            Scope::Edit,
         ] {
             let mut seen = Vec::new();
             for binding in defaults().iter().filter(|b| b.scope == scope) {

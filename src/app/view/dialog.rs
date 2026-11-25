@@ -12,6 +12,7 @@ impl State {
             Dialog::NewItem => return self.new_item_dialog(),
             Dialog::ConfirmDelete => return self.confirm_delete_dialog(),
             Dialog::ExternalLink => return self.external_link_dialog(),
+            Dialog::DiscardEditChanges => return self.discard_edit_dialog(),
             Dialog::About | Dialog::Shortcuts => {}
         }
         let appearance = self.appearance;
@@ -29,7 +30,10 @@ impl State {
         let (title, width): (&str, f32) = match dialog {
             Dialog::About => ("About Markdown Leaflet", 390.0),
             Dialog::Shortcuts => ("Keyboard Shortcuts", 460.0),
-            Dialog::NewItem | Dialog::ConfirmDelete | Dialog::ExternalLink => {
+            Dialog::NewItem
+            | Dialog::ConfirmDelete
+            | Dialog::ExternalLink
+            | Dialog::DiscardEditChanges => {
                 unreachable!("drawn above")
             }
         };
@@ -50,7 +54,10 @@ impl State {
                             .size(chrome_size(13.0)),
                     );
             }
-            Dialog::NewItem | Dialog::ConfirmDelete | Dialog::ExternalLink => {
+            Dialog::NewItem
+            | Dialog::ConfirmDelete
+            | Dialog::ExternalLink
+            | Dialog::DiscardEditChanges => {
                 unreachable!("drawn above")
             }
             Dialog::Shortcuts => {
