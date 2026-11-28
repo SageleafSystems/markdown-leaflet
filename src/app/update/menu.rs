@@ -208,7 +208,11 @@ impl State {
                         self.config.links = config.links;
                         self.appearance = appearance;
                         self.error = None;
-                        self.notify("Theme reloaded.", None);
+                        self.notify(
+                            crate::app::NotificationKind::Info,
+                            "Theme reloaded.",
+                            Vec::new(),
+                        );
                     }
                     Err(error) => {
                         self.error = Some(ErrorNotice::new(
@@ -234,7 +238,11 @@ impl State {
                 self.cli_installed = crate::command::cli_installed();
                 #[cfg(target_os = "macos")]
                 crate::platform::native_menu::set_path_installed(self.cli_installed);
-                self.notify_detail(report.title, report.detail);
+                self.notify_detail(
+                    crate::app::NotificationKind::Success,
+                    report.title,
+                    report.detail,
+                );
             }
             Err(text) => {
                 self.error = Some(ErrorNotice::new(

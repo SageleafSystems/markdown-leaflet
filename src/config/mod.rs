@@ -370,6 +370,9 @@ pub struct Config {
     /// Directory names to NOT ignore, overriding the default ignore list.
     #[serde(default)]
     pub(crate) include: Vec<String>,
+    /// Extra file and directory names to ignore, beyond the default list (issue #125).
+    #[serde(default)]
+    pub(crate) exclude: Vec<String>,
     #[serde(default)]
     pub(crate) theme: ThemeConfig,
     #[serde(default)]
@@ -464,7 +467,9 @@ impl Config {
     }
 
     pub fn scan_rules(&self) -> ScanRules {
-        ScanRules::new(self.include.clone()).with_text(self.files.show_text)
+        ScanRules::new(self.include.clone())
+            .with_exclude(self.exclude.clone())
+            .with_text(self.files.show_text)
     }
 
     /// What double-clicking a file opens it with (issue #84): `None` for the built-in editor,
@@ -693,6 +698,16 @@ mod tests {
         let config: Config = toml::from_str("").unwrap();
         assert_eq!(config.preview.font, FontChoice::System);
         assert!(toml::from_str::<Config>("[preview]\nfont = 'comic'").is_err());
+    }
+
+    #[test]
+    fn exclude_patterns_parse_and_reach_scan_rules() {
+        let config: Config = toml::from_str("exclude = ['.claude', 'drafts']").unwrap();
+        assert_eq!(config.exclude, vec![".claude", "drafts"]);
+        let rules = config.scan_rules();
+        assert!(rules.ignores(".claude"));
+        assert!(rules.ignores("drafts"));
+        assert!(!rules.ignores("docs"));
     }
 
     #[test]

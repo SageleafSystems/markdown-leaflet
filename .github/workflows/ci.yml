@@ -2,14 +2,22 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
-# Trimmed for the v0.1.0-alpha stage: only the jobs that gate basic correctness on the two
-# supported platforms run by default. The rest are paused (`if: false`), not deleted — see
-# docs/CI_ROADMAP.md for what each one covers and when to turn it back on.
+# Trimmed for the v0.1.0-alpha stage, and further trimmed while bringing up Avrea runners on a
+# free minute budget: only the jobs that gate basic correctness on the two supported platforms
+# run by default, triggers are limited to PRs and pushes to main (not every WIP push), redundant
+# runs are canceled via `concurrency`, and the release build is skipped except on main. The rest
+# are paused (`if: false`), not deleted — see docs/CI_ROADMAP.md for what each one covers and
+# when to turn it back on.
 jobs:
   check:
     strategy:
@@ -34,6 +42,7 @@ jobs:
       - name: Test
         run: cargo test --locked
       - name: Build release
+        if: github.ref == 'refs/heads/main'
         run: cargo build --release --locked
 
   msrv:

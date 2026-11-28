@@ -338,13 +338,20 @@ fn platform_log_dir() -> Option<PathBuf> {
     None
 }
 
+/// The filter used when neither `--log-level` nor `RUST_LOG` says otherwise. `winit` logs a
+/// full `Debug` dump of `WindowAttributes` at `info` on startup, which includes the embedded
+/// window icon's raw RGBA bytes (a million-plus numbers) -- quieting it to `warn` here keeps the
+/// default log readable without touching `--log-level`/`RUST_LOG`, which stay verbatim (issue
+/// #129).
+const DEFAULT_FILTER: &str = "info,winit=warn";
+
 fn build_filter(cli_level: Option<&str>) -> EnvFilter {
     if let Some(level) = cli_level {
         // A bad CLI level is rejected at parse time (`domain::cli::parse`), so this directive
         // is always one of tracing's five level names and never fails to parse.
         return EnvFilter::try_new(level).unwrap_or_else(|_| EnvFilter::new("info"));
     }
-    EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"))
+    EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(DEFAULT_FILTER))
 }
 
 /// A non-blocking file writer over `dir`, rotating daily with a retained-file cap, plus an
@@ -444,6 +451,20 @@ mod tests {
         // `=` is rejected. `build_filter` must still return something usable, never panic.
         let filter = build_filter(Some("app=not-a-level"));
         assert_eq!(filter.to_string(), "info");
+    }
+
+    #[test]
+    fn default_filter_quiets_winits_window_attributes_dump() {
+        // Only meaningful without `RUST_LOG` set; skip rather than touch process-wide env state
+        // other tests might rely on.
+        if std::env::var("RUST_LOG").is_ok() {
+            return;
+        }
+        // `EnvFilter::to_string` doesn't preserve directive order, so compare the parsed
+        // directives rather than the literal string.
+        let filter = build_filter(None).to_string();
+        assert!(filter.contains("winit=warn"), "{filter}");
+        assert!(filter.contains("info"), "{filter}");
     }
 
     #[test]

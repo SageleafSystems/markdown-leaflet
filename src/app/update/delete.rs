@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Moving a file to the Trash, after the user confirms.
 
-use crate::app::{Dialog, ErrorNotice, FindState, Message, Mode, State};
+use crate::app::{
+    Dialog, ErrorNotice, FindState, Message, Mode, NotificationKind, QUICK_TOAST_DURATION, State,
+};
 use crate::domain::create;
 use iced::Task;
 use std::path::Path;
@@ -34,7 +36,14 @@ impl State {
                     return restore;
                 }
                 let work = match self.opener.trash(&path) {
-                    Ok(()) => self.forget_path(&path),
+                    Ok(()) => {
+                        let toast = self.notify_expiring(
+                            NotificationKind::Success,
+                            format!("Moved “{}” to the Trash.", super::tasks::filename(&path)),
+                            QUICK_TOAST_DURATION,
+                        );
+                        Task::batch([toast, self.forget_path(&path)])
+                    }
                     Err(error) => {
                         self.error = Some(ErrorNotice::new(
                             format!("Couldn't move {} to the Trash: {error}", path.display()),
@@ -147,6 +156,38 @@ mod tests {
         let _ = state.dialog_default_action();
         assert!(!file.exists());
         assert!(state.menus.dialog.is_none());
+    }
+
+    #[test]
+    fn a_successful_trash_pops_a_toast_naming_the_file() {
+        let (mut state, _root, file) = state_with("success-toast");
+        let _ = state.update(Message::DeleteItem(file.clone()));
+        let _ = state.update(Message::ConfirmDelete);
+        assert_eq!(state.notifications.len(), 1);
+        assert!(matches!(
+            state.notifications[0].kind,
+            NotificationKind::Success
+        ));
+        assert!(state.notifications[0].title_text.text().contains("a.md"));
+    }
+
+    #[test]
+    fn a_failed_trash_pops_no_toast_only_the_error_banner() {
+        let mut state = State::blank();
+        state.opener = Box::new(crate::testutil::RecordingOpener::failing());
+        let root = crate::testutil::scratch_dir("delete-failure-toast");
+        let file = root.join("a.md");
+        std::fs::write(&file, "# a").unwrap();
+        state.mode = Mode::Folder {
+            root: root.to_path_buf(),
+            files: vec![file.clone()],
+            query: String::new(),
+            selected: None,
+        };
+        let _ = state.update(Message::DeleteItem(file.clone()));
+        let _ = state.update(Message::ConfirmDelete);
+        assert!(state.notifications.is_empty());
+        assert!(state.error.is_some());
     }
 
     #[test]

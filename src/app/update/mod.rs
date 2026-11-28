@@ -96,7 +96,10 @@ impl State {
             Message::SelectLeftTab(..) => self.update_gutters(message),
             Message::OpenWith(..) => self.update_files(message),
             Message::DismissError => self.update_files(message),
-            Message::DismissNotification(..) => self.update_notifications(message),
+            Message::DismissNotification(..) | Message::ToastTextAction(..) => {
+                self.update_notifications(message)
+            }
+            Message::Ignore => iced::Task::none(),
             Message::CopySource => self.update_files(message),
             Message::ResizeDragStart(..) => self.update_gutters(message),
             Message::SidebarDragged(..) => self.update_gutters(message),

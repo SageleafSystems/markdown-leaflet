@@ -871,18 +871,39 @@ pub fn error_banner(appearance: Appearance) -> container::Style {
     }
 }
 
-/// A toast (issue #43): a solid, floating card, darker than the surrounding
-/// surface and opaque regardless of appearance, so it reads above whatever
-/// content it floats over rather than tinting it like the error banner does.
-pub fn toast_panel(appearance: Appearance) -> container::Style {
+/// The toast card's fill — shared by [`toast_fill`] and [`toast_footer`] so the footer well
+/// darkens *relative to the card it sits on*, not a value baked in separately.
+fn toast_background(appearance: Appearance) -> Color {
+    let c = colors(appearance);
+    if is_dark(appearance) {
+        lighten(c.surface_alt, 0.06)
+    } else {
+        darken(c.surface_alt, 0.04)
+    }
+}
+
+/// How far a toast's rounded corners curve, at its outer edge (`toast_ring`); the fill and
+/// footer inside it curve at [`TOAST_RADIUS`] less [`TOAST_BORDER`], so every corner in a toast
+/// stays concentric.
+const TOAST_RADIUS: f32 = 12.0;
+
+/// A toast's border thickness (issue #126) — the padding `State::notification_stack` puts
+/// between [`toast_ring`] and [`toast_fill`], not a stroked `Border::width`. A stroke is drawn
+/// *underneath* a container's children and would vanish anywhere an opaque child (the footer)
+/// reaches the same edge, painted on top of it; a ring that's a solid background one layer further
+/// out can never be painted over, because nothing in the card is allowed to reach past the
+/// padding that separates them.
+const TOAST_BORDER: f32 = 1.5;
+
+/// The outer layer of a toast (issue #43): the ring-colored background behind [`toast_fill`], and
+/// the card's drop shadow. See [`TOAST_BORDER`] for why this is a solid fill, not a `Border`.
+pub fn toast_ring(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
     container::Style {
-        background: Some(Background::Color(darken(c.surface, 0.1))),
-        text_color: Some(c.text),
+        background: Some(Background::Color(mix(c.border, c.accent, 0.4))),
         border: Border {
-            color: c.border,
-            width: 1.0,
-            radius: 12.0.into(),
+            radius: TOAST_RADIUS.into(),
+            ..Border::default()
         },
         shadow: iced::Shadow {
             color: Color {
@@ -893,6 +914,63 @@ pub fn toast_panel(appearance: Appearance) -> container::Style {
             blur_radius: 16.0,
         },
         ..container::Style::default()
+    }
+}
+
+/// The padding between a toast's [`toast_ring`] and its [`toast_fill`] — the ring's thickness.
+pub fn toast_ring_width() -> f32 {
+    TOAST_BORDER
+}
+
+/// The toast card's flat fill inside the ring, darker than the surrounding surface and opaque
+/// regardless of appearance, so it reads above whatever content it floats over rather than
+/// tinting it like the error banner does. Its radius is the outer radius less the ring so the
+/// two curves stay concentric.
+pub fn toast_fill(appearance: Appearance) -> container::Style {
+    let c = colors(appearance);
+    container::Style {
+        background: Some(Background::Color(toast_background(appearance))),
+        text_color: Some(c.text),
+        border: Border {
+            radius: (TOAST_RADIUS - TOAST_BORDER).into(),
+            ..Border::default()
+        },
+        ..container::Style::default()
+    }
+}
+
+/// A recessed strip along a toast's bottom edge, holding its action buttons apart from the
+/// title/detail text above — darker than the card, with only its bottom corners rounded, at the
+/// same radius as [`toast_fill`] (not the outer ring), so it traces that curve concentrically
+/// instead of a mismatched one.
+pub fn toast_footer(appearance: Appearance) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(darken(toast_background(appearance), 0.1))),
+        border: Border {
+            radius: iced::border::bottom(TOAST_RADIUS - TOAST_BORDER),
+            ..Border::default()
+        },
+        ..container::Style::default()
+    }
+}
+
+/// A toast's title or detail line (issue #126): a `text_editor` standing in for plain `text` so
+/// the user can select and copy it, styled to be indistinguishable from the label it replaces —
+/// no fill, no border, no editing (its `Action::Edit` cases are refused in `update_notifications`).
+pub fn toast_text(
+    appearance: Appearance,
+    value: Color,
+) -> impl Fn(&iced::Theme, text_editor::Status) -> text_editor::Style {
+    let c = colors(appearance);
+    move |_theme, _status| text_editor::Style {
+        background: Background::Color(Color::TRANSPARENT),
+        border: Border::default(),
+        placeholder: value,
+        value,
+        selection: Color {
+            a: 0.35,
+            ..c.accent
+        },
     }
 }
 
@@ -909,6 +987,32 @@ pub fn search_pill(appearance: Appearance) -> container::Style {
             radius: 999.0.into(),
         },
         ..container::Style::default()
+    }
+}
+
+/// A toast's own action button (issue #126): bolded text in the toast's accent color, on a
+/// visible "well" fill — darker than the footer it sits in even at rest, so the button reads as
+/// a button without hovering, and lighter still on hover/press.
+pub fn toast_action_button(
+    appearance: Appearance,
+    accent: Color,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    let well = darken(toast_background(appearance), 0.18);
+    move |_theme, status| {
+        let background = match status {
+            button::Status::Hovered => lighten(well, 0.08),
+            button::Status::Pressed => darken(well, 0.05),
+            button::Status::Active | button::Status::Disabled => well,
+        };
+        button::Style {
+            background: Some(Background::Color(background)),
+            text_color: accent,
+            border: Border {
+                radius: 6.0.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        }
     }
 }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Loading the local and, when allowed, remote images of the open document off the UI thread.
 
-use crate::app::{ErrorNotice, Message, Mode, State};
+use crate::app::{ErrorNotice, Message, Mode, NotificationKind, QUICK_TOAST_DURATION, State};
 use crate::config::Config;
 use crate::domain::images::{self, Decoded};
 use crate::domain::remote_images;
@@ -132,7 +132,14 @@ impl State {
         }
         self.error = None;
         self.images.clear_remote_slots();
-        self.load_images()
+        Task::batch([
+            self.notify_expiring(
+                NotificationKind::Success,
+                "Image cache cleared.",
+                QUICK_TOAST_DURATION,
+            ),
+            self.load_images(),
+        ])
     }
 }
 
@@ -182,4 +189,24 @@ fn load_remote(url: String) -> Task<Message> {
         },
         move |result| Message::RemoteImageLoaded(url.clone(), result),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clearing_the_image_cache_pops_a_success_toast() {
+        let mut state = State::blank();
+        let _ = state.clear_image_cache();
+        assert_eq!(state.notifications.len(), 1);
+        assert!(matches!(
+            state.notifications[0].kind,
+            NotificationKind::Success
+        ));
+        assert_eq!(
+            state.notifications[0].title_text.text(),
+            "Image cache cleared."
+        );
+    }
 }

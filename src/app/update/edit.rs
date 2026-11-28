@@ -8,7 +8,10 @@
 use super::tasks::filename;
 use crate::actions::MenuAction;
 use crate::app::message::SavedDocument;
-use crate::app::{Dialog, Message, Mode, PendingDiscard, SaveStatus, State};
+use crate::app::{
+    Dialog, Message, Mode, NotificationKind, PendingDiscard, QUICK_TOAST_DURATION, SaveStatus,
+    State,
+};
 use crate::domain::document::SaveError;
 use crate::domain::edit::EditSession;
 use iced::Task;
@@ -253,10 +256,15 @@ impl State {
         self.editing = false;
         let action = self.nav.pending_discard.take();
         let restore = self.close_dialog();
+        let toast = self.notify_expiring(
+            NotificationKind::Warning,
+            "Changes discarded.",
+            QUICK_TOAST_DURATION,
+        );
         let Some(action) = action else {
-            return restore;
+            return Task::batch([restore, toast]);
         };
-        restore.chain(self.replay(action))
+        Task::batch([restore, toast, self.replay(action)])
     }
 
     /// Replays a `PendingDiscard` action once the discard-changes dialog resolves in its
@@ -404,6 +412,11 @@ mod tests {
         assert!(state.edit.is_none() && !state.editing);
         assert!(state.menus.dialog.is_none());
         assert_eq!(state.nav.cursor, Some(other));
+        assert_eq!(state.notifications.len(), 1);
+        assert!(matches!(
+            state.notifications[0].kind,
+            NotificationKind::Warning
+        ));
     }
 
     #[test]

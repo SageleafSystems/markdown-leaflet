@@ -124,10 +124,11 @@ Put the chosen `bin/` directory on your `PATH` to launch `markdown-leaflet` by n
 
 ### Configuration and themes
 
-The app skips common dependency, cache, and build folders such as `.git`, `node_modules`, and `target`. To include one of these, put this in the platform configuration directory at `markdown-leaflet/config.toml`:
+The app skips common dependency, cache, and build folders such as `.git`, `node_modules`, and `target`. To include one of these, or to exclude extra files or folders of your own (for example `.claude`), put this in the platform configuration directory at `markdown-leaflet/config.toml`:
 
 ```toml
 include = ["node_modules"]
+exclude = [".claude", "drafts"]
 ```
 
 The same file controls appearance and semantic colors:
