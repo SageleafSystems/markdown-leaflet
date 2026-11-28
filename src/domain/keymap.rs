@@ -779,13 +779,13 @@ pub fn help_sections(mac: bool) -> Vec<(&'static str, Vec<String>)> {
         .collect()
 }
 
-/// The README's quick-reference rows, in display order — a curated subset
-/// of `defaults()` (the Help dialog shows everything). The README drift
-/// test below checks these against the checked-in README, so an edited
+/// docs/USAGE.md's quick-reference rows, in display order — a curated
+/// subset of `defaults()` (the Help dialog shows everything). The drift
+/// test below checks these against the checked-in doc, so an edited
 /// chord that isn't also updated there fails the build.
 #[cfg(test)]
-fn readme_rows() -> Vec<(&'static str, String)> {
-    let chord = |command| chord_for(command).expect("README command must have a binding");
+fn usage_doc_rows() -> Vec<(&'static str, String)> {
+    let chord = |command| chord_for(command).expect("docs/USAGE.md command must have a binding");
     vec![
         ("Open file", chord(Command::OpenFile).display_combined()),
         ("Open folder", chord(Command::OpenFolder).display_combined()),
@@ -1069,30 +1069,30 @@ mod tests {
         }
     }
 
-    /// Catches a chord changed in `defaults()` without updating the
-    /// README's shortcut table (or vice versa). Only cell content is
-    /// compared, not column padding.
+    /// Catches a chord changed in `defaults()` without updating
+    /// docs/USAGE.md's shortcut table (or vice versa). Only cell content
+    /// is compared, not column padding.
     #[test]
-    fn readme_shortcut_table_matches_the_keymap() {
-        let readme = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/README.md"));
-        let table_start = readme
+    fn usage_doc_shortcut_table_matches_the_keymap() {
+        let usage_doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/USAGE.md"));
+        let table_start = usage_doc
             .find("| Action")
-            .expect("README must have a shortcut table");
-        let mut lines = readme[table_start..].lines().skip(2);
-        for (action, shortcut) in readme_rows() {
+            .expect("docs/USAGE.md must have a shortcut table");
+        let mut lines = usage_doc[table_start..].lines().skip(2);
+        for (action, shortcut) in usage_doc_rows() {
             let line = lines
                 .next()
-                .unwrap_or_else(|| panic!("README table is missing a row for {action:?}"));
+                .unwrap_or_else(|| panic!("docs/USAGE.md table is missing a row for {action:?}"));
             let mut cells = line.trim_matches('|').split('|').map(str::trim);
             assert_eq!(
                 cells.next(),
                 Some(action),
-                "README's action text drifted from the keymap"
+                "docs/USAGE.md's action text drifted from the keymap"
             );
             assert_eq!(
                 cells.next(),
                 Some(shortcut.as_str()),
-                "README's shortcut drifted from the keymap for {action:?}"
+                "docs/USAGE.md's shortcut drifted from the keymap for {action:?}"
             );
         }
     }
