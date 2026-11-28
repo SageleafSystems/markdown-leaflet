@@ -17,9 +17,6 @@ use iced::widget::markdown;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-/// How long the "Copied to clipboard." toast stays up before dismissing itself.
-const COPY_TOAST_DURATION: Duration = Duration::from_millis(1600);
-
 /// How long a metric card's value takes to fade from the accent color back to normal after a
 /// copy.
 const METRIC_FLASH_DURATION: Duration = Duration::from_millis(500);
@@ -430,14 +427,22 @@ impl State {
                 let relative = self.relative_path(&path);
                 Task::batch([
                     iced::clipboard::write(relative),
-                    self.notify_expiring("Copied relative path.", COPY_TOAST_DURATION),
+                    self.notify_expiring(
+                        crate::app::NotificationKind::Success,
+                        "Copied relative path.",
+                        crate::app::QUICK_TOAST_DURATION,
+                    ),
                 ])
             }
             Message::CopyMetric(label, value) => {
                 self.copy_flash.insert(label, metric_flash());
                 Task::batch([
                     iced::clipboard::write(format!("{label}: {value}")),
-                    self.notify_expiring("Copied to clipboard.", COPY_TOAST_DURATION),
+                    self.notify_expiring(
+                        crate::app::NotificationKind::Success,
+                        "Copied to clipboard.",
+                        crate::app::QUICK_TOAST_DURATION,
+                    ),
                 ])
             }
             Message::CopyAllStats(format) => {
@@ -445,7 +450,11 @@ impl State {
                 match self.current_document() {
                     Some(doc) => Task::batch([
                         iced::clipboard::write(doc.stats.format(doc.outline.len(), format)),
-                        self.notify_expiring("Copied to clipboard.", COPY_TOAST_DURATION),
+                        self.notify_expiring(
+                            crate::app::NotificationKind::Success,
+                            "Copied to clipboard.",
+                            crate::app::QUICK_TOAST_DURATION,
+                        ),
                     ]),
                     None => Task::none(),
                 }

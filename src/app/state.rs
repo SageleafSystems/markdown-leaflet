@@ -187,15 +187,73 @@ pub(crate) const ZOOM_MIN: f32 = 0.5;
 pub(crate) const ZOOM_MAX: f32 = 2.0;
 pub(crate) const ZOOM_STEP: f32 = 0.1;
 
-/// A single toast: a message, and an optional action button alongside the always-present
-/// dismiss button.
+/// How long a self-dismissing confirmation toast (e.g. "Copied to clipboard.") stays up.
+pub(crate) const QUICK_TOAST_DURATION: std::time::Duration = std::time::Duration::from_millis(1600);
+
+/// What a toast is telling the user, which picks its icon and accent color (issue #126). No
+/// `Error` kind: a failure the user needs to act on gets the persistent error banner
+/// (`State::error`) instead of a toast that can disappear or get buried under others — add one
+/// here, with a matching icon in `ui::icons`, only once a real toast needs to report a failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotificationKind {
+    Info,
+    Success,
+    Warning,
+}
+
+impl NotificationKind {
+    fn icon(self) -> &'static str {
+        match self {
+            Self::Info => crate::ui::icons::INFO,
+            Self::Success => crate::ui::icons::SUCCESS,
+            Self::Warning => crate::ui::icons::WARNING,
+        }
+    }
+
+    fn color(self, colors: &crate::ui::theme::Colors) -> iced::Color {
+        match self {
+            Self::Info | Self::Success => colors.accent,
+            Self::Warning => colors.warning,
+        }
+    }
+}
+
+/// Which of a toast's two text blocks a [`Message::ToastTextAction`] names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ToastTextField {
+    Title,
+    Detail,
+}
+
+/// A single toast: a title, and any action buttons alongside the always-present dismiss button.
+/// The title and detail live only as `text_editor::Content` (never a plain `String`) so the view
+/// can show them through a read-only `text_editor` and let the user select and copy them (issue
+/// #126) — plain `text` has no selection of its own — with one value to keep in sync, not two.
 #[derive(Debug, Clone)]
 pub(crate) struct Notification {
     pub(crate) id: u64,
-    pub(crate) message: String,
-    /// Secondary lines under the message, drawn smaller and muted.
-    pub(crate) detail: Option<String>,
-    pub(crate) action: Option<(&'static str, Message)>,
+    pub(crate) kind: NotificationKind,
+    pub(crate) title_text: iced::widget::text_editor::Content,
+    /// Secondary lines under the title, drawn smaller and muted.
+    pub(crate) detail_text: Option<iced::widget::text_editor::Content>,
+    pub(crate) actions: Vec<(&'static str, Message)>,
+}
+
+impl Notification {
+    /// Sets the detail text.
+    pub(crate) fn set_detail(&mut self, detail: impl Into<String>) {
+        self.detail_text = Some(iced::widget::text_editor::Content::with_text(
+            &detail.into(),
+        ));
+    }
+
+    pub(crate) fn icon(&self) -> &'static str {
+        self.kind.icon()
+    }
+
+    pub(crate) fn color(&self, colors: &crate::ui::theme::Colors) -> iced::Color {
+        self.kind.color(colors)
+    }
 }
 
 /// Which way the open document is shown.
@@ -527,6 +585,49 @@ impl State {
         std::env::var_os("MARKDOWN_LEAFLET_DEMO_LOADING").is_some()
     }
 
+    /// Pushes a sample notification toast, shown at startup when `MARKDOWN_LEAFLET_DEMO_TOAST`
+    /// is set, so the toast's appearance (issue #126) can be checked against each theme without
+    /// triggering a real save, undo, or theme reload. Debug builds only — this never ships.
+    #[cfg(debug_assertions)]
+    pub(crate) fn demo_toast(&mut self) {
+        if std::env::var_os("MARKDOWN_LEAFLET_DEMO_TOAST").is_some() {
+            self.notify(
+                NotificationKind::Info,
+                "Theme reloaded.",
+                vec![("Undo", Message::DismissError)],
+            );
+            self.notify_detail(
+                NotificationKind::Warning,
+                "Changes discarded.",
+                "This is what a detail line under the title looks like.",
+            );
+            self.notify(
+                NotificationKind::Success,
+                "Image cache cleared.",
+                Vec::new(),
+            );
+            // A worst-case toast — a long title, a long detail, and several buttons — to check
+            // the layout doesn't break down at its edges (issue #126).
+            self.notify(
+                NotificationKind::Warning,
+                "This is a deliberately long title to check that it wraps instead of \
+                 overlapping the close button or pushing the toast wider than its fixed width",
+                vec![
+                    ("Keep Both", Message::DismissError),
+                    ("Replace", Message::DismissError),
+                    ("Cancel", Message::DismissError),
+                ],
+            );
+            if let Some(last) = self.notifications.last_mut() {
+                last.set_detail(
+                    "And a long detail line too, under the title and above the row of \
+                     buttons, to check that it also wraps within the fixed toast width \
+                     instead of spilling past its edge or squeezing the buttons below it.",
+                );
+            }
+        }
+    }
+
     /// The recent-item to open for `path`, a file or a folder; `None` if it is neither.
     pub(crate) fn recent_for_path(path: PathBuf) -> Option<RecentItem> {
         let kind = if path.is_dir() {
@@ -583,36 +684,45 @@ impl State {
     }
 
     /// Queues a toast with a headline and muted detail lines under it.
-    pub(crate) fn notify_detail(&mut self, message: impl Into<String>, detail: impl Into<String>) {
-        self.notify(message, None);
+    pub(crate) fn notify_detail(
+        &mut self,
+        kind: NotificationKind,
+        title: impl Into<String>,
+        detail: impl Into<String>,
+    ) {
+        self.notify(kind, title, Vec::new());
         if let Some(last) = self.notifications.last_mut() {
-            last.detail = Some(detail.into());
+            last.set_detail(detail);
         }
     }
 
-    /// Queues a toast. `action`, if given, pairs a label with the message its button sends.
+    /// Queues a toast. `actions` pairs each button's label with the message it sends, in order.
     pub(crate) fn notify(
         &mut self,
-        message: impl Into<String>,
-        action: Option<(&'static str, Message)>,
+        kind: NotificationKind,
+        title: impl Into<String>,
+        actions: Vec<(&'static str, Message)>,
     ) {
         self.notification_seq += 1;
         self.notifications.push(Notification {
             id: self.notification_seq,
-            message: message.into(),
-            detail: None,
-            action,
+            kind,
+            title_text: iced::widget::text_editor::Content::with_text(&title.into()),
+            detail_text: None,
+            actions,
         });
     }
 
-    /// Queues a toast with no action button that dismisses itself after `duration`, for a quick
-    /// confirmation (such as "Copied to clipboard.") that doesn't need the user to close it.
+    /// Queues a toast with no action buttons that dismisses itself after
+    /// [`QUICK_TOAST_DURATION`] or another duration, for a quick confirmation that doesn't need
+    /// the user to close it.
     pub(crate) fn notify_expiring(
         &mut self,
-        message: impl Into<String>,
+        kind: NotificationKind,
+        title: impl Into<String>,
         duration: std::time::Duration,
     ) -> Task<Message> {
-        self.notify(message, None);
+        self.notify(kind, title, Vec::new());
         let id = self.notification_seq;
         Task::perform(
             async move { tokio::time::sleep(duration).await },

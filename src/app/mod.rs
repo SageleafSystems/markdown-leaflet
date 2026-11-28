@@ -100,6 +100,7 @@ fn boot() -> (State, iced::Task<Message>) {
     #[cfg(debug_assertions)]
     {
         state.error = State::demo_error();
+        state.demo_toast();
     }
     let open = State::startup_request()
         .map_or_else(iced::Task::none, |request| state.request_open(request));

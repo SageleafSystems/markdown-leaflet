@@ -36,6 +36,8 @@ const DEFAULT_IGNORED_DIRS: &[&str] = &[
 pub struct ScanRules {
     /// Directory names to NOT ignore, overriding the default ignore list.
     include: Vec<String>,
+    /// Extra file and directory names to ignore, beyond the default list (issue #125).
+    exclude: Vec<String>,
     /// Whether plain-text (`.txt`) files are listed alongside Markdown (issue #79).
     include_text: bool,
 }
@@ -44,8 +46,16 @@ impl ScanRules {
     pub fn new(include: Vec<String>) -> Self {
         Self {
             include,
+            exclude: Vec::new(),
             include_text: false,
         }
+    }
+
+    /// These rules, additionally skipping any file or directory named in `exclude`.
+    #[must_use]
+    pub fn with_exclude(mut self, exclude: Vec<String>) -> Self {
+        self.exclude = exclude;
+        self
     }
 
     /// These rules, listing `.txt` files too when `show` is true.
@@ -56,13 +66,19 @@ impl ScanRules {
     }
 
     /// Whether a scan lists `path`: a Markdown file always, a plain-text file only when the
-    /// rules include text.
+    /// rules include text, and never one named in `exclude`.
     pub fn lists(&self, path: &Path) -> bool {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if self.exclude.iter().any(|e| e == name) {
+            return false;
+        }
         is_markdown_path(path) || (self.include_text && is_text_path(path))
     }
 
     pub fn ignores(&self, dir_name: &str) -> bool {
-        DEFAULT_IGNORED_DIRS.contains(&dir_name) && !self.include.iter().any(|i| i == dir_name)
+        self.exclude.iter().any(|e| e == dir_name)
+            || (DEFAULT_IGNORED_DIRS.contains(&dir_name)
+                && !self.include.iter().any(|i| i == dir_name))
     }
 }
 
@@ -209,6 +225,34 @@ mod tests {
     }
 
     #[test]
+    fn config_exclude_skips_a_folder_outside_the_default_ignore_list() {
+        let root = fixture("exclude-dir");
+        std::fs::create_dir_all(root.join(".claude")).unwrap();
+        std::fs::write(root.join(".claude/notes.md"), "# notes").unwrap();
+        let rules = ScanRules::new(Vec::new()).with_exclude(vec![".claude".to_string()]);
+        let files = collect_markdown_files(&root, &rules);
+        let names: Vec<String> = files
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert!(!names.contains(&"notes.md".to_string()));
+        assert!(names.contains(&"root.md".to_string()));
+    }
+
+    #[test]
+    fn config_exclude_skips_a_single_file_by_name() {
+        let root = fixture("exclude-file");
+        let rules = ScanRules::new(Vec::new()).with_exclude(vec!["root.md".to_string()]);
+        let files = collect_markdown_files(&root, &rules);
+        let names: Vec<String> = files
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert!(!names.contains(&"root.md".to_string()));
+        assert!(names.contains(&"guide.md".to_string()));
+    }
+
+    #[test]
     fn the_rescan_interval_backs_off_for_slow_trees_and_never_below_the_base() {
         use std::time::Duration;
         let base = Duration::from_secs(3);
@@ -320,6 +364,64 @@ mod tests {
         assert!(on.contains(&"notes.txt".to_string()));
         assert!(on.contains(&"LOUD.TXT".to_string()));
         assert!(!on.contains(&"data.csv".to_string()));
+    }
+
+    /// Reads `tests/fixtures/include-exclude`, a fixed tree with one file at the root
+    /// (`root.md`), one under a plain folder (`docs/guide.md`), one under a folder ignored by
+    /// default (`node_modules/readme.md`), one under a second default-ignored folder used to
+    /// check `include`/`exclude` compose independently (`vendor/readme.md`), one under a folder
+    /// that default rules do NOT know about and so need `exclude` for (`.claude/notes.md`), and
+    /// a lone file at the root a user might also want to exclude by name (`secret.md`).
+    fn include_exclude_fixture() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/include-exclude")
+    }
+
+    fn names(root: &Path, rules: &ScanRules) -> Vec<String> {
+        let mut names: Vec<String> = collect_markdown_files(root, rules)
+            .iter()
+            .map(|p| p.strip_prefix(root).unwrap().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn default_rules_ignore_node_modules_and_vendor_but_list_everything_else() {
+        let root = include_exclude_fixture();
+        let listed = names(&root, &ScanRules::default());
+        assert_eq!(
+            listed,
+            [".claude/notes.md", "docs/guide.md", "root.md", "secret.md"]
+        );
+    }
+
+    #[test]
+    fn exclude_hides_a_folder_the_default_list_does_not_know_about() {
+        let root = include_exclude_fixture();
+        // `.claude` isn't in DEFAULT_IGNORED_DIRS (the test above shows it's listed by default),
+        // so this proves `exclude` is doing the work, not some other default.
+        let rules = ScanRules::new(Vec::new()).with_exclude(vec![".claude".to_string()]);
+        let listed = names(&root, &rules);
+        assert!(!listed.iter().any(|n| n.starts_with(".claude/")));
+    }
+
+    #[test]
+    fn exclude_hides_a_single_named_file_everywhere_it_appears() {
+        let root = include_exclude_fixture();
+        let rules = ScanRules::new(Vec::new()).with_exclude(vec!["secret.md".to_string()]);
+        let listed = names(&root, &rules);
+        assert!(!listed.contains(&"secret.md".to_string()));
+        assert!(listed.contains(&"root.md".to_string()));
+    }
+
+    #[test]
+    fn include_and_exclude_compose_independently() {
+        let root = include_exclude_fixture();
+        let rules = ScanRules::new(vec!["node_modules".to_string()])
+            .with_exclude(vec!["vendor".to_string()]);
+        let listed = names(&root, &rules);
+        assert!(listed.contains(&"node_modules/readme.md".to_string()));
+        assert!(!listed.iter().any(|n| n.starts_with("vendor/")));
     }
 
     #[test]

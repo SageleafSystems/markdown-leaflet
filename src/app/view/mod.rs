@@ -264,6 +264,11 @@ impl State {
         if let Some(error) = self.error_overlay() {
             upper = upper.push(error);
         }
+        // Stacked over `upper`, not the window-wide `root` below, so toasts stop above the
+        // footer instead of covering it (issue #126) — `upper` is exactly the region above it.
+        if let Some(toasts) = self.notification_stack() {
+            upper = upper.push(toasts);
+        }
         #[cfg(not(target_os = "macos"))]
         let layout = column![self.menu_bar(), upper, footer];
         #[cfg(target_os = "macos")]
@@ -306,14 +311,10 @@ impl State {
         let dialog = self.menus.dialog.or_else(|| {
             (self.nav.draft.is_some() && !self.draft_inline()).then_some(Dialog::NewItem)
         });
-        let root = if let Some(dialog) = dialog {
+        if let Some(dialog) = dialog {
             root.push(center(self.dialog_view(dialog)).width(Fill).height(Fill))
         } else {
             root
-        };
-        match self.notification_stack() {
-            Some(toasts) => root.push(toasts),
-            None => root,
         }
         .into()
     }

@@ -337,6 +337,17 @@ pub(crate) enum Message {
     DismissError,
     /// Dismiss the toast with this id (issue #43).
     DismissNotification(u64),
+    /// A click, drag, or copy inside a toast's read-only title or detail text (issue #126) —
+    /// applied to that field's `text_editor::Content` unless it is an edit, which would mutate
+    /// text the toast itself owns.
+    ToastTextAction(
+        u64,
+        super::ToastTextField,
+        iced::widget::text_editor::Action,
+    ),
+    /// Absorbed and does nothing — used to stop a click from falling through a widget to
+    /// whatever sits beneath it (the toast stack's own area, issue #126).
+    Ignore,
     MenuAction(MenuAction),
     #[cfg(not(target_os = "macos"))]
     ToggleMenu(AppMenu),
