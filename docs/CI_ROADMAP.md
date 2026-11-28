@@ -3,6 +3,16 @@
 `.github/workflows/ci.yml` defines more jobs than run by default during the
 v0.1.0-alpha stage. This records the full picture so none of it gets lost.
 
+## Cutting a release
+
+Use `scripts/release.sh` to bump the version, regenerate `CHANGELOG.md`,
+commit, and tag (dry run by default; `--write` applies it, see the
+script's own usage comment for modes). It stops short of building release
+artifacts: once the tag is pushed, build and verify them by hand with
+`scripts/bundle-linux.sh`, `scripts/bundle-linux-deb.sh`, and
+`scripts/bundle-linux-rpm.sh`, then attach them to a `gh release create`
+for the new tag.
+
 ## Why trim it now
 
 CI only just started running on the public GitHub repo (previously
