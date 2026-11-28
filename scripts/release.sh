@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Plans and, on confirmation, cuts a release: bumps Cargo.toml, regenerates
+# CHANGELOG.md, commits, and tags. Dry run by default; nothing is written,
+# committed, or pushed until --write is passed, and pushing itself needs a
+# separate confirmation (or --yes) even then.
+#
+#   scripts/release.sh patch               # plan a patch bump, change nothing
+#   scripts/release.sh minor --write       # bump minor, commit, tag; ask before pushing
+#   scripts/release.sh alpha --write       # bump/advance the -alpha.N suffix
+#   scripts/release.sh manual 0.2.0 --write
+#   scripts/release.sh tag --write         # tag the current Cargo.toml version as-is
+#   scripts/release.sh patch --write --yes # skip the push confirmation
+#
+# Does not build or publish release artifacts (AppImage/.deb/.rpm) or create
+# the GitHub release — run scripts/bundle-linux*.sh and `gh release create`
+# by hand once the tag is pushed, per docs/CI_ROADMAP.md.
+set -euo pipefail
+
+source_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+cd "$source_dir"
+
+usage() {
+  sed -n '2,20p' "$0" | sed 's/^# \?//'
+}
+
+mode=${1:-}
+case "$mode" in
+patch | minor | alpha | tag) shift ;;
+manual)
+  shift
+  manual_version=${1:-}
+  if [[ -z $manual_version ]]; then
+    printf 'manual mode needs a version: scripts/release.sh manual 0.2.0\n' >&2
+    exit 2
+  fi
+  shift
+  ;;
+*)
+  usage >&2
+  exit 2
+  ;;
+esac
+
+write=0
+yes=0
+for arg in "$@"; do
+  case "$arg" in
+  --write) write=1 ;;
+  --yes) yes=1 ;;
+  *)
+    printf 'Unknown argument: %s\n' "$arg" >&2
+    exit 2
+    ;;
+  esac
+done
+
+semver_re='^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$'
+
+current_version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+if [[ -z $current_version ]]; then
+  printf 'Could not read the version from Cargo.toml.\n' >&2
+  exit 1
+fi
+
+core=${current_version%%-*}
+IFS=. read -r major minor patch <<<"$core"
+prerelease=""
+[[ $current_version == *-* ]] && prerelease=${current_version#*-}
+
+case "$mode" in
+patch)
+  new_version="$major.$((minor)).$((patch + 1))"
+  ;;
+minor)
+  new_version="$major.$((minor + 1)).0"
+  ;;
+alpha)
+  if [[ $prerelease =~ ^alpha\.([0-9]+)$ ]]; then
+    new_version="$major.$minor.$patch-alpha.$((BASH_REMATCH[1] + 1))"
+  else
+    new_version="$major.$((minor)).$((patch + 1))-alpha.1"
+  fi
+  ;;
+manual)
+  new_version=$manual_version
+  ;;
+tag)
+  new_version=$current_version
+  ;;
+esac
+
+if [[ ! $new_version =~ $semver_re ]]; then
+  printf 'Not a valid version: %s\n' "$new_version" >&2
+  exit 1
+fi
+
+new_tag="v$new_version"
+
+tag_status() {
+  local tag=$1 where=()
+  git rev-parse -q --verify "refs/tags/$tag" >/dev/null && where+=(local)
+  for remote in origin github; do
+    if git ls-remote --exit-code --tags "$remote" "refs/tags/$tag" >/dev/null 2>&1; then
+      where+=("$remote")
+    fi
+  done
+  if ((${#where[@]} > 0)); then
+    printf ' (exists: %s)' "${where[*]}"
+  fi
+}
+
+printf '\nRelease plan\n'
+printf '  mode:            %s\n' "$mode"
+printf '  current version: %s\n' "$current_version"
+printf '  new version:     %s\n' "$new_version"
+printf '  tag:             %s%s\n' "$new_tag" "$(tag_status "$new_tag")"
+
+if ((write == 0)); then
+  printf '\n[DRY RUN] Pass --write to apply.\n\n'
+  exit 0
+fi
+
+branch=$(git rev-parse --abbrev-ref HEAD)
+if [[ $branch != main ]]; then
+  printf 'Not on main (current: %s). Switch to main and retry.\n' "$branch" >&2
+  exit 1
+fi
+
+if [[ -n $(git status --porcelain=v1 --untracked-files=all) ]]; then
+  printf 'Working tree is not clean. Commit or remove changes and retry.\n' >&2
+  exit 1
+fi
+
+if git rev-parse -q --verify "refs/tags/$new_tag" >/dev/null; then
+  printf 'Tag %s already exists locally.\n' "$new_tag" >&2
+  exit 1
+fi
+for remote in origin github; do
+  if git ls-remote --exit-code --tags "$remote" "refs/tags/$new_tag" >/dev/null 2>&1; then
+    printf 'Tag %s already exists on %s.\n' "$new_tag" "$remote" >&2
+    exit 1
+  fi
+done
+
+if [[ $mode != tag ]]; then
+  sed -i "0,/^version = \".*\"\$/s//version = \"$new_version\"/" Cargo.toml
+  cargo build
+  git cliff --tag "$new_tag" -o CHANGELOG.md
+  git add Cargo.toml Cargo.lock CHANGELOG.md
+  git commit -m "chore(release): $new_tag"
+fi
+
+git tag -a "$new_tag" -m "$new_tag"
+printf '\nCommitted and tagged %s.\n' "$new_tag"
+
+if ((yes == 0)); then
+  read -r -p "Push commit and tag $new_tag to origin and github? [y/N] " reply
+  [[ $reply =~ ^[Yy]$ ]] || {
+    printf 'Not pushed. Push manually with: git push origin main %s && git push github main %s\n' "$new_tag" "$new_tag"
+    exit 0
+  }
+fi
+
+git push origin main "$new_tag"
+git push github main "$new_tag"
+printf 'Pushed %s to origin and github.\n' "$new_tag"
+printf 'Next: build release artifacts (scripts/bundle-linux*.sh) and run gh release create.\n'
