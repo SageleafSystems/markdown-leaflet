@@ -34,7 +34,11 @@ fi
 printf 'Building %s %s (.deb)\n' "$binary_name" "$version"
 cargo deb --locked
 
-artifact="$source_dir/target/debian/${binary_name}_${version}-1_amd64.deb"
+# cargo-deb follows Debian version ordering rules and replaces a semver pre-release
+# hyphen with a tilde (e.g. 0.1.0-alpha.2 -> 0.1.0~alpha.2) so prereleases sort before
+# the final release.
+deb_version=${version/-/\~}
+artifact="$source_dir/target/debian/${binary_name}_${deb_version}-1_amd64.deb"
 if [[ ! -f "$artifact" ]]; then
   printf '.deb was not produced at %s\n' "$artifact" >&2
   exit 1

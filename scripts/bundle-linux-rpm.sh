@@ -35,9 +35,13 @@ printf 'Building %s %s (release binary)\n' "$binary_name" "$version"
 cargo build --release --locked
 
 printf 'Building %s %s (.rpm)\n' "$binary_name" "$version"
-cargo generate-rpm
+# RPM version strings may not contain a hyphen, so a semver pre-release (0.1.0-alpha.2)
+# is passed to rpm as 0.1.0~alpha.2; the tilde sorts a pre-release before its final
+# release, same convention as the .deb build.
+rpm_version=${version/-/\~}
+cargo generate-rpm --set-metadata "version=\"$rpm_version\""
 
-artifact="$source_dir/target/generate-rpm/${binary_name}-${version}-1.x86_64.rpm"
+artifact="$source_dir/target/generate-rpm/${binary_name}-${rpm_version}-1.x86_64.rpm"
 if [[ ! -f "$artifact" ]]; then
   printf '.rpm was not produced at %s\n' "$artifact" >&2
   exit 1
