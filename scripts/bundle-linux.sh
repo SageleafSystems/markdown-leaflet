@@ -4,7 +4,7 @@
 # Builds a portable Linux AppImage: a release binary, an AppDir with the freedesktop.org
 # desktop entry and hicolor icon set, and the AppImage itself.
 #
-#   scripts/bundle-linux.sh    build and verify target/linux/markdown-leaflet-<version>-linux-x86_64.AppImage
+#   scripts/bundle-linux.sh    build and verify target/linux/markdown-leaflet-v<version>-linux-x86_64.AppImage
 #
 # Environment:
 #   TARGET           Rust target triple to build for (e.g. x86_64-unknown-linux-gnu).
@@ -41,7 +41,7 @@ fi
 out_dir="$source_dir/target/linux"
 tools_dir="$out_dir/tools"
 appdir="$out_dir/AppDir"
-artifact="$out_dir/$binary_name-$version-linux-x86_64.AppImage"
+artifact="$out_dir/$binary_name-v$version-linux-x86_64.AppImage"
 
 cargo_args=(build --release --locked)
 release_dir=target/release

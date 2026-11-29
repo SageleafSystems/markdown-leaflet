@@ -5,7 +5,7 @@
 # an Info.plist, and a code signature. Optionally wraps the bundle in a .dmg.
 #
 #   scripts/bundle-macos.sh           build and verify target/macos/Markdown Leaflet.app
-#   scripts/bundle-macos.sh dmg       also create target/macos/Markdown-Leaflet-<version>.dmg
+#   scripts/bundle-macos.sh dmg       also create target/macos/markdown-leaflet-v<version>-macos-<arch>.dmg
 #
 # Environment:
 #   CODESIGN_IDENTITY   signing identity (e.g. "Developer ID Application: Name (TEAMID)").
@@ -51,6 +51,17 @@ if [[ -z $version ]]; then
   exit 1
 fi
 build_number=$(git rev-list --count HEAD 2>/dev/null || printf '1')
+
+# Matches the Rust target triple's arch component, or the host's when TARGET is unset
+# (uname -m says "arm64" on Apple Silicon; the artifact naming convention wants "aarch64").
+case "${TARGET:-$(uname -m)}" in
+  aarch64-apple-darwin | arm64) arch=aarch64 ;;
+  x86_64-apple-darwin | x86_64) arch=x86_64 ;;
+  *)
+    printf 'Unrecognized macOS target or arch: %s\n' "${TARGET:-$(uname -m)}" >&2
+    exit 1
+    ;;
+esac
 
 out_dir="$source_dir/target/macos"
 app="$out_dir/$app_title.app"
@@ -173,7 +184,7 @@ printf 'App bundle: %s\n' "$app"
 
 # --- Disk image ---------------------------------------------------------------------------------
 if [[ $action == dmg ]]; then
-  dmg="$out_dir/Markdown-Leaflet-$version.dmg"
+  dmg="$out_dir/$binary_name-v$version-macos-$arch.dmg"
   stage="$work/dmg"
   mkdir "$stage"
   cp -R "$app" "$stage/"

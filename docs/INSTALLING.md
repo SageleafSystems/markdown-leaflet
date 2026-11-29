@@ -70,4 +70,4 @@ Put the chosen `bin/` directory on your `PATH` to launch `markdown-leaflet` by n
 
 ## Linux packages
 
-`scripts/bundle-linux.sh` builds a portable AppImage; `scripts/bundle-linux-deb.sh` and `scripts/bundle-linux-rpm.sh` build `.deb`/`.rpm` packages (the latter two need `cargo-deb`/`cargo-generate-rpm` on `PATH`). These are built by hand for now rather than in CI — see `docs/CI_ROADMAP.md`.
+`scripts/bundle-linux.sh` builds a portable AppImage; `scripts/bundle-linux-deb.sh` and `scripts/bundle-linux-rpm.sh` build `.deb`/`.rpm` packages (the latter two need `cargo-deb`/`cargo-generate-rpm` on `PATH`). CI builds and verifies all three on every push — see `docs/CI_ROADMAP.md`.
