@@ -338,12 +338,14 @@ fn platform_log_dir() -> Option<PathBuf> {
     None
 }
 
-/// The filter used when neither `--log-level` nor `RUST_LOG` says otherwise. `winit` logs a
-/// full `Debug` dump of `WindowAttributes` at `info` on startup, which includes the embedded
-/// window icon's raw RGBA bytes (a million-plus numbers) -- quieting it to `warn` here keeps the
-/// default log readable without touching `--log-level`/`RUST_LOG`, which stay verbatim (issue
-/// #129).
-const DEFAULT_FILTER: &str = "info,winit=warn";
+/// The filter used when neither `--log-level` nor `RUST_LOG` says otherwise. `iced_winit` logs a
+/// full `Debug` dump of `WindowAttributes` via the `log` crate at `info` on window creation,
+/// which includes the embedded window icon's raw RGBA bytes (a million-plus numbers); `log`
+/// records reach this filter as `tracing` events (via `tracing_log::LogTracer`, installed by
+/// `try_init` below) targeted at the logging crate's own module path -- `iced_winit`, not
+/// `winit`. Quieting that target to `warn` here keeps the default log readable without touching
+/// `--log-level`/`RUST_LOG`, which stay verbatim (issue #129).
+const DEFAULT_FILTER: &str = "info,iced_winit=warn";
 
 fn build_filter(cli_level: Option<&str>) -> EnvFilter {
     if let Some(level) = cli_level {
@@ -454,7 +456,7 @@ mod tests {
     }
 
     #[test]
-    fn default_filter_quiets_winits_window_attributes_dump() {
+    fn default_filter_quiets_iced_winits_window_attributes_dump() {
         // Only meaningful without `RUST_LOG` set; skip rather than touch process-wide env state
         // other tests might rely on.
         if std::env::var("RUST_LOG").is_ok() {
@@ -463,7 +465,7 @@ mod tests {
         // `EnvFilter::to_string` doesn't preserve directive order, so compare the parsed
         // directives rather than the literal string.
         let filter = build_filter(None).to_string();
-        assert!(filter.contains("winit=warn"), "{filter}");
+        assert!(filter.contains("iced_winit=warn"), "{filter}");
         assert!(filter.contains("info"), "{filter}");
     }
 
