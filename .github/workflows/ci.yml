@@ -126,7 +126,7 @@ jobs:
           deb=$(ls target/debian/*.deb)
           docker run --rm -v "$PWD:$PWD" -w "$PWD" debian:stable bash -c "
             apt-get update &&
-            apt-get install -y '$deb' &&
+            apt-get install -y './$deb' &&
             command -v markdown-leaflet
           "
 

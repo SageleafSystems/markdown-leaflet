@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 [advisories]
-# Every entry below is an "unmaintained" notice for a transitive dependency of iced (its
-# highlighter, wgpu, resvg and, on some platforms, zbus) with no safe upgrade available. None is a known vulnerability. Revisit when those
-# upstreams move; remove an entry as soon as its crate leaves Cargo.lock.
+# Every entry below is an "unmaintained" notice with no safe upgrade available. None is a known
+# vulnerability. Most are transitive dependencies of iced (its highlighter, wgpu, resvg and, on
+# some platforms, zbus); chrono is direct. Revisit when those upstreams move; remove an entry as
+# soon as its crate leaves Cargo.lock.
 ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained with no safe upgrade; replacing it with jiff/time is a larger migration, tracked separately" },
     { id = "RUSTSEC-2025-0141", reason = "bincode 1.x via syntect (iced_highlighter); no replacement available" },
     { id = "RUSTSEC-2024-0436", reason = "paste via wgpu; macro-only, no runtime code" },
     { id = "RUSTSEC-2026-0441", reason = "pin-utils via the async stack; archived, trivial crate" },
@@ -20,7 +22,7 @@ ignore = [
 allow = [
     "MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause",
     "ISC", "Zlib", "Unlicense", "CC0-1.0", "MPL-2.0", "Unicode-3.0", "BSL-1.0",
-    "GPL-3.0-or-later",
+    "GPL-3.0-or-later", "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9
 
