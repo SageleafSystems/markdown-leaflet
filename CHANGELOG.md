@@ -2,24 +2,26 @@
 
 All notable changes to this project are listed here, generated from the git log.
 
-## v0.1.0-alpha.2 - 2026-11-28
+## v0.1.0-alpha.3 - 2026-11-29
 
 ### Features
 
-- Gutter resize interaction ([346aeb1](https://github.com/SageleafSystems/markdown-leaflet/commit/346aeb155cba9bfc7823912cfe7dd106a4f0c0be))
-- **preview:** Text selection/copy, context menus, nav history ([1211ec4](https://github.com/SageleafSystems/markdown-leaflet/commit/1211ec43ebe9cc5aad91b24de123a42d1cb28ab1))
-- Centralize keybindings, toolbar/nav features, gutter slide animation ([f476214](https://github.com/SageleafSystems/markdown-leaflet/commit/f4762144491476f0ff73d524bbaecd8c757235de))
-- **inspector,minimap:** Add details panel and minimap; security audit fixes ([6afaf37](https://github.com/SageleafSystems/markdown-leaflet/commit/6afaf3707594ff796c863218b6b7129dc3941643))
-- **macos:** App bundle, Finder integration; handle external links; async folder open ([c65d139](https://github.com/SageleafSystems/markdown-leaflet/commit/c65d1396f9d4a72ebb58611717e480d51ea2947b))
-- YAML frontmatter, task-list checkboxes, toolbar/nav fixes ([6a8521b](https://github.com/SageleafSystems/markdown-leaflet/commit/6a8521b0cfc96e14dd295f2fe162b4e54bf95479))
-- View-source toggle, .txt support, dialog/zoom polish, Linux AppImage packaging ([81b1c5b](https://github.com/SageleafSystems/markdown-leaflet/commit/81b1c5ba467408333660f2e68a68873cdc5a8b86))
-- **theme,details:** New palettes, redesign details panel as mason-style cards ([6f22ab1](https://github.com/SageleafSystems/markdown-leaflet/commit/6f22ab19180ff799586b9d1fd47606085cd81e40))
-- **welcome:** Recent panel; release chores and test-fixture cleanup ([559c835](https://github.com/SageleafSystems/markdown-leaflet/commit/559c835caf26193334959692149de39d8595e21c))
-- **edit:** Add an edit mode for .md and .txt files ([3558ee8](https://github.com/SageleafSystems/markdown-leaflet/commit/3558ee8f997fafc0dcec91dd2b459469bb70a6be))
-- Tab focus cycling, structured logging, menu/toolbar fixes, syntax-colored editor ([c7eff7e](https://github.com/SageleafSystems/markdown-leaflet/commit/c7eff7e3287f953b61aeebc55c145a843bf2defa))
+- Gutter resize interaction ([8c13050](https://github.com/SageleafSystems/markdown-leaflet/commit/8c130501c00f1d519a5ab4cf049bb36d801da3df))
+- **preview:** Text selection/copy, context menus, nav history ([d9f30f1](https://github.com/SageleafSystems/markdown-leaflet/commit/d9f30f19afa056b6479377751b89626773addea4))
+- Centralize keybindings, toolbar/nav features, gutter slide animation ([94ff8b1](https://github.com/SageleafSystems/markdown-leaflet/commit/94ff8b17cb223652ce56aadeca969034506c3755))
+- **inspector,minimap:** Add details panel and minimap; security audit fixes ([05aaa5b](https://github.com/SageleafSystems/markdown-leaflet/commit/05aaa5b6ee5a89b5c407256ee47c9a5e0c732fa8))
+- **macos:** App bundle, Finder integration; handle external links; async folder open ([0094d20](https://github.com/SageleafSystems/markdown-leaflet/commit/0094d2078d748488bbffa27ef0c7dff26248258a))
+- YAML frontmatter, task-list checkboxes, toolbar/nav fixes ([f68e932](https://github.com/SageleafSystems/markdown-leaflet/commit/f68e93294251f0b8eb8c5c887251fb095fcafc45))
+- View-source toggle, .txt support, dialog/zoom polish, Linux AppImage packaging ([fa4915c](https://github.com/SageleafSystems/markdown-leaflet/commit/fa4915cc8f25022e0feef54249b388bfcfe004c2))
+- **theme,details:** New palettes, redesign details panel as mason-style cards ([be01786](https://github.com/SageleafSystems/markdown-leaflet/commit/be01786b48e27b99ddd057dd5d0531599fcad119))
+- **welcome:** Recent panel; release chores and test-fixture cleanup ([042f008](https://github.com/SageleafSystems/markdown-leaflet/commit/042f008acb190d89553f511f2dab5789620c4fb8))
+- **edit:** Add an edit mode for .md and .txt files ([0651a4d](https://github.com/SageleafSystems/markdown-leaflet/commit/0651a4dc6255e51c996552b3bdcb04439fcec6d2))
+- Tab focus cycling, structured logging, menu/toolbar fixes, syntax-colored editor ([033adc6](https://github.com/SageleafSystems/markdown-leaflet/commit/033adc6d42d541617879fc781205ac4164791042))
 
 ### Fixes
 
-- **preview:** Search/match fixes; split long functions; opt-in remote images ([5af74b4](https://github.com/SageleafSystems/markdown-leaflet/commit/5af74b441603d5562648a2b7f5f32c4186f04b42))
-- Filenav/preview fixes; feat(cli): --new-window, --config-path, --theme flags ([dc09d4e](https://github.com/SageleafSystems/markdown-leaflet/commit/dc09d4e2c27474efd8fbc15a0629f18ef720d1f5))
+- **preview:** Search/match fixes; split long functions; opt-in remote images ([ccfa761](https://github.com/SageleafSystems/markdown-leaflet/commit/ccfa76165b3d1c8a7e61965594aec6c05606fbbe))
+- Filenav/preview fixes; feat(cli): --new-window, --config-path, --theme flags ([2b5d893](https://github.com/SageleafSystems/markdown-leaflet/commit/2b5d893c7e492aaa4ebc34ace914235b97de8032))
+- **release:** Handle semver pre-release suffixes in .deb/.rpm version strings ([8a8e19a](https://github.com/SageleafSystems/markdown-leaflet/commit/8a8e19a08ded4f422778678995359e01901fd750))
+- **logging:** Quiet iced_winit's window-attributes dump, not winit's (#131) ([bd38996](https://github.com/SageleafSystems/markdown-leaflet/commit/bd38996d578ce0c46a5bdd18f4b64f5da53895ec))
 
