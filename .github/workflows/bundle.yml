@@ -1,0 +1,158 @@
+name: Bundle
+
+on:
+  workflow_call:
+    inputs:
+      upload-artifacts:
+        description: Upload each built package as a workflow artifact (for release.yml to collect).
+        type: boolean
+        default: false
+
+jobs:
+  bundle-macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    runs-on: macos-latest
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add "$TARGET"
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build and verify the app bundle and disk image
+        run: scripts/bundle-macos.sh dmg
+      - name: Checksum the disk image
+        if: inputs.upload-artifacts
+        run: |
+          cd target/macos
+          dmg=$(ls ./*.dmg)
+          shasum -a 256 "$dmg" > "$dmg.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: inputs.upload-artifacts
+        with:
+          name: release-macos-${{ matrix.target }}
+          path: |
+            target/macos/*.dmg
+            target/macos/*.dmg.sha256
+          if-no-files-found: error
+
+  bundle-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Linux system libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxinerama-dev libgl1-mesa-dev libdbus-1-dev pkg-config desktop-file-utils imagemagick xvfb
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build and verify the AppImage
+        run: scripts/bundle-linux.sh
+      - name: Smoke test under Xvfb
+        run: |
+          appimage=$(ls target/linux/*.AppImage)
+          timeout 20 xvfb-run -a "$appimage" --appimage-extract-and-run &
+          pid=$!
+          sleep 10
+          if ! kill -0 "$pid" 2>/dev/null; then
+            wait "$pid"
+            status=$?
+            printf 'AppImage exited early with status %s\n' "$status" >&2
+            exit "$status"
+          fi
+          kill "$pid"
+          wait "$pid" || true
+      - name: Checksum the AppImage
+        if: inputs.upload-artifacts
+        run: |
+          cd target/linux
+          appimage=$(ls ./*.AppImage)
+          sha256sum "$appimage" > "$appimage.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: inputs.upload-artifacts
+        with:
+          name: release-linux-appimage
+          path: |
+            target/linux/*.AppImage
+            target/linux/*.AppImage.sha256
+          if-no-files-found: error
+
+  bundle-linux-deb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install cargo-deb
+        run: cargo install cargo-deb --locked
+      - name: Build the .deb
+        run: scripts/bundle-linux-deb.sh
+      - name: Install in a Debian container and verify the binary is on PATH
+        run: |
+          deb=$(ls target/debian/*.deb)
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" debian:stable bash -c "
+            apt-get update &&
+            apt-get install -y './$deb' &&
+            command -v markdown-leaflet
+          "
+      - name: Checksum the .deb
+        if: inputs.upload-artifacts
+        run: |
+          cd target/debian
+          deb=$(ls ./*.deb)
+          sha256sum "$deb" > "$deb.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: inputs.upload-artifacts
+        with:
+          name: release-linux-deb
+          path: |
+            target/debian/*.deb
+            target/debian/*.deb.sha256
+          if-no-files-found: error
+
+  bundle-linux-rpm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install Linux system libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxinerama-dev libgl1-mesa-dev libdbus-1-dev pkg-config
+      - name: Install cargo-generate-rpm
+        run: cargo install cargo-generate-rpm --locked
+      - name: Build the .rpm
+        run: scripts/bundle-linux-rpm.sh
+      - name: Install in a Fedora container and verify the binary is on PATH
+        run: |
+          rpm=$(ls target/generate-rpm/*.rpm)
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" fedora:latest bash -c "
+            dnf install -y '$rpm' &&
+            command -v markdown-leaflet
+          "
+      - name: Checksum the .rpm
+        if: inputs.upload-artifacts
+        run: |
+          cd target/generate-rpm
+          rpm=$(ls ./*.rpm)
+          sha256sum "$rpm" > "$rpm.sha256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: inputs.upload-artifacts
+        with:
+          name: release-linux-rpm
+          path: |
+            target/generate-rpm/*.rpm
+            target/generate-rpm/*.rpm.sha256
+          if-no-files-found: error

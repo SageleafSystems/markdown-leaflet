@@ -1,0 +1,45 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    uses: ./.github/workflows/bundle.yml
+    with:
+      upload-artifacts: true
+
+  publish:
+    needs: bundle
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          path: dist
+          pattern: release-*
+          merge-multiple: true
+      - name: Install git-cliff
+        run: cargo install git-cliff --locked
+      - name: Render this version's changelog section
+        run: git cliff --latest --strip all -o notes.md
+      - name: Create the release and attach artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          prerelease_flag=()
+          [[ $TAG == *-* ]] && prerelease_flag=(--prerelease)
+          gh release create "$TAG" \
+            --title "$TAG" \
+            --notes-file notes.md \
+            "${prerelease_flag[@]}" \
+            dist/*

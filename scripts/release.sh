@@ -13,9 +13,10 @@
 #   scripts/release.sh tag --write         # tag the current Cargo.toml version as-is
 #   scripts/release.sh patch --write --yes # skip the push confirmation
 #
-# Does not build or publish release artifacts (AppImage/.deb/.rpm) or create
-# the GitHub release — run scripts/bundle-linux*.sh and `gh release create`
-# by hand once the tag is pushed, per docs/CI_ROADMAP.md.
+# Does not build artifacts itself: pushing the tag to github triggers
+# .github/workflows/release.yml, which builds the AppImage/.deb/.rpm/.dmg on
+# GitHub-hosted runners and publishes the GitHub release with them attached.
+# See docs/CI_ROADMAP.md.
 set -euo pipefail
 
 source_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -166,4 +167,6 @@ fi
 git push origin main "$new_tag"
 git push github main "$new_tag"
 printf 'Pushed %s to origin and github.\n' "$new_tag"
-printf 'Next: build release artifacts (scripts/bundle-linux*.sh) and run gh release create.\n'
+printf 'The tag push to github triggers the release workflow: it builds the\n'
+printf 'AppImage/.deb/.rpm/.dmg and publishes the GitHub release with them attached.\n'
+printf 'Watch it with: gh run list --workflow=release.yml\n'
