@@ -15,7 +15,7 @@ cargo test --locked
 
 To install a user-local release build for use outside the repository, run `./scripts/install.sh`. It installs to `~/.local/bin`; run `./scripts/install.sh remove` to remove that copy. Set `PREFIX` to use a different install prefix.
 
-Use `cargo fmt --all` before submitting. The CI workflow runs the same checks. If you change a visible flow, describe the manual steps you tried and the OS in your pull request; [docs/MANUAL_TEST.md](docs/MANUAL_TEST.md) is the release checklist. A small focused change with an example of the behavior is easiest to review.
+Use `cargo fmt --all` before submitting. The CI workflow runs the same checks. If you change a visible flow, describe the manual steps you tried and the OS in your pull request. A small focused change with an example of the behavior is easiest to review.
 
 The code map is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Folder navigation and search are a useful first area to explore: [src/domain/folder.rs](src/domain/folder.rs) contains the rules and tests, while [src/app/](src/app/) connects them to the interface.
 

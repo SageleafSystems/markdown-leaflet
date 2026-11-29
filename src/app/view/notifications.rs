@@ -94,18 +94,15 @@ impl State {
                 );
             }
 
-            // A ring-colored background padded around the card's own flat fill, not a stroked
-            // border: a stroke is painted *under* a container's children and the footer's own
-            // opaque fill would paint over and erase it wherever the two share an edge (issue
-            // #126); a ring one layer further out, which nothing in the card is ever padded past,
-            // can't be.
+            // Ring-colored bg padded around card's flat fill, not a stroked border: a stroke
+            // paints *under* children, so footer's opaque fill would erase it at shared edges
+            // (#126). Ring is one layer further out, past anything the card pads into — safe.
             let ring = container(card)
                 .style(move |_| theme::toast_fill(appearance))
                 .width(Fill);
             stack = stack.push(
-                // Absorbs clicks landing on the toast but not on one of its buttons or its
-                // selectable text, so they don't fall through to whatever sits beneath it
-                // (issue #126).
+                // Absorbs clicks on the toast outside its buttons/selectable text, so they
+                // don't fall through to whatever's beneath (#126).
                 mouse_area(
                     container(ring)
                         .width(Length::Fixed(TOAST_WIDTH))

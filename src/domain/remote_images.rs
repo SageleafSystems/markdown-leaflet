@@ -112,9 +112,8 @@ fn fetch_bytes(url: &str) -> Result<(Vec<u8>, bool), RemoteImageError> {
     Ok((bytes, is_svg))
 }
 
-/// Remote images aren't supported on this platform yet: cross-compiling `ureq`'s TLS dependency
-/// (`ring`) failed for macOS and Windows when this was built (issue #100), so `ureq` is a
-/// Linux-only dependency and this stub takes its place elsewhere.
+/// Not supported on this platform yet: cross-compiling `ureq`'s TLS dep (`ring`) failed for
+/// macOS/Windows (#100), so `ureq` is Linux-only and this stub takes its place elsewhere.
 #[cfg(not(target_os = "linux"))]
 fn fetch_bytes(_url: &str) -> Result<(Vec<u8>, bool), RemoteImageError> {
     Err(RemoteImageError::Fetch(
@@ -122,17 +121,16 @@ fn fetch_bytes(_url: &str) -> Result<(Vec<u8>, bool), RemoteImageError> {
     ))
 }
 
-/// The file `url`'s cache entry lives at, named by a hash of the URL rather than the URL itself
-/// (which may be longer, or contain characters a filename can't hold). Collisions are not a
-/// security concern for a personal image cache.
+/// Cache file for `url`, named by a hash (URL itself may be too long or hold chars a filename
+/// can't). Collisions: not a security concern for a personal image cache.
 fn cache_path(dir: &Path, url: &str) -> PathBuf {
     let mut hasher = std::hash::DefaultHasher::new();
     url.hash(&mut hasher);
     dir.join(format!("{:016x}", hasher.finish()))
 }
 
-/// A fresh cache entry for `url`, if one exists. A stale entry (older than [`CACHE_TTL`]) is
-/// deleted and treated as a miss, so it doesn't linger forever if `url` is never fetched again.
+/// Fresh cache entry for `url`, if any. Stale entries (older than [`CACHE_TTL`]) are deleted
+/// and treated as a miss — don't linger forever if `url` is never fetched again.
 fn cache_read(dir: &Path, url: &str) -> Option<Decoded> {
     let path = cache_path(dir, url);
     let meta = std::fs::metadata(&path).ok()?;
@@ -146,10 +144,10 @@ fn cache_read(dir: &Path, url: &str) -> Option<Decoded> {
     decode_bytes(rest, tag == TAG_SVG).ok()
 }
 
-/// Writes the exact fetched `bytes` for `url` to the cache (tagged with `is_svg`, so a read
-/// knows how to decode them without re-sniffing), then enforces [`MAX_CACHE_BYTES`]. Every step
-/// is best-effort: a write that fails (full disk, unwritable directory) just means the next load
-/// refetches, which is better than failing the load that already succeeded.
+/// Writes fetched `bytes` for `url` to cache (tagged `is_svg`, so a read decodes without
+/// re-sniffing), then enforces [`MAX_CACHE_BYTES`]. Best-effort throughout: a failed write
+/// (full disk, unwritable dir) just means the next load refetches — better than failing a
+/// load that already succeeded.
 fn cache_write(dir: &Path, url: &str, is_svg: bool, bytes: &[u8]) {
     if std::fs::create_dir_all(dir).is_err() {
         return;

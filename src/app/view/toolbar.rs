@@ -998,27 +998,26 @@ impl State {
         let plan = self.layout_plan();
         let appearance = self.appearance;
         let has_document = self.current_document().is_some();
-        // Only a docked card carries the nav header; the compact strip has none, so the toolbar
-        // keeps the toggle, history, and Open buttons itself and reserves no card width.
+        // Docked card carries the nav header; compact strip doesn't — toolbar keeps toggle,
+        // history, Open buttons itself then, reserving no card width.
         let files_active = plan.left == Placement::Docked;
         let right_showing = plan.shows(GutterSide::Right);
-        // While the left card slides, the toolbar's own copy of its buttons is drawn as a fading
-        // ghost (`State::toolbar_ghost`), not as part of this row.
+        // Left card sliding: toolbar's button copy draws as a fading ghost
+        // (`State::toolbar_ghost`), not part of this row.
         let left_sliding = self.gutters.toolbar_fade(GutterSide::Left).is_some();
-        // The right cluster stays in the row while its card slides, collapsing and fading, so the
-        // controls beside it glide instead of jumping by its width.
+        // Right cluster stays in the row while its card slides, collapsing/fading so
+        // neighboring controls glide instead of jumping by its width.
         let right_fade = self.gutters.toolbar_fade(GutterSide::Right);
 
-        // Back/Forward are document history, not nav-specific, so they stay reachable in the
-        // toolbar even while the nav (and its header, where they also live — see
-        // `State::left_nav_header`) is closed; only the toggle itself travels either way.
+        // Back/Forward: document history, not nav-specific — stay reachable even with nav
+        // (and its header, `State::left_nav_header`) closed. Only the toggle travels either way.
         let sidebar_toggle = self.toolbar_leading(files_active, left_sliding);
 
         let search_widget = self.toolbar_search();
 
-        // Theme and font are app-wide, so they stay in the toolbar even while the right card is
-        // open. The document actions (Open with, copy path, the card's toggle) collapse into the
-        // card's header (`State::right_gutter_header`) once it opens.
+        // Theme/font are app-wide, stay in toolbar even with right card open. Document actions
+        // (Open with, copy path, card toggle) collapse into card header
+        // (`State::right_gutter_header`) once it opens.
         let right =
             self.toolbar_right_controls(plan.toolbar, has_document, right_showing, right_fade);
 
