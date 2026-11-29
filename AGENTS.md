@@ -6,7 +6,7 @@ For each code change, run `cargo fmt --all -- --check`, `cargo clippy --locked -
 
 ## Issues
 
-GitHub Issues are the primary way this repo tracks work: features, UX fixes, and bugs. Check them before starting, work from one, and file a new issue for anything you find but do not fix.
+GitHub Issues are the primary way this repo tracks work: features, UX fixes, and bugs. Check them before starting, work from one, and file a new issue for anything you find but do not fix. Open review PRs on GitHub.
 
 Branch per issue off `main` (for example `issue-<n>-short-name`), and end the commit message body with `Refs #<n>`. When the work lands, comment with the fixing commit and close the issue.
 
