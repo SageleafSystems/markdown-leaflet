@@ -134,27 +134,24 @@ pub(crate) struct State {
     /// `BlockId`, refreshed whenever the document (re)loads; read back by
     /// `Message::CopySelection`.
     pub(crate) leaves: Vec<(BlockId, String)>,
-    /// The current document's headings, images, and links, in document order — the Tab-focus
-    /// targets (issues #116, #118). Refreshed alongside `leaves`; empty outside Preview.
+    /// Current document's headings, images, links, in doc order — Tab-focus targets
+    /// (#116, #118). Refreshed alongside `leaves`; empty outside Preview.
     pub(crate) focus_targets: Vec<crate::domain::focus::Target>,
-    /// Which of `focus_targets` is Tab-focused, as an index into it, if any. Reset whenever
+    /// Which `focus_targets` entry is Tab-focused, if any. Reset whenever
     /// `focus_targets` is recomputed.
     pub(crate) focused: Option<usize>,
     /// The local images of the open document and their load states.
     pub(crate) images: ImageStore,
-    /// The footer's checkbox-save status, if any task-list write is in flight or just finished
-    /// or failed (issue #68). Cleared whenever the open document changes, so a message from a
-    /// previous file never lingers; otherwise only replaced by the next save event, so an error
-    /// stays visible until superseded, per the issue.
+    /// Footer's checkbox-save status: task-list write in flight, just finished, or failed
+    /// (#68). Cleared on document change (no stale message from a previous file); otherwise
+    /// only replaced by the next save event, so an error stays visible until superseded.
     pub(crate) save_status: Option<SaveStatus>,
-    /// Whether the open document shows as the rendered preview or its raw Markdown source
-    /// (issue #71). Resets to `Preview` whenever a different document is opened, but not when
-    /// the open one reloads, so watching a file edit in Source view stays put.
+    /// Rendered preview vs. raw Markdown source (#71). Resets to `Preview` on opening a
+    /// different document, not on reload — so Source view stays put while watching an edit.
     pub(crate) document_view: DocumentView,
-    /// Transient toasts stacked bottom-right (issue #43): confirmations and other
-    /// non-blocking, non-error news, as opposed to `error`'s full-width banner for
-    /// something that needs a retry. Oldest first; newest toast lands at the bottom
-    /// of the stack, closest to its corner.
+    /// Transient toasts stacked bottom-right (#43): confirmations and other non-blocking,
+    /// non-error news, vs. `error`'s full-width banner for something needing a retry.
+    /// Oldest first; newest lands at the bottom, closest to its corner.
     pub(crate) notifications: Vec<Notification>,
     /// The next id `State::notify` hands out, so `Message::DismissNotification`
     /// can name a specific toast even as others come and go around it.
@@ -164,18 +161,16 @@ pub(crate) struct State {
     /// Multiplies the preview and source text size (issue #76). 1.0 is the
     /// default; `zoom_in`/`zoom_out`/`reset_zoom` keep it within `ZOOM_MIN`/`ZOOM_MAX`.
     pub(crate) zoom: f32,
-    /// A metric card's value flashes toward the accent color, then eases back, right after it
-    /// is copied; keyed by the metric's label. A finished tween is pruned by `AnimationTick`
-    /// rather than left to sit at rest, so this stays empty whenever nothing just flashed.
+    /// Metric card's value flashes toward accent color then eases back, right after copy;
+    /// keyed by label. `AnimationTick` prunes finished tweens — stays empty when nothing
+    /// just flashed.
     pub(crate) copy_flash: HashMap<&'static str, Tween>,
-    /// The open document's in-memory editing session (issue #84), if Edit mode has been entered
-    /// at least once since it opened. Kept alive across Preview↔Edit toggles so the buffer,
-    /// undo history, and dirty state survive; cleared when the open document changes or the
-    /// user discards.
+    /// Open document's in-memory editing session (#84), once Edit mode is entered. Kept alive
+    /// across Preview↔Edit toggles (buffer, undo history, dirty state survive); cleared on
+    /// document change or user discard.
     pub(crate) edit: Option<EditSession>,
-    /// Whether the viewport currently shows the source editor rather than the preview/source
-    /// view. Separate from `edit.is_some()`: Esc leaves the session alive but switches the
-    /// viewport back to Preview.
+    /// Viewport shows source editor, not preview/source view. Separate from `edit.is_some()`:
+    /// Esc leaves the session alive but switches viewport back to Preview.
     pub(crate) editing: bool,
     /// How lit the accent border around the viewport is while editing: 0 at rest, 1 while
     /// `editing`.
