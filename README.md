@@ -1,9 +1,15 @@
 # Markdown Leaflet
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/markdown-leaflet-logo-dark.svg">
-  <img src="assets/brand/markdown-leaflet-logo.svg" alt="Markdown Leaflet logo" width="640">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/markdown-leaflet-logo-dark.svg">
+    <img src="assets/brand/markdown-leaflet-logo.svg" alt="Markdown Leaflet logo" width="640">
+  </picture>
+</p>
+
+<p align="center">
+  <img src="assets/brand/readme-hero-orderly.png" alt="Markdown Leaflet in Slate, with Paper, Linen, Harbor, and Nightfall theme previews" width="1200">
+</p>
 
 [![CI](https://github.com/SageleafSystems/markdown-leaflet/actions/workflows/ci.yml/badge.svg)](https://github.com/SageleafSystems/markdown-leaflet/actions/workflows/ci.yml)
 [![License: GPL v3 or later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
