@@ -3,10 +3,11 @@ id: TASK-001
 title: >-
   fix(ui/minimap): When the minimap isn't visible, the text should extend to the
   edge of the window (gitea #136)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@sean'
 created_date: '2026-12-02T12:31:41Z'
-updated_date: '2026-12-02T16:57:25Z'
+updated_date: '2026-12-02T21:29:22Z'
 labels: []
 dependencies: []
 type: bug
