@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-02T12:32:01Z'
+updated_date: '2026-12-02T16:57:28Z'
 labels:
   - Kind/Testing
   - Priority/High
@@ -16,7 +17,16 @@ ordinal: 27000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Migrated from git.sageleafsystems.com/SageleafSystems/markdown-leaflet#57. Part of umbrella #49. Nothing automated checks how the app looks on a real desktop; docs/MANUAL_TEST.md is the checklist and has never been completed on both platforms. Note: agents cannot capture the screen in the current setup (no Screen Recording permission), so this is a human pass unless that permission is granted.
+Migrated from git.sageleafsystems.com/SageleafSystems/markdown-leaflet#57.
+
+Part of #49. Nothing automated checks how the app looks on a real desktop; `docs/MANUAL_TEST.md` is the checklist and it has never been completed on both platforms.
+
+- [ ] macOS (26.6 is available): run the full checklist, the breakpoint sweep, the gutter and gradient checks, the images check, and the "macOS app bundle check" including Dock and Finder icon appearance and the Open With menu.
+- [ ] Linux (X11 and Wayland): the same checklist, plus the taskbar icon.
+- [ ] Record OS and Rust versions and the result of each step in the file, and file an issue for each failure.
+- [ ] Capture promotional screenshots from the verified build: light and dark, minimap, find, gutters, a document with images (use disposable sample content only). These feed the README and the Product Hunt kit.
+
+Agents cannot capture the screen in the current setup (Screen Recording is not granted to the session), so this is a human pass unless that permission is given.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
