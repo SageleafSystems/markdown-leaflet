@@ -1,4 +1,10 @@
 
+## Issue Tracking
+
+This repo no longer uses Gitea issues for new work. All 31 open Gitea issues were migrated
+to Backlog.md tasks on 2026-12-02 (each closed Gitea issue carries a comment linking its
+`TASK-###`). File new work as Backlog tasks, not Gitea issues.
+
 <!-- BACKLOG.MD GUIDELINES START -->
 <!-- backlog.md-instructions-version: 1.57.4 -->
 <CRITICAL_INSTRUCTION>
