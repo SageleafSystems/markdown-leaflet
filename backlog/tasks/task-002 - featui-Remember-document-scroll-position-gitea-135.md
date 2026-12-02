@@ -1,10 +1,11 @@
 ---
 id: TASK-002
 title: 'feat(ui): Remember document scroll position (gitea #135)'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@sean'
 created_date: '2026-12-02T12:31:42Z'
-updated_date: '2026-12-02T16:57:25Z'
+updated_date: '2026-12-02T21:29:22Z'
 labels: []
 dependencies: []
 type: feature
