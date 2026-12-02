@@ -3,11 +3,11 @@ id: TASK-001
 title: >-
   fix(ui/minimap): When the minimap isn't visible, the text should extend to the
   edge of the window (gitea #136)
-status: In Progress
+status: Done
 assignee:
   - '@sean'
 created_date: '2026-12-02T12:31:41Z'
-updated_date: '2026-12-02T21:39:16Z'
+updated_date: '2026-12-02T21:39:26Z'
 labels: []
 dependencies: []
 type: bug
@@ -42,3 +42,9 @@ Currently, the minimap disappear and leaves a gap.
 <!-- SECTION:NOTES:BEGIN -->
 Root cause: reserve_right only checked config.preview.minimap (the setting), while with_minimap's own 'scrolls' check also required content_height > viewport_height and non-empty blocks. When the minimap had nothing to show, the text still reserved minimap::WIDTH, leaving a gap. Fixed by factoring both call sites onto one State::minimap_visible() predicate (src/app/view/folder_panes.rs). cargo test/clippy/fmt all clean.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Unified the condition that gates the minimap strip's own drawing with the one that reserves space for it in the text layout, so the two can no longer disagree. Verified: cargo test (563 passed), clippy and fmt clean.
+<!-- SECTION:FINAL_SUMMARY:END -->
