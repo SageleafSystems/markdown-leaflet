@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@sean'
 created_date: '2026-12-02T12:31:42Z'
-updated_date: '2026-12-02T21:29:22Z'
+updated_date: '2026-12-02T21:39:17Z'
 labels: []
 dependencies: []
 type: feature
@@ -23,6 +23,18 @@ Migrated from git.sageleafsystems.com/SageleafSystems/markdown-leaflet#135.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Switching away from a document and back restores its previous scroll position
-- [ ] #2 Arrow keys scroll the document one line at a time
+- [x] #1 Switching away from a document and back restores its previous scroll position
+- [x] #2 Arrow keys scroll the document one line at a time
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Find where scroll position is tracked across document switches (domain::history). 2. Fix History::visit to jump to an existing entry for a revisited path instead of pushing a duplicate at scroll 0. 3. Add Command::ScrollLineUp/ScrollLineDown bound to Ctrl/Cmd+Up/Down, wired to a new LineScroll widget operation (mirrors PageScroll).
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Scroll restore: History::visit discarded the original entry and its stored scroll whenever the reader returned to an earlier document via a plain nav click (only Back/Forward reused entries). Now visit() jumps to an existing entry for the same path instead of truncating/duplicating; added revisiting_an_earlier_document_restores_its_scroll test. Line scrolling: added Command::ScrollLineUp/Down (Ctrl/Cmd+ArrowUp/Down, since plain arrows already drive NavUp/NavDown) and ui::locate_heading::LineScroll (24px step), documented in docs/USAGE.md and the Shortcuts dialog list. cargo test/clippy/fmt all clean (563 tests).
+<!-- SECTION:NOTES:END -->
