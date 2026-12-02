@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A hand-written parser for the [x]it! plain-text task format (Specification v1.1,
+//! A hand-written parser for the \[x\]it! plain-text task format (Specification v1.1,
 //! <https://github.com/jotaen/xit/blob/main/Specification.md>), producing a `ParsedDocument`
 //! for the host to render. No crate dependency beyond `chrono` (already used elsewhere in the
 //! app) is needed; the format is small and line-oriented enough for a direct scanner, matching
@@ -81,36 +81,33 @@ fn parse_block(block: &[Line<'_>], doc: &mut ParsedDocument) {
         if i > 0 {
             doc.elements.push(PluginElement::LineBreak);
         }
-        match checkbox(text) {
-            Some((status, rest_offset)) => {
-                parse_item(range, text, status, rest_offset, doc);
-                i += 1;
-                // Continuation lines: each indented by exactly four spaces (task #69 §3
-                // "multiline task descriptions and their prescribed indentation").
-                while i < items.len() {
-                    let (cont_range, cont_text) = &items[i];
-                    let Some(body) = cont_text.strip_prefix("    ") else {
-                        break;
-                    };
-                    doc.elements.push(PluginElement::LineBreak);
-                    let body_start = cont_range.start + (cont_text.len() - body.len());
-                    scan_description(body, body_start, doc);
-                    i += 1;
-                }
-            }
-            None => {
-                doc.elements.push(PluginElement::Run {
-                    text: (*text).to_string(),
-                    style: SemanticStyle::Invalid,
-                    range: range.clone(),
-                });
-                doc.diagnostics.push(Diagnostic {
-                    range: range.clone(),
-                    message: "not a recognized [x]it! item".to_string(),
-                    severity: Severity::Warning,
-                });
+        if let Some((status, rest_offset)) = checkbox(text) {
+            parse_item(range, text, status, rest_offset, doc);
+            i += 1;
+            // Continuation lines: each indented by exactly four spaces (task #69 §3
+            // "multiline task descriptions and their prescribed indentation").
+            while i < items.len() {
+                let (cont_range, cont_text) = &items[i];
+                let Some(body) = cont_text.strip_prefix("    ") else {
+                    break;
+                };
+                doc.elements.push(PluginElement::LineBreak);
+                let body_start = cont_range.start + (cont_text.len() - body.len());
+                scan_description(body, body_start, doc);
                 i += 1;
             }
+        } else {
+            doc.elements.push(PluginElement::Run {
+                text: (*text).to_string(),
+                style: SemanticStyle::Invalid,
+                range: range.clone(),
+            });
+            doc.diagnostics.push(Diagnostic {
+                range: range.clone(),
+                message: "not a recognized [x]it! item".to_string(),
+                severity: Severity::Warning,
+            });
+            i += 1;
         }
     }
 }

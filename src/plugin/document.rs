@@ -10,9 +10,9 @@ pub enum SemanticStyle {
     /// Plain body text: a task's description, a continuation line, or anything with no more
     /// specific meaning.
     Body,
-    /// One of a format's task states (e.g. [x]it!'s five statuses).
+    /// One of a format's task states (e.g. \[x\]it!'s five statuses).
     Status(StatusKind),
-    /// A priority marker, 1 (lowest) to 3 (highest) for [x]it!'s `!`/`!!`/`!!!`, but left as a
+    /// A priority marker, 1 (lowest) to 3 (highest) for \[x\]it!'s `!`/`!!`/`!!!`, but left as a
     /// plain magnitude so another format's own priority scale can reuse it.
     Priority(u8),
     /// A tag's name, e.g. `work` in `#work`.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The first built-in `DocumentPlugin`: syntax-aware, read-only rendering of `.xit` task files
-//! (the [x]it! plain-text format, <https://xit.jotaen.net>), per task #69 §3.
+//! (the \[x\]it! plain-text format, <https://xit.jotaen.net>), per task #69 §3.
 
 mod parser;
 
