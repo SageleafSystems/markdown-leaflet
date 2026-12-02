@@ -980,6 +980,14 @@ impl State {
         self.leaves = self
             .current_document()
             .map(|doc| match self.document_view {
+                DocumentView::Preview
+                    if doc.kind == crate::domain::document::DocumentKind::Plugin =>
+                {
+                    doc.plugin
+                        .as_ref()
+                        .map(|parsed| crate::app::view::plugin_leaf_texts(&parsed.elements))
+                        .unwrap_or_default()
+                }
                 DocumentView::Preview => find_viewer::leaf_texts(&doc.items, self.appearance),
                 DocumentView::Source => crate::ui::source_view::leaf_texts(&doc.raw),
             })

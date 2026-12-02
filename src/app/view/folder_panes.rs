@@ -572,7 +572,13 @@ impl State {
                     match self.document_view {
                         DocumentView::Preview if doc.kind == DocumentKind::Plugin => {
                             let elements = doc.plugin.as_ref().map_or(&[][..], |p| &p.elements[..]);
-                            render_plugin_document(elements, self.appearance, self.zoom)
+                            render_plugin_document(
+                                elements,
+                                self.appearance,
+                                self.zoom,
+                                self.selection,
+                                drag,
+                            )
                         }
                         DocumentView::Preview => {
                             let (items, raw): (&[iced::widget::markdown::Item], &str) = self

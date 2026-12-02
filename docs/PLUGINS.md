@@ -103,16 +103,28 @@ that want the old behavior regardless of extension use `Document::open_with_regi
 
 ## Rendering
 
-`app::view::document::render_plugin_document(elements, appearance, zoom)` is the one place
-`PluginElement`/`SemanticStyle` become `iced` widgets, in the bundled monospace face
+`app::view::document::render_plugin_document(elements, appearance, zoom, selection, drag)` is the
+one place `PluginElement`/`SemanticStyle` become `iced` widgets, in the bundled monospace face
 (`ui::fonts::mono`) — a plain-text task format keeps its columns aligned better in a monospace
-face than in the proportional body font Markdown uses. It is intentionally simpler than
-`render_markdown` in one respect: no find-in-document or text-selection integration yet
-(deferred — see "Known limitations" below). A `Status` run gets a short non-color glyph
-(○ ◐ ✓ ✗ ?) so the five states stay distinguishable without relying on color alone, and is
-wrapped in `ui::anchor_area::AnchorArea` twice — once for a left press (`PluginStatusCycled`),
-once for a right press (`PluginStatusMenuRequested`) — the same widget the toolbar's own
-dropdowns use to report where they were pressed.
+face than in the proportional body font Markdown uses. It splits `elements` into lines on
+`LineBreak` (`plugin_lines`) and renders each as one row: a `Status` run becomes a single
+clickable control — its glyph (○ ◐ ✓ ✗ ?, so the five states stay distinguishable without
+relying on color alone) *and* its `[c]` bracket text together, wrapped in
+`ui::anchor_area::AnchorArea` twice (once for a left press → `PluginStatusCycled`, once for a
+right press → `PluginStatusMenuRequested`) — so a click lands the same way whether it's on the
+glyph or anywhere inside the brackets, matching how a checkbox control is clicked elsewhere in
+the app. Everything else on the line (priority, tags, due date, description) becomes one
+`ui::selectable_text::SelectableText` leaf — the same widget `ui::source_view` wraps raw source
+lines in — keyed by a `BlockId{item: <line>, leaf: 0}` (`plugin_leaf_texts` is the matching
+leaf-text function `State::refresh_selection` reads back for copy/Select All), so it drags,
+double/triple-clicks and copies through `domain::selection`'s existing machinery with no new
+selection code; `ui::syntax::slice` paints the selection highlight the same way it already does
+for Markdown and Source. The `[c]` bracket text itself is deliberately *not* part of any
+selectable span — it is a control, not prose, so it is never part of what gets selected or
+copied, only clicked.
+
+Deliberately still simpler than `render_markdown` in one respect: no find-in-document
+integration yet (see "Known limitations" below).
 
 ## Interactions and persistence
 
@@ -178,11 +190,12 @@ Fixtures live in `tests/fixtures/xit/`; parser tests are inline `#[cfg(test)] mo
   description's text) are not implemented — only `cycle_status`/`set_status` exist on the
   trait. A future edit would follow the same shape: a trait method taking a `Range<usize>` and
   returning a replacement, applied the way `Document::edit_plugin_status` applies these.
-- **Find-in-document and text selection** do not reach `render_plugin_document` yet; `.xit`
-  documents render but are not searchable or selectable the way Markdown is. Extending
-  `render_plugin_document` to accept the same `FindState`/`Selection`/`Drag` parameters
-  `render_markdown` does, and giving each line a stable element id the way Markdown items get
-  `document-find-{item_index}`, would close this gap without changing the plugin trait.
+- **Find-in-document** does not reach `render_plugin_document` yet; text selection and copy do
+  (see "Rendering" above). Threading `FindState` through the same way `render_markdown` and
+  `ui::source_view::render_source` do, and giving each line a stable element id the way Markdown
+  items get `document-find-{item_index}`, would close this gap without changing the plugin
+  trait — `ui::syntax::slice` already accepts a find query and active-match index alongside the
+  selection range it's given today.
 - **Folder stats** (`domain::folder::FolderStats`) count plugin-claimed files toward
   `total_files` but not toward a dedicated bucket the way `markdown_files`/`text_files` do;
   `DocumentKind::of` (the pure, registry-free classifier `folder.rs` uses) has no `Plugin`
