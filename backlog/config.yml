@@ -17,3 +17,4 @@ active_branch_days: 30
 task_prefix: "task"
 definition_of_done: []
 zero_padded_ids: 3
+hide_empty_columns: true
