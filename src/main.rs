@@ -8,6 +8,7 @@ mod gutter;
 mod layout;
 mod logging;
 mod platform;
+mod plugin;
 mod process;
 #[cfg(test)]
 mod testutil;

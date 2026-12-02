@@ -4,6 +4,7 @@ use crate::domain::outline::{OutlineEntry, extract_outline};
 use crate::domain::stats::DocumentStats;
 use crate::domain::tasks::{self, TaskId};
 use crate::domain::walk::is_text_path;
+use crate::plugin::ParsedDocument;
 use iced::widget::markdown;
 use std::path::{Path, PathBuf};
 
@@ -32,14 +33,20 @@ pub fn human_size(bytes: u64) -> String {
 }
 
 /// How a file is shown: Markdown is parsed and rendered, plain text is shown as typed in a
-/// monospace face (issue #79).
+/// monospace face (issue #79), and a format a `plugin::DocumentPlugin` claims is rendered
+/// through that plugin's parsed elements (task #69).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DocumentKind {
     Markdown,
     Text,
+    Plugin,
 }
 
 impl DocumentKind {
+    /// The kind a bare extension lookup gives, with no plugin registry consulted — what folder
+    /// scanning and stats use today. A file a plugin claims still falls under `Markdown`/`Text`
+    /// here; `Document::open` is where the registry gets first say (task #69 §1 "Fall back to
+    /// the application's existing behavior for unsupported formats").
     pub fn of(path: &Path) -> Self {
         if is_text_path(path) {
             Self::Text
@@ -78,6 +85,9 @@ pub struct Document {
     /// click can be rejected up front rather than failing after the fact.
     pub read_only: bool,
     mtime: Option<std::time::SystemTime>,
+    /// Set when `kind` is `DocumentKind::Plugin`: the elements a `plugin::DocumentPlugin`
+    /// parsed `raw` into, for `app::view::document::render_plugin_document` (task #69).
+    pub plugin: Option<ParsedDocument>,
 }
 
 /// Parses a Markdown body into render items and its heading outline — the one parse path shared
@@ -94,7 +104,20 @@ pub fn parse_markdown(body: &str) -> (Vec<markdown::Item>, Vec<OutlineEntry>) {
 pub const MAX_DOCUMENT_BYTES: u64 = 64 * 1024 * 1024;
 
 impl Document {
+    /// Opens `path` through the application's default plugin registry (every built-in plugin
+    /// registered). See `open_with_registry` to open against a different one, e.g. an empty
+    /// registry in a test that wants today's Markdown/Text behavior regardless of extension.
     pub fn open(path: PathBuf) -> Result<Self, DocumentError> {
+        Self::open_with_registry(path, crate::plugin::default_registry())
+    }
+
+    /// Opens `path`, letting `registry` claim it before falling back to the existing
+    /// Markdown/Text handling (task #69 §1 "Fall back to the application's existing behavior
+    /// for unsupported formats").
+    pub fn open_with_registry(
+        path: PathBuf,
+        registry: &crate::plugin::PluginRegistry,
+    ) -> Result<Self, DocumentError> {
         if let Ok(meta) = std::fs::metadata(&path)
             && meta.len() > MAX_DOCUMENT_BYTES
         {
@@ -112,6 +135,10 @@ impl Document {
             Ok(text) => text,
             Err(source) => return Err(DocumentError { path, source }),
         };
+        if let Some(plugin) = registry.resolve(&path) {
+            let elements = plugin.parse(&text);
+            return Ok(Self::plugin_document(path, text, elements));
+        }
         let kind = DocumentKind::of(&path);
         if kind == DocumentKind::Text {
             return Ok(Self::text(path, text));
@@ -150,7 +177,32 @@ impl Document {
             body_offset,
             read_only,
             mtime,
+            plugin: None,
         })
+    }
+
+    /// A document a `plugin::DocumentPlugin` claimed: `raw` is kept verbatim (task #69 §5
+    /// "Never rewrite source content merely to render it"), and `elements` is what
+    /// `app::view::document::render_plugin_document` renders in place of Markdown items.
+    fn plugin_document(path: PathBuf, text: String, elements: ParsedDocument) -> Self {
+        let metadata = std::fs::metadata(&path).ok();
+        Self {
+            kind: DocumentKind::Plugin,
+            items: Vec::new(),
+            outline: Vec::new(),
+            size: metadata.as_ref().map_or(0, std::fs::Metadata::len),
+            stats: DocumentStats::of(&text),
+            frontmatter: None,
+            frontmatter_error: None,
+            body_offset: 0,
+            read_only: metadata
+                .as_ref()
+                .is_some_and(|m| m.permissions().readonly()),
+            mtime: metadata.and_then(|m| m.modified().ok()),
+            raw: text,
+            path,
+            plugin: Some(elements),
+        }
     }
 
     /// A plain-text document: no parsing, no outline, no frontmatter; `raw` is what is shown.
@@ -165,6 +217,7 @@ impl Document {
             frontmatter: None,
             frontmatter_error: None,
             body_offset: 0,
+            plugin: None,
             read_only: metadata
                 .as_ref()
                 .is_some_and(|m| m.permissions().readonly()),
@@ -198,6 +251,58 @@ impl Document {
             " "
         };
         self.raw.replace_range(at..at + 1, flipped);
+        true
+    }
+
+    /// Advances the `element`th `plugin::PluginElement::Run` (an index into
+    /// `self.plugin`'s elements) to its plugin's next status, if it is one, and reparses so
+    /// `self.plugin` stays in sync with the edited `raw`. `false` (nothing changed) when this
+    /// is not a plugin document, `element` is out of range or not a status, or the plugin has
+    /// no interactive status for it (`DocumentPlugin::cycle_status`'s default).
+    pub fn cycle_plugin_status(&mut self, element: usize) -> bool {
+        self.edit_plugin_status(element, |registered_plugin, source, range| {
+            registered_plugin.cycle_status(source, range)
+        })
+    }
+
+    /// Like [`cycle_plugin_status`](Self::cycle_plugin_status), but sets a specific status
+    /// rather than advancing to the next one (the host's right-click "set status" menu).
+    pub fn set_plugin_status(&mut self, element: usize, status: crate::plugin::StatusKind) -> bool {
+        self.edit_plugin_status(element, move |registered_plugin, source, range| {
+            registered_plugin.set_status(source, range, status)
+        })
+    }
+
+    fn edit_plugin_status(
+        &mut self,
+        element: usize,
+        edit: impl FnOnce(
+            &dyn crate::plugin::DocumentPlugin,
+            &str,
+            std::ops::Range<usize>,
+        ) -> Option<(std::ops::Range<usize>, String)>,
+    ) -> bool {
+        if self.kind != DocumentKind::Plugin {
+            return false;
+        }
+        let Some(crate::plugin::PluginElement::Run {
+            style: crate::plugin::SemanticStyle::Status(_),
+            range,
+            ..
+        }) = self.plugin.as_ref().and_then(|p| p.elements.get(element))
+        else {
+            return false;
+        };
+        let range = range.clone();
+        let Some(registered_plugin) = crate::plugin::default_registry().resolve(&self.path) else {
+            return false;
+        };
+        let Some((edit_range, replacement)) = edit(registered_plugin.as_ref(), &self.raw, range)
+        else {
+            return false;
+        };
+        self.raw.replace_range(edit_range, &replacement);
+        self.plugin = Some(registered_plugin.parse(&self.raw));
         true
     }
 
@@ -574,6 +679,89 @@ mod tests {
             Document::open(fixture("simple.md")).unwrap().kind,
             DocumentKind::Markdown
         );
+    }
+
+    #[test]
+    fn a_xit_file_is_claimed_by_the_plugin_registry_and_not_rewritten() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/xit")
+            .join("basic.xit");
+        let raw_on_disk = std::fs::read_to_string(&path).unwrap();
+        let doc = Document::open(path).unwrap();
+        assert_eq!(doc.kind, DocumentKind::Plugin);
+        assert_eq!(doc.raw, raw_on_disk, "opening never rewrites the source");
+        assert!(
+            doc.items.is_empty(),
+            "no markdown::Item tree for a plugin document"
+        );
+        let parsed = doc.plugin.as_ref().expect("plugin elements");
+        assert!(!parsed.elements.is_empty());
+    }
+
+    #[test]
+    fn opening_a_xit_file_with_an_empty_registry_falls_back_to_markdown() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/xit")
+            .join("basic.xit");
+        let registry = crate::plugin::PluginRegistry::empty();
+        let doc = Document::open_with_registry(path, &registry).unwrap();
+        assert_eq!(doc.kind, DocumentKind::Markdown);
+        assert!(doc.plugin.is_none());
+    }
+
+    #[test]
+    fn cycling_a_xit_status_edits_raw_and_reparses_in_place() {
+        let dir = crate::testutil::scratch_dir("xit-cycle");
+        let path = dir.join("a.xit");
+        std::fs::write(&path, "[ ] a\n").unwrap();
+        let mut doc = Document::open(path).unwrap();
+        let status_element = doc
+            .plugin
+            .as_ref()
+            .unwrap()
+            .elements
+            .iter()
+            .position(|e| {
+                matches!(
+                    e,
+                    crate::plugin::PluginElement::Run {
+                        style: crate::plugin::SemanticStyle::Status(_),
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        assert!(doc.cycle_plugin_status(status_element));
+        assert_eq!(doc.raw, "[@] a\n", "Open -> Ongoing");
+        assert!(doc.cycle_plugin_status(status_element));
+        assert_eq!(doc.raw, "[x] a\n", "Ongoing -> Checked");
+    }
+
+    #[test]
+    fn setting_a_xit_status_writes_the_requested_status() {
+        let dir = crate::testutil::scratch_dir("xit-set");
+        let path = dir.join("a.xit");
+        std::fs::write(&path, "[ ] a\n").unwrap();
+        let mut doc = Document::open(path).unwrap();
+        assert!(doc.set_plugin_status(0, crate::plugin::StatusKind::Obsolete));
+        assert_eq!(doc.raw, "[~] a\n");
+    }
+
+    #[test]
+    fn an_out_of_range_or_non_status_element_changes_nothing() {
+        let dir = crate::testutil::scratch_dir("xit-oob");
+        let path = dir.join("a.xit");
+        std::fs::write(&path, "[ ] a\n").unwrap();
+        let mut doc = Document::open(path).unwrap();
+        let before = doc.raw.clone();
+        assert!(!doc.cycle_plugin_status(999));
+        assert_eq!(doc.raw, before);
+    }
+
+    #[test]
+    fn a_markdown_document_has_no_plugin_status_to_edit() {
+        let mut doc = Document::open(fixture("simple.md")).unwrap();
+        assert!(!doc.cycle_plugin_status(0));
     }
 
     #[test]

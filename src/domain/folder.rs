@@ -131,6 +131,9 @@ impl FolderNode {
             match DocumentKind::of(file) {
                 DocumentKind::Markdown => stats.markdown_files += 1,
                 DocumentKind::Text => stats.text_files += 1,
+                // `DocumentKind::of` never returns `Plugin` (no registry to consult) — see its
+                // doc comment.
+                DocumentKind::Plugin => {}
             }
         }
         for child in self.folders.values() {

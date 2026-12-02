@@ -205,6 +205,13 @@ pub(crate) enum Message {
     /// A checkbox write finished; the path identifies which document, so a save that outlasts
     /// a document switch is ignored instead of touching the wrong one.
     DocumentSaved(PathBuf, SavedDocument),
+    /// A `.xit` status run was left-clicked: cycle it to its plugin's next status. The index is
+    /// its position in the open document's `plugin::ParsedDocument::elements`.
+    PluginStatusCycled(usize),
+    /// A `.xit` status run was right-clicked: open a menu to set it to a specific status.
+    PluginStatusMenuRequested(usize, crate::plugin::StatusKind, iced::Rectangle),
+    /// A status was chosen from that menu.
+    PluginStatusSet(usize, crate::plugin::StatusKind),
     KeyPressed(iced::keyboard::Key, iced::keyboard::Modifiers, bool),
     TogglePanel(GutterSide),
     SelectRightTab(RightTab),

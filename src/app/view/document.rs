@@ -3,7 +3,7 @@ use crate::app::{ContextTarget, FindState, Message};
 use crate::config::FontChoice;
 use crate::domain::focus;
 use crate::domain::paragraph::{self, Layout, Segment};
-use crate::domain::selection::Selection;
+use crate::domain::selection::{BlockId, Selection};
 use crate::layout::{budget, spacing, typography};
 use crate::ui::context_area::ContextArea;
 use crate::ui::find_viewer::FindViewer;
@@ -12,6 +12,7 @@ use crate::ui::images::{ImageMenu, ImageStore, Loaded, Slot};
 use crate::ui::locate_heading::DOC_SCROLL;
 use crate::ui::selectable_text::Drag;
 use crate::ui::selection_area::SelectionArea;
+use crate::ui::syntax;
 use crate::ui::theme;
 use crate::ui::theme::Appearance;
 use iced::widget::{
@@ -167,6 +168,204 @@ pub(crate) fn render_markdown<'a>(
     .into()
 }
 
+/// Renders a `plugin::ParsedDocument`'s elements (task #69) in the bundled monospace face —
+/// a plain-text task format reads better with aligned columns than with a proportional body
+/// font — mapping each `SemanticStyle` to a theme color via `ui::theme::colors` (the plugin
+/// never names a color itself). A status run also gets a short glyph prefix so the five task
+/// states stay distinguishable without relying on color alone (task #69 §3 "Do not rely
+/// exclusively on color"), and is clickable: left click cycles it to the plugin's next status
+/// (`Message::PluginStatusCycled`), right click opens a menu to set a specific one
+/// (`Message::PluginStatusMenuRequested`/`PluginStatusSet`).
+///
+/// Deliberately simpler than `render_markdown` otherwise: no find-in-document or text-selection
+/// integration yet (see `docs/PLUGINS.md`).
+/// Splits `elements` on `LineBreak` into the lines `render_plugin_document` and
+/// `plugin_leaf_texts` both render/select one leaf per, each element paired with its own index
+/// into `elements` (what `Message::PluginStatusCycled`/`Document::cycle_plugin_status` key a
+/// status edit on). A `GroupHeading` is already its own line in every parser output today (it
+/// is always emitted with a `LineBreak` on both sides), so no special-casing is needed here.
+fn plugin_lines(
+    elements: &[crate::plugin::PluginElement],
+) -> Vec<Vec<(usize, &crate::plugin::PluginElement)>> {
+    let mut lines = Vec::new();
+    let mut current = Vec::new();
+    for (index, element) in elements.iter().enumerate() {
+        if matches!(element, crate::plugin::PluginElement::LineBreak) {
+            lines.push(std::mem::take(&mut current));
+        } else {
+            current.push((index, element));
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    lines
+}
+
+/// The plain text of every line a `plugin::ParsedDocument` renders as, paired with the `BlockId`
+/// it renders under — the `.xit` equivalent of `ui::source_view::leaf_texts`, read back the same
+/// way for copy, Select All and selection-range math. A status run's own `[c]` bracket text is
+/// left out: it renders as a clickable control (see `render_plugin_document`), not as selectable
+/// prose, so its text is never part of what gets copied either.
+pub(crate) fn plugin_leaf_texts(
+    elements: &[crate::plugin::PluginElement],
+) -> Vec<(BlockId, String)> {
+    use crate::plugin::{PluginElement, SemanticStyle};
+    plugin_lines(elements)
+        .into_iter()
+        .enumerate()
+        .map(|(line, elements)| {
+            let text = elements
+                .into_iter()
+                .filter_map(|(_, element)| match element {
+                    PluginElement::Run { text, style, .. }
+                        if !matches!(style, SemanticStyle::Status(_)) =>
+                    {
+                        Some(text.as_str())
+                    }
+                    PluginElement::GroupHeading { text, .. } => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect();
+            (
+                BlockId {
+                    item: line,
+                    leaf: 0,
+                },
+                text,
+            )
+        })
+        .collect()
+}
+
+pub(crate) fn render_plugin_document(
+    elements: &[crate::plugin::PluginElement],
+    appearance: Appearance,
+    zoom: f32,
+    selection: Option<Selection>,
+    drag: Drag,
+) -> Element<'_, Message> {
+    use crate::plugin::{PluginElement, SemanticStyle, StatusKind};
+    use crate::ui::anchor_area::AnchorArea;
+    use crate::ui::selectable_text::SelectableText;
+    use iced::Pixels;
+    use iced::advanced::text::Span;
+    use iced::widget::{markdown::Uri, rich_text};
+
+    let colors = theme::colors(appearance);
+    let size = 16.0 * zoom;
+    let mono = fonts::mono();
+    let color_of = |style: SemanticStyle| -> iced::Color {
+        match style {
+            SemanticStyle::Body | SemanticStyle::Status(_) | SemanticStyle::GroupHeading => {
+                colors.text
+            }
+            SemanticStyle::Priority(_) | SemanticStyle::Invalid => colors.danger,
+            SemanticStyle::TagName | SemanticStyle::TagValue => colors.accent,
+            SemanticStyle::DueDate => colors.warning,
+            SemanticStyle::Muted => colors.text_muted,
+        }
+    };
+    let status_glyph = |kind: StatusKind| -> &'static str {
+        match kind {
+            StatusKind::Open => "○",
+            StatusKind::Ongoing => "◐",
+            StatusKind::Checked => "✓",
+            StatusKind::Obsolete => "✗",
+            StatusKind::InQuestion => "?",
+        }
+    };
+    let mut content: Column<'_, Message> = column![].spacing(4.0);
+    for (line_index, line) in plugin_lines(elements).into_iter().enumerate() {
+        let block = BlockId {
+            item: line_index,
+            leaf: 0,
+        };
+        let mut row_widget: row::Row<'_, Message> = row![].spacing(4.0);
+        let mut spans: Vec<Span<'static, Uri>> = Vec::new();
+        let mut plain = String::new();
+        let mut leaf_size = size;
+        for (element_index, element) in line {
+            match element {
+                PluginElement::GroupHeading { text: heading, .. } => {
+                    leaf_size = size * 1.15;
+                    spans.push(
+                        Span::new(heading.clone())
+                            .color(color_of(SemanticStyle::GroupHeading))
+                            .font(mono),
+                    );
+                    plain.push_str(heading);
+                }
+                PluginElement::Run {
+                    text: run_text,
+                    style,
+                    ..
+                } => {
+                    if let SemanticStyle::Status(kind) = style {
+                        let (kind, color) = (*kind, color_of(*style));
+                        let label = format!("{} {run_text}", status_glyph(kind));
+                        let widget: Element<'_, Message> =
+                            text(label).size(size).color(color).font(mono).into();
+                        let clickable = AnchorArea::new(widget, move |_bounds| {
+                            Message::PluginStatusCycled(element_index)
+                        });
+                        let clickable = AnchorArea::on_right_press(clickable, move |bounds| {
+                            Message::PluginStatusMenuRequested(element_index, kind, bounds)
+                        });
+                        row_widget = row_widget.push(clickable);
+                    } else {
+                        spans.push(
+                            Span::new(run_text.clone())
+                                .color(color_of(*style))
+                                .font(mono),
+                        );
+                        plain.push_str(run_text);
+                    }
+                }
+                PluginElement::LineBreak => {}
+            }
+        }
+        if !spans.is_empty() {
+            let selected = selection.and_then(|selection| selection.range_in(block, plain.len()));
+            let mut count = 0;
+            let spans = syntax::slice(spans, &plain, "", None, &mut count, selected, appearance);
+            let size_px = Pixels(leaf_size);
+            let inner = rich_text(spans.clone()).font(mono).size(size_px);
+            let leaf = SelectableText::new(
+                inner,
+                spans,
+                block,
+                size_px,
+                Some(mono),
+                drag,
+                Message::from,
+            );
+            row_widget = row_widget.push(Element::from(leaf));
+        }
+        content = content.push(row_widget);
+    }
+    let preview = scrollable(container(content).padding(Padding {
+        top: spacing::units(2.0),
+        right: budget::SCROLLBAR_CLEARANCE,
+        bottom: spacing::units(2.0),
+        left: PREVIEW_INSET,
+    }))
+    .id(DOC_SCROLL)
+    .on_scroll(Message::PreviewScrolled)
+    .width(Fill)
+    .height(Fill);
+    let preview = SelectionArea::new(
+        preview,
+        drag.selecting,
+        Message::SelectionCleared,
+        Message::SelectionAutoScroll,
+    );
+    ContextArea::new(preview, |at| {
+        Message::OpenContextMenu(ContextTarget::Preview, at)
+    })
+    .into()
+}
+
 /// How many sibling `Paragraph`/`Image` items `iced::widget::markdown::parse` produces for a
 /// source paragraph with these segments: one per image (each one drains whatever text precedes
 /// it into its own alt, including any image before it) and, only when the paragraph ends with
@@ -284,5 +483,47 @@ fn render_image_paragraph<'a>(
             }
             content.into()
         }
+    }
+}
+
+#[cfg(test)]
+mod plugin_tests {
+    use super::*;
+    use crate::plugin::{DocumentPlugin, xit};
+
+    #[test]
+    fn a_status_runs_bracket_text_is_left_out_of_its_leaf_but_the_rest_of_the_line_is_kept() {
+        let parsed = xit::XitPlugin.parse("[ ] Buy milk #errand\n[x] Done");
+        let leaves = plugin_leaf_texts(&parsed.elements);
+        assert_eq!(
+            leaves,
+            vec![
+                (BlockId { item: 0, leaf: 0 }, "Buy milk #errand".to_string()),
+                (BlockId { item: 1, leaf: 0 }, "Done".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_group_heading_is_its_own_leaf() {
+        let parsed = xit::XitPlugin.parse("Errands\n\n[ ] Buy milk");
+        let leaves = plugin_leaf_texts(&parsed.elements);
+        assert_eq!(
+            leaves,
+            vec![
+                (BlockId { item: 0, leaf: 0 }, "Errands".to_string()),
+                (BlockId { item: 1, leaf: 0 }, String::new()),
+                (BlockId { item: 2, leaf: 0 }, "Buy milk".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn plugin_lines_groups_elements_between_line_breaks_by_original_index() {
+        let parsed = xit::XitPlugin.parse("[ ] a\n[x] b");
+        let lines = plugin_lines(&parsed.elements);
+        assert_eq!(lines.len(), 2);
+        let first_indices: Vec<usize> = lines[0].iter().map(|(index, _)| *index).collect();
+        assert_eq!(first_indices, vec![0, 1]);
     }
 }
