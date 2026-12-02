@@ -1,9 +1,11 @@
 ---
 id: TASK-032
 title: 'feat(ui): improve text selection and blank lines'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@sean'
 created_date: '2026-12-02T17:40:40Z'
+updated_date: '2026-12-02T21:29:22Z'
 labels: []
 dependencies: []
 priority: high
