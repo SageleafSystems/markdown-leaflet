@@ -1,11 +1,11 @@
 ---
 id: TASK-002
 title: 'feat(ui): Remember document scroll position (gitea #135)'
-status: In Progress
+status: Done
 assignee:
   - '@sean'
 created_date: '2026-12-02T12:31:42Z'
-updated_date: '2026-12-02T21:39:17Z'
+updated_date: '2026-12-02T21:39:26Z'
 labels: []
 dependencies: []
 type: feature
@@ -38,3 +38,9 @@ Migrated from git.sageleafsystems.com/SageleafSystems/markdown-leaflet#135.
 <!-- SECTION:NOTES:BEGIN -->
 Scroll restore: History::visit discarded the original entry and its stored scroll whenever the reader returned to an earlier document via a plain nav click (only Back/Forward reused entries). Now visit() jumps to an existing entry for the same path instead of truncating/duplicating; added revisiting_an_earlier_document_restores_its_scroll test. Line scrolling: added Command::ScrollLineUp/Down (Ctrl/Cmd+ArrowUp/Down, since plain arrows already drive NavUp/NavDown) and ui::locate_heading::LineScroll (24px step), documented in docs/USAGE.md and the Shortcuts dialog list. cargo test/clippy/fmt all clean (563 tests).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Scroll position: History::visit now jumps to an existing entry for a revisited document instead of discarding it, so switching away and back restores the previous scroll (new test: revisiting_an_earlier_document_restores_its_scroll). Line scrolling: Ctrl/Cmd+ArrowUp/Down now scroll the preview one line without moving the nav cursor (which plain arrows still do), via a new LineScroll operation mirroring the existing PageScroll. Documented in USAGE.md and the Shortcuts dialog. Verified: cargo test (563 passed), clippy and fmt clean.
+<!-- SECTION:FINAL_SUMMARY:END -->
