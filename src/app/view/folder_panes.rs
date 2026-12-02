@@ -2,7 +2,7 @@
 use crate::app::view::toolbar::tip;
 use crate::app::view::{
     PREVIEW_INSET, TextSetting, docked_margin, gutter_card, inspector_panel, outline_sidebar,
-    overlay_margin, render_markdown,
+    overlay_margin, render_markdown, render_plugin_document,
 };
 use crate::app::{
     ContextTarget, DocumentView, FIND_INPUT, Message, SEARCH_INPUT, State, TOOLBAR_CONTROL_HEIGHT,
@@ -570,6 +570,10 @@ impl State {
                     self.source_editor()
                 } else {
                     match self.document_view {
+                        DocumentView::Preview if doc.kind == DocumentKind::Plugin => {
+                            let elements = doc.plugin.as_ref().map_or(&[][..], |p| &p.elements[..]);
+                            render_plugin_document(elements, self.appearance, self.zoom)
+                        }
                         DocumentView::Preview => {
                             let (items, raw): (&[iced::widget::markdown::Item], &str) = self
                                 .edit

@@ -66,13 +66,17 @@ impl ScanRules {
     }
 
     /// Whether a scan lists `path`: a Markdown file always, a plain-text file only when the
-    /// rules include text, and never one named in `exclude`.
+    /// rules include text, a file a registered `plugin::DocumentPlugin` claims always (task
+    /// #69 — unlike `.txt`, a plugin format is not an opt-in display mode), and never one named
+    /// in `exclude`.
     pub fn lists(&self, path: &Path) -> bool {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if self.exclude.iter().any(|e| e == name) {
             return false;
         }
-        is_markdown_path(path) || (self.include_text && is_text_path(path))
+        is_markdown_path(path)
+            || (self.include_text && is_text_path(path))
+            || crate::plugin::default_registry().resolve(path).is_some()
     }
 
     pub fn ignores(&self, dir_name: &str) -> bool {
@@ -196,6 +200,14 @@ mod tests {
         std::fs::write(root.join("docs/guide.md"), "# guide").unwrap();
         std::fs::write(root.join("node_modules/readme.md"), "# readme").unwrap();
         root
+    }
+
+    #[test]
+    fn a_xit_file_is_listed_even_without_show_text_files() {
+        let root = crate::testutil::scratch_dir("walk-xit");
+        std::fs::write(root.join("tasks.xit"), "[ ] a\n").unwrap();
+        let rules = ScanRules::default();
+        assert!(rules.lists(&root.join("tasks.xit")));
     }
 
     #[test]

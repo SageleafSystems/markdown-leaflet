@@ -167,6 +167,93 @@ pub(crate) fn render_markdown<'a>(
     .into()
 }
 
+/// Renders a `plugin::ParsedDocument`'s elements (task #69), mapping each `SemanticStyle` to a
+/// theme color via `ui::theme::colors` — the plugin never names a color itself. A status run
+/// also gets a short glyph prefix so the five task states stay distinguishable without relying
+/// on color alone (task #69 §3 "Do not rely exclusively on color").
+///
+/// Deliberately simpler than `render_markdown`: no find-in-document or text-selection
+/// integration yet (out of scope for this task's read-only rendering; see `docs/PLUGINS.md`).
+pub(crate) fn render_plugin_document(
+    elements: &[crate::plugin::PluginElement],
+    appearance: Appearance,
+    zoom: f32,
+) -> Element<'_, Message> {
+    use crate::plugin::{PluginElement, SemanticStyle, StatusKind};
+    let colors = theme::colors(appearance);
+    let size = 16.0 * zoom;
+    let style_of = |style: SemanticStyle| -> (iced::Color, bool) {
+        match style {
+            SemanticStyle::Body => (colors.text, false),
+            SemanticStyle::Status(_) | SemanticStyle::GroupHeading => (colors.text, true),
+            SemanticStyle::Priority(_) => (colors.danger, true),
+            SemanticStyle::TagName | SemanticStyle::TagValue => (colors.accent, false),
+            SemanticStyle::DueDate => (colors.warning, false),
+            SemanticStyle::Muted => (colors.text_muted, false),
+            SemanticStyle::Invalid => (colors.danger, false),
+        }
+    };
+    let status_glyph = |kind: StatusKind| -> &'static str {
+        match kind {
+            StatusKind::Open => "○",
+            StatusKind::Ongoing => "◐",
+            StatusKind::Checked => "✓",
+            StatusKind::Obsolete => "✗",
+            StatusKind::InQuestion => "?",
+        }
+    };
+    let mut content: Column<'_, Message> = column![].spacing(4.0);
+    let mut line: row::Row<'_, Message> = row![].spacing(4.0);
+    let mut line_has_content = false;
+    for element in elements {
+        match element {
+            PluginElement::LineBreak => {
+                content = content.push(line);
+                line = row![].spacing(4.0);
+                line_has_content = false;
+            }
+            PluginElement::GroupHeading { text: heading, .. } => {
+                let (color, _) = style_of(SemanticStyle::GroupHeading);
+                content = content.push(
+                    text(heading.clone())
+                        .size(size * 1.15)
+                        .color(color)
+                        .font(fonts::body(FontChoice::default())),
+                );
+                line_has_content = true;
+            }
+            PluginElement::Run {
+                text: run_text,
+                style,
+                ..
+            } => {
+                let (color, emphasize) = style_of(*style);
+                let mut label = text(run_text.clone()).size(size).color(color);
+                if emphasize {
+                    label = label.font(fonts::body(FontChoice::default()));
+                }
+                if let SemanticStyle::Status(kind) = style {
+                    line = line.push(text(status_glyph(*kind)).size(size).color(color));
+                }
+                line = line.push(label);
+                line_has_content = true;
+            }
+        }
+    }
+    if line_has_content {
+        content = content.push(line);
+    }
+    let preview = scrollable(container(content).padding(Padding {
+        top: spacing::units(2.0),
+        right: budget::SCROLLBAR_CLEARANCE,
+        bottom: spacing::units(2.0),
+        left: PREVIEW_INSET,
+    }))
+    .width(Fill)
+    .height(Fill);
+    preview.into()
+}
+
 /// How many sibling `Paragraph`/`Image` items `iced::widget::markdown::parse` produces for a
 /// source paragraph with these segments: one per image (each one drains whatever text precedes
 /// it into its own alt, including any image before it) and, only when the paragraph ends with
