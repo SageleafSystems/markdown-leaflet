@@ -3,16 +3,16 @@ id: TASK-003
 title: >-
   DRAFT: feat(release): Automate cross-platform builds, packaging and GitHub
   Release publishing (gitea #133)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-02T12:31:43Z'
-updated_date: '2026-12-02T16:57:25Z'
+updated_date: '2026-12-02T17:36:17Z'
 labels:
   - Kind/Testing
   - Priority/Critical
 dependencies: []
 type: feature
-ordinal: 3000
+ordinal: 13000
 ---
 
 ## Description
