@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@sean'
 created_date: '2026-12-02T12:31:52Z'
-updated_date: '2026-12-02T17:05:03Z'
+updated_date: '2026-12-02T17:41:45Z'
 labels: []
 dependencies: []
 type: feature
@@ -472,3 +472,9 @@ be a plugin in this task — only kept compatible with a future migration.
   check on Markdown path), confirm opening a malformed `.xit` file doesn't crash and shows
   diagnostics/preserved text.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Implemented plugin/ module (DocumentPlugin trait, PluginRegistry, ParsedDocument/PluginElement/SemanticStyle types) and the first built-in .xit plugin (hand-written parser per Specification v1.1, statuses/priority/tags/due-dates/groups/multiline, invalid input preserved+flagged). Wired into Document::open (registry resolves before falling back to Markdown/Text), ScanRules::lists (folder scans list .xit files), and app::view::document::render_plugin_document (theme-driven semantic styling, no color-only cues). Added tests/fixtures/xit/ and inline unit tests (17 parser/registry tests + 3 integration tests), all passing; 580 total tests pass, cargo clippy clean, cargo fmt applied. Wrote docs/PLUGINS.md and updated docs/ARCHITECTURE.md. Deferred per task scope and documented in PLUGINS.md: dynamic loading, interactions/source-edits, find-in-document and selection support for plugin documents, per-format folder stats bucket.
+<!-- SECTION:NOTES:END -->
