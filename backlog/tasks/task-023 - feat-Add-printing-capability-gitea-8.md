@@ -4,6 +4,7 @@ title: 'feat: Add printing capability (gitea #8)'
 status: To Do
 assignee: []
 created_date: '2026-12-02T12:31:58Z'
+updated_date: '2026-12-02T16:57:27Z'
 labels:
   - Priority/Medium
 dependencies: []
