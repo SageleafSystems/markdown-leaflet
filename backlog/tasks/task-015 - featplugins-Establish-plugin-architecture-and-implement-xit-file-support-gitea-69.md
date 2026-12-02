@@ -4,9 +4,10 @@ title: >-
   feat(plugins): Establish plugin architecture and implement [x]it! file support
   (gitea #69)
 status: In Progress
-assignee: []
+assignee:
+  - '@sean'
 created_date: '2026-12-02T12:31:52Z'
-updated_date: '2026-12-02T16:57:26Z'
+updated_date: '2026-12-02T17:05:03Z'
 labels: []
 dependencies: []
 type: feature
@@ -335,3 +336,139 @@ I have prepared the replacement issue description above, but haven't updated the
 - [ ] #1 A plugin architecture exists for file-format extensions
 - [ ] #2 [x]it! file format is supported as the first plugin
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+# TASK-015: Plugin architecture + [x]it! support
+
+## Context
+
+TASK-015 (gitea #69) asks for a lightweight, Rust-native plugin architecture so the app can
+support file formats beyond Markdown/plain text without coupling their parsing/rendering into
+the core, plus a first built-in plugin for `.xit` task files (see spec links in the task body).
+Plugins must not own UI — they parse and expose semantic tokens; the host renders. The first
+plugin is statically registered, not dynamically loaded. Interactive edits are out of scope;
+this is read-only, theme-aware rendering only.
+
+Today, format dispatch is a closed `DocumentKind` enum (`Markdown`/`Text`) chosen in
+`domain/document.rs` via `domain::walk::is_text_path`/extension lists in `ScanRules`. Markdown
+parsing goes through `iced::widget::markdown::parse` → `Vec<markdown::Item>`, rendered in
+`app/view/document.rs::render_markdown` via `markdown::view_with` + the app's `FindViewer`
+(a custom `markdown::Viewer`). Theming is centralized in `ui/theme.rs::Colors`/`Appearance`.
+Syntax highlighting plumbing lives in `ui/syntax.rs` over `iced::highlighter`. Save/status
+infra (`SaveStatus` in `app/state.rs`, `Document::save` in `domain/document.rs`) is already
+explicitly generalized in a comment to support this task's future needs, though unused by
+read-only `.xit` rendering.
+
+## Approach
+
+### 1. New `src/plugin/` module — plugin architecture
+
+- `plugin/mod.rs` — public trait + registry, re-exported for use by `domain`/`app`.
+- `plugin/metadata.rs` — `PluginMetadata { id: &'static str, name: &'static str, version: &'static str, extensions: &'static [&'static str] }`.
+- `plugin/document.rs` — host-facing parsed-output types:
+  - `PluginElement` — an enum of host-renderable semantic nodes (text run with `SemanticStyle`,
+    group heading, line break, diagnostic marker), each carrying a source byte range
+    (`std::ops::Range<usize>`) for round-tripping, per the "preserve source ranges" requirement.
+  - `SemanticStyle` — format-agnostic style intent (`Status(StatusKind)`, `Priority(u8)`,
+    `TagName`, `TagValue`, `DueDate`, `GroupHeading`, `Muted`, `Invalid`), resolved to actual
+    colors only in the host via `ui::theme::colors`, never hardcoded by the plugin.
+  - `ParsedDocument { elements: Vec<PluginElement>, diagnostics: Vec<Diagnostic> }`.
+  - `Diagnostic { range: Range<usize>, message: String, severity: Severity }` — never blocks
+    rendering (per "report diagnostics without unnecessarily preventing document rendering").
+- `plugin/trait_def.rs` (or inline in `mod.rs`) — the core trait:
+  ```rust
+  pub trait DocumentPlugin: Send + Sync {
+      fn metadata(&self) -> &PluginMetadata;
+      fn parse(&self, source: &str) -> ParsedDocument; // never panics; errors become diagnostics
+  }
+  ```
+  Kept minimal/object-safe (models on the existing `Opener` trait pattern in
+  `platform/opener.rs`). Capabilities are just "parse" for now; future capability flags
+  (interactions, source-edits) are deferred per task scope — note this in the architecture doc
+  rather than stubbing unused trait methods.
+- `plugin/registry.rs` — `PluginRegistry { plugins: Vec<Arc<dyn DocumentPlugin>> }` with
+  `register(&mut self, plugin: Arc<dyn DocumentPlugin>)` and
+  `resolve(&self, path: &Path) -> Option<Arc<dyn DocumentPlugin>>` matching by extension
+  (case-insensitive, mirrors `domain::walk::has_extension`). Built once at startup
+  (`PluginRegistry::with_builtins()` registering the `.xit` plugin) and stored on `State`
+  (or a `OnceLock`/static if simpler — follow whatever avoids threading it through every
+  update fn; check `State` construction in `app/mod.rs::boot`).
+
+### 2. Wire into document loading — `domain/document.rs`
+
+- Extend `DocumentKind` with a `Plugin(PluginMetadata id)` variant or add a sibling
+  `PluginDocument` branch — avoid a big refactor: keep `Document::open` as the single entry
+  point, add an early check "does the registry resolve a plugin for this extension?" before
+  falling into the existing Markdown/Text branches, matching the required fallback behavior.
+- Add `Document::open_with_registry(path, registry: &PluginRegistry)` (or thread the registry
+  through the existing `open`) returning a new `Document` variant that holds
+  `ParsedDocument` + raw source, instead of `Vec<markdown::Item>`.
+- Extend `ScanRules`/`MARKDOWN_EXTENSIONS`-style lists in `domain/walk.rs` with a
+  `plugin_extensions` source so `.xit` files show up in folder scans (reuse
+  `has_extension`).
+
+### 3. Host rendering — `app/view/document.rs` + `ui/`
+
+- Add `render_plugin_document(elements: &[PluginElement], appearance: Appearance) -> Element<Message>`
+  next to `render_markdown`, dispatched from the top-level view when `Document` holds a
+  plugin-parsed variant.
+- Resolve `SemanticStyle` → `iced::Color`/`text::Style` via a small match against
+  `theme::colors(appearance)` (accent for priority, warning/danger as appropriate, text_muted
+  for `Muted`, a distinct non-color cue — e.g. a status glyph/prefix — alongside color for
+  colorblind accessibility, per the "do not rely exclusively on color" requirement).
+- Reuse `ui::syntax`'s pattern of theme-driven styling but do not reuse syntect — `.xit` tokens
+  are produced by the plugin parser directly, not by a generic grammar.
+
+### 4. `.xit` plugin implementation — `src/plugin/xit/`
+
+- `plugin/xit/mod.rs` — `XitPlugin` implementing `DocumentPlugin`; `metadata()` returns
+  `extensions: &["xit"]`.
+- `plugin/xit/parser.rs` — hand-written line-oriented parser per the spec (no new crate
+  dependency needed; format is simple enough for a direct parser, consistent with the
+  "specification-aware parsing" requirement and the codebase's existing preference for direct
+  implementations over heavy deps). Produces `ParsedDocument`:
+  - Task lines: status bracket (`[ ]`/`[@]`/`[x]`/`[~]`/`[?]`), priority (`!`/`!!`/`!!!` with
+    dot padding), inline tags (`#name`, `#name=value`, quoted values), due dates (`-> ...`
+    day/week/month/quarter/year forms per spec), multiline indented continuation.
+  - Blank-line-separated groups → `GroupHeading` elements.
+  - Anything not matching becomes preserved-but-unstyled text plus a `Diagnostic`.
+  - UTF-8 handled naturally via `&str`/`char_indices`; byte ranges kept correct.
+- `plugin/xit/tests.rs` or inline `mod tests` (match repo convention) covering: all 5 statuses,
+  priority variants, tag/quoted-value parsing, each due-date granularity, groups, multiline
+  descriptions, malformed/invalid lines, UTF-8 content.
+- `tests/fixtures/xit/` — representative fixtures (basic.xit, all-statuses.xit, priorities.xit,
+  tags.xit, due-dates.xit, groups-multiline.xit, malformed.xit, unicode.xit), mirroring
+  `tests/fixtures/<feature>/` convention.
+
+### 5. Documentation deliverables
+
+- `docs/PLUGINS.md` (new) — architecture spec: trait definitions, ownership/error-handling/
+  lifecycle conventions, how `.xit` demonstrates them, how to add a future plugin, and which
+  capabilities (dynamic loading, interactions, source edits) are deferred and why.
+- Update `docs/ARCHITECTURE.md`'s module table with a `plugin/` row and a "Where to change
+  behavior" note for "support a new file format."
+- Per deliverable #6, the Gitea issue description update is a manual follow-up for the user,
+  not something to automate here (no Gitea MCP/tool access confirmed) — flag this in the final
+  summary rather than attempting it.
+
+### Explicitly out of scope (per task §8)
+
+Dynamic/WASM loading, third-party plugins, plugin marketplace/enable-UI, plugin access to app
+internals, custom plugin-owned widgets, `.xit` editing/interactive status changes, filtering/
+sorting/search, due-date reminders, cross-document aggregation. Markdown is *not* migrated to
+be a plugin in this task — only kept compatible with a future migration.
+
+## Verification
+
+- `cargo test` — new unit tests for `plugin::xit::parser` (status/priority/tags/dates/groups/
+  malformed/UTF-8) and `plugin::registry` (resolve/fallback), plus any existing
+  `domain::document`/`domain::walk` tests updated for the new dispatch branch.
+- `cargo build` / `cargo clippy` clean.
+- Manual run: `cargo run`, open a `.xit` fixture file from the folder view, confirm it renders
+  (not as raw text, not converted to Markdown), toggle light/dark theme and confirm contrast/
+  status distinction holds, confirm an existing `.md` file still renders unchanged (regression
+  check on Markdown path), confirm opening a malformed `.xit` file doesn't crash and shows
+  diagnostics/preserved text.
+<!-- SECTION:PLAN:END -->
