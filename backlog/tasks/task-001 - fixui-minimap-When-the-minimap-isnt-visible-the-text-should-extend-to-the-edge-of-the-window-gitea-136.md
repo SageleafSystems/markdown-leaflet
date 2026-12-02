@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@sean'
 created_date: '2026-12-02T12:31:41Z'
-updated_date: '2026-12-02T21:29:22Z'
+updated_date: '2026-12-02T21:39:16Z'
 labels: []
 dependencies: []
 type: bug
@@ -28,5 +28,17 @@ Currently, the minimap disappear and leaves a gap.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 When the minimap is hidden, the rendered text extends to fill the freed space to the window edge
+- [x] #1 When the minimap is hidden, the rendered text extends to fill the freed space to the window edge
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Trace why reserve_right (text inset) and the minimap strip's own visibility (with_minimap) used different conditions. 2. Add State::minimap_visible() combining config.preview.minimap, geometry overflow, and non-empty blocks. 3. Use it for both the text's reserve_right and whether with_minimap draws the strip at all.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Root cause: reserve_right only checked config.preview.minimap (the setting), while with_minimap's own 'scrolls' check also required content_height > viewport_height and non-empty blocks. When the minimap had nothing to show, the text still reserved minimap::WIDTH, leaving a gap. Fixed by factoring both call sites onto one State::minimap_visible() predicate (src/app/view/folder_panes.rs). cargo test/clippy/fmt all clean.
+<!-- SECTION:NOTES:END -->
