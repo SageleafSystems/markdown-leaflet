@@ -3,15 +3,15 @@ id: TASK-015
 title: >-
   feat(plugins): Establish plugin architecture and implement [x]it! file support
   (gitea #69)
-status: In Progress
+status: Done
 assignee:
   - '@sean'
 created_date: '2026-12-02T12:31:52Z'
-updated_date: '2026-12-02T17:58:42Z'
+updated_date: '2026-12-02T21:27:40Z'
 labels: []
 dependencies: []
 type: feature
-ordinal: 15000
+ordinal: 6000
 ---
 
 ## Description

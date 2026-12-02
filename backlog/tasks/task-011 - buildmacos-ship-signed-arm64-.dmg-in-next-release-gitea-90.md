@@ -1,14 +1,14 @@
 ---
 id: TASK-011
 title: 'build(macos): ship signed arm64 .dmg in next release (gitea #90)'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-02T12:31:49Z'
-updated_date: '2026-12-02T16:57:26Z'
+updated_date: '2026-12-02T21:36:19Z'
 labels: []
 dependencies: []
 type: task
-ordinal: 11000
+ordinal: 12500
 ---
 
 ## Description
