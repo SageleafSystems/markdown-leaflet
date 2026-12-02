@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@sean'
 created_date: '2026-12-02T12:31:52Z'
-updated_date: '2026-12-02T17:41:45Z'
+updated_date: '2026-12-02T17:58:42Z'
 labels: []
 dependencies: []
 type: feature
@@ -335,6 +335,7 @@ I have prepared the replacement issue description above, but haven't updated the
 <!-- AC:BEGIN -->
 - [ ] #1 A plugin architecture exists for file-format extensions
 - [ ] #2 [x]it! file format is supported as the first plugin
+- [ ] #3 Interactive .xit status edits: left-click cycles status, right-click menu sets a specific status, both persisted via the existing save infrastructure
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -477,4 +478,6 @@ be a plugin in this task — only kept compatible with a future migration.
 
 <!-- SECTION:NOTES:BEGIN -->
 Implemented plugin/ module (DocumentPlugin trait, PluginRegistry, ParsedDocument/PluginElement/SemanticStyle types) and the first built-in .xit plugin (hand-written parser per Specification v1.1, statuses/priority/tags/due-dates/groups/multiline, invalid input preserved+flagged). Wired into Document::open (registry resolves before falling back to Markdown/Text), ScanRules::lists (folder scans list .xit files), and app::view::document::render_plugin_document (theme-driven semantic styling, no color-only cues). Added tests/fixtures/xit/ and inline unit tests (17 parser/registry tests + 3 integration tests), all passing; 580 total tests pass, cargo clippy clean, cargo fmt applied. Wrote docs/PLUGINS.md and updated docs/ARCHITECTURE.md. Deferred per task scope and documented in PLUGINS.md: dynamic loading, interactions/source-edits, find-in-document and selection support for plugin documents, per-format folder stats bucket.
+
+Scope expanded at user's request beyond the original spec: .xit now renders in the bundled monospace font (not the proportional body font), and interactive status edits ARE included (left-click cycles through all 5 statuses; right-click opens a menu to set one directly), reusing the existing checkbox save/footer-status infrastructure. DocumentPlugin gained cycle_status/set_status (default None). 591 tests pass, clippy clean, fmt applied. docs/PLUGINS.md updated accordingly.
 <!-- SECTION:NOTES:END -->
