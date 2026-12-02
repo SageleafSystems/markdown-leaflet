@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-02T12:31:54Z'
+updated_date: '2026-12-02T16:57:27Z'
 labels: []
 dependencies: []
 type: feature
@@ -15,7 +16,15 @@ ordinal: 18000
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Migrated from git.sageleafsystems.com/SageleafSystems/markdown-leaflet#26. Allow users to open multiple folders as tabs.
+Migrated from git.sageleafsystems.com/SageleafSystems/markdown-leaflet#26.
+
+This feat allows users to open multiple folders as tabs
+
+- each tab should have it's own "home" folder
+- tabs should be hidden when only one folder is active
+- tabs are shown when more than one is open
+
+<img width="1204" alt="image" src="attachments/7814d4b9-a67a-4e0e-84ba-82e93d212004">
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
