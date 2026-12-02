@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@sean'
 created_date: '2026-12-02T12:31:41Z'
-updated_date: '2026-12-02T21:39:26Z'
+updated_date: '2026-12-02T21:56:35Z'
 labels: []
 dependencies: []
 type: bug
@@ -41,6 +41,8 @@ Currently, the minimap disappear and leaves a gap.
 
 <!-- SECTION:NOTES:BEGIN -->
 Root cause: reserve_right only checked config.preview.minimap (the setting), while with_minimap's own 'scrolls' check also required content_height > viewport_height and non-empty blocks. When the minimap had nothing to show, the text still reserved minimap::WIDTH, leaving a gap. Fixed by factoring both call sites onto one State::minimap_visible() predicate (src/app/view/folder_panes.rs). cargo test/clippy/fmt all clean.
+
+Follow-up: coupling reserve_right to minimap.geometry introduced a regression — clear_minimap() zeroed content_height/viewport_height on every document load, which minimap_visible() read as 'nothing to show' until the next debounced measurement (~80ms later). During that window the text rendered full-width, so a scroll restore (TASK-002) applied against the wrong layout and then got reflowed out from under it once the real measurement landed. Fixed clear_minimap() to keep content_height/viewport_height/track_height as a sticky guess across a load, only resetting offset and blocks.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
