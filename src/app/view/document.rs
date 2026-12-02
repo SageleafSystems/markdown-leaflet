@@ -167,21 +167,27 @@ pub(crate) fn render_markdown<'a>(
     .into()
 }
 
-/// Renders a `plugin::ParsedDocument`'s elements (task #69), mapping each `SemanticStyle` to a
-/// theme color via `ui::theme::colors` — the plugin never names a color itself. A status run
-/// also gets a short glyph prefix so the five task states stay distinguishable without relying
-/// on color alone (task #69 §3 "Do not rely exclusively on color").
+/// Renders a `plugin::ParsedDocument`'s elements (task #69) in the bundled monospace face —
+/// a plain-text task format reads better with aligned columns than with a proportional body
+/// font — mapping each `SemanticStyle` to a theme color via `ui::theme::colors` (the plugin
+/// never names a color itself). A status run also gets a short glyph prefix so the five task
+/// states stay distinguishable without relying on color alone (task #69 §3 "Do not rely
+/// exclusively on color"), and is clickable: left click cycles it to the plugin's next status
+/// (`Message::PluginStatusCycled`), right click opens a menu to set a specific one
+/// (`Message::PluginStatusMenuRequested`/`PluginStatusSet`).
 ///
-/// Deliberately simpler than `render_markdown`: no find-in-document or text-selection
-/// integration yet (out of scope for this task's read-only rendering; see `docs/PLUGINS.md`).
+/// Deliberately simpler than `render_markdown` otherwise: no find-in-document or text-selection
+/// integration yet (see `docs/PLUGINS.md`).
 pub(crate) fn render_plugin_document(
     elements: &[crate::plugin::PluginElement],
     appearance: Appearance,
     zoom: f32,
 ) -> Element<'_, Message> {
     use crate::plugin::{PluginElement, SemanticStyle, StatusKind};
+    use crate::ui::anchor_area::AnchorArea;
     let colors = theme::colors(appearance);
     let size = 16.0 * zoom;
+    let mono = fonts::mono();
     let style_of = |style: SemanticStyle| -> (iced::Color, bool) {
         match style {
             SemanticStyle::Body => (colors.text, false),
@@ -205,7 +211,7 @@ pub(crate) fn render_plugin_document(
     let mut content: Column<'_, Message> = column![].spacing(4.0);
     let mut line: row::Row<'_, Message> = row![].spacing(4.0);
     let mut line_has_content = false;
-    for element in elements {
+    for (index, element) in elements.iter().enumerate() {
         match element {
             PluginElement::LineBreak => {
                 content = content.push(line);
@@ -218,7 +224,7 @@ pub(crate) fn render_plugin_document(
                     text(heading.clone())
                         .size(size * 1.15)
                         .color(color)
-                        .font(fonts::body(FontChoice::default())),
+                        .font(mono),
                 );
                 line_has_content = true;
             }
@@ -228,12 +234,20 @@ pub(crate) fn render_plugin_document(
                 ..
             } => {
                 let (color, emphasize) = style_of(*style);
-                let mut label = text(run_text.clone()).size(size).color(color);
+                let mut label = text(run_text.clone()).size(size).color(color).font(mono);
                 if emphasize {
-                    label = label.font(fonts::body(FontChoice::default()));
+                    label = label.font(mono);
                 }
                 if let SemanticStyle::Status(kind) = style {
-                    line = line.push(text(status_glyph(*kind)).size(size).color(color));
+                    let kind = *kind;
+                    let glyph: Element<'_, Message> =
+                        text(status_glyph(kind)).size(size).color(color).into();
+                    let clickable =
+                        AnchorArea::new(glyph, move |_bounds| Message::PluginStatusCycled(index));
+                    let clickable = AnchorArea::on_right_press(clickable, move |bounds| {
+                        Message::PluginStatusMenuRequested(index, kind, bounds)
+                    });
+                    line = line.push(clickable);
                 }
                 line = line.push(label);
                 line_has_content = true;

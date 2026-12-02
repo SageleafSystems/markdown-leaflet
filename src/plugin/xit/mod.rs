@@ -4,7 +4,8 @@
 
 mod parser;
 
-use crate::plugin::{DocumentPlugin, ParsedDocument, PluginMetadata};
+use crate::plugin::{DocumentPlugin, ParsedDocument, PluginMetadata, StatusKind};
+use std::ops::Range;
 
 pub const METADATA: PluginMetadata = PluginMetadata {
     id: "xit",
@@ -22,6 +23,19 @@ impl DocumentPlugin for XitPlugin {
 
     fn parse(&self, source: &str) -> ParsedDocument {
         parser::parse(source)
+    }
+
+    fn cycle_status(&self, source: &str, range: Range<usize>) -> Option<(Range<usize>, String)> {
+        parser::cycle_status(source, range)
+    }
+
+    fn set_status(
+        &self,
+        source: &str,
+        range: Range<usize>,
+        status: StatusKind,
+    ) -> Option<(Range<usize>, String)> {
+        parser::set_status(source, range, status)
     }
 }
 

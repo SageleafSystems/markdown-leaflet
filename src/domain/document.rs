@@ -254,6 +254,58 @@ impl Document {
         true
     }
 
+    /// Advances the `element`th `plugin::PluginElement::Run` (an index into
+    /// `self.plugin`'s elements) to its plugin's next status, if it is one, and reparses so
+    /// `self.plugin` stays in sync with the edited `raw`. `false` (nothing changed) when this
+    /// is not a plugin document, `element` is out of range or not a status, or the plugin has
+    /// no interactive status for it (`DocumentPlugin::cycle_status`'s default).
+    pub fn cycle_plugin_status(&mut self, element: usize) -> bool {
+        self.edit_plugin_status(element, |registered_plugin, source, range| {
+            registered_plugin.cycle_status(source, range)
+        })
+    }
+
+    /// Like [`cycle_plugin_status`](Self::cycle_plugin_status), but sets a specific status
+    /// rather than advancing to the next one (the host's right-click "set status" menu).
+    pub fn set_plugin_status(&mut self, element: usize, status: crate::plugin::StatusKind) -> bool {
+        self.edit_plugin_status(element, move |registered_plugin, source, range| {
+            registered_plugin.set_status(source, range, status)
+        })
+    }
+
+    fn edit_plugin_status(
+        &mut self,
+        element: usize,
+        edit: impl FnOnce(
+            &dyn crate::plugin::DocumentPlugin,
+            &str,
+            std::ops::Range<usize>,
+        ) -> Option<(std::ops::Range<usize>, String)>,
+    ) -> bool {
+        if self.kind != DocumentKind::Plugin {
+            return false;
+        }
+        let Some(crate::plugin::PluginElement::Run {
+            style: crate::plugin::SemanticStyle::Status(_),
+            range,
+            ..
+        }) = self.plugin.as_ref().and_then(|p| p.elements.get(element))
+        else {
+            return false;
+        };
+        let range = range.clone();
+        let Some(registered_plugin) = crate::plugin::default_registry().resolve(&self.path) else {
+            return false;
+        };
+        let Some((edit_range, replacement)) = edit(registered_plugin.as_ref(), &self.raw, range)
+        else {
+            return false;
+        };
+        self.raw.replace_range(edit_range, &replacement);
+        self.plugin = Some(registered_plugin.parse(&self.raw));
+        true
+    }
+
     /// The mtime this document was last read at, so a write can refuse to overwrite a file that
     /// changed on disk since (`app::update::tasks`).
     pub fn mtime(&self) -> Option<std::time::SystemTime> {
@@ -655,6 +707,61 @@ mod tests {
         let doc = Document::open_with_registry(path, &registry).unwrap();
         assert_eq!(doc.kind, DocumentKind::Markdown);
         assert!(doc.plugin.is_none());
+    }
+
+    #[test]
+    fn cycling_a_xit_status_edits_raw_and_reparses_in_place() {
+        let dir = crate::testutil::scratch_dir("xit-cycle");
+        let path = dir.join("a.xit");
+        std::fs::write(&path, "[ ] a\n").unwrap();
+        let mut doc = Document::open(path).unwrap();
+        let status_element = doc
+            .plugin
+            .as_ref()
+            .unwrap()
+            .elements
+            .iter()
+            .position(|e| {
+                matches!(
+                    e,
+                    crate::plugin::PluginElement::Run {
+                        style: crate::plugin::SemanticStyle::Status(_),
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        assert!(doc.cycle_plugin_status(status_element));
+        assert_eq!(doc.raw, "[@] a\n", "Open -> Ongoing");
+        assert!(doc.cycle_plugin_status(status_element));
+        assert_eq!(doc.raw, "[x] a\n", "Ongoing -> Checked");
+    }
+
+    #[test]
+    fn setting_a_xit_status_writes_the_requested_status() {
+        let dir = crate::testutil::scratch_dir("xit-set");
+        let path = dir.join("a.xit");
+        std::fs::write(&path, "[ ] a\n").unwrap();
+        let mut doc = Document::open(path).unwrap();
+        assert!(doc.set_plugin_status(0, crate::plugin::StatusKind::Obsolete));
+        assert_eq!(doc.raw, "[~] a\n");
+    }
+
+    #[test]
+    fn an_out_of_range_or_non_status_element_changes_nothing() {
+        let dir = crate::testutil::scratch_dir("xit-oob");
+        let path = dir.join("a.xit");
+        std::fs::write(&path, "[ ] a\n").unwrap();
+        let mut doc = Document::open(path).unwrap();
+        let before = doc.raw.clone();
+        assert!(!doc.cycle_plugin_status(999));
+        assert_eq!(doc.raw, before);
+    }
+
+    #[test]
+    fn a_markdown_document_has_no_plugin_status_to_edit() {
+        let mut doc = Document::open(fixture("simple.md")).unwrap();
+        assert!(!doc.cycle_plugin_status(0));
     }
 
     #[test]

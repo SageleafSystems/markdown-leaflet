@@ -123,14 +123,7 @@ fn checkbox(line: &str) -> Option<(StatusKind, usize)> {
     if bytes.len() < 3 || bytes[0] != b'[' || bytes[2] != b']' {
         return None;
     }
-    let status = match bytes[1] {
-        b' ' => StatusKind::Open,
-        b'x' => StatusKind::Checked,
-        b'@' => StatusKind::Ongoing,
-        b'~' => StatusKind::Obsolete,
-        b'?' => StatusKind::InQuestion,
-        _ => return None,
-    };
+    let status = status_of_char(bytes[1] as char)?;
     if bytes.len() == 3 {
         return Some((status, 3));
     }
@@ -140,6 +133,71 @@ fn checkbox(line: &str) -> Option<(StatusKind, usize)> {
         return None;
     }
     Some((status, 3))
+}
+
+/// The one checkbox character each status is spelled with — the single source both parsing
+/// (`checkbox`) and editing (`cycle_status`/`set_status`) read from, so the two can never drift.
+fn status_char(status: StatusKind) -> char {
+    match status {
+        StatusKind::Open => ' ',
+        StatusKind::Checked => 'x',
+        StatusKind::Ongoing => '@',
+        StatusKind::Obsolete => '~',
+        StatusKind::InQuestion => '?',
+    }
+}
+
+fn status_of_char(c: char) -> Option<StatusKind> {
+    match c {
+        ' ' => Some(StatusKind::Open),
+        'x' => Some(StatusKind::Checked),
+        '@' => Some(StatusKind::Ongoing),
+        '~' => Some(StatusKind::Obsolete),
+        '?' => Some(StatusKind::InQuestion),
+        _ => None,
+    }
+}
+
+/// The order a click cycles through: every status reachable, Open last so cycling never gets
+/// stuck away from where a new task usually starts.
+pub(super) fn next_status(status: StatusKind) -> StatusKind {
+    match status {
+        StatusKind::Open => StatusKind::Ongoing,
+        StatusKind::Ongoing => StatusKind::Checked,
+        StatusKind::Checked => StatusKind::Obsolete,
+        StatusKind::Obsolete => StatusKind::InQuestion,
+        StatusKind::InQuestion => StatusKind::Open,
+    }
+}
+
+/// Replaces the status character inside a `[c]` checkbox range with `status`'s character,
+/// returning the range to replace in `source` (always `range` itself) and its replacement text.
+/// `None` if `range` is not a well-formed checkbox in `source` (e.g. stale after an edit the
+/// caller raced).
+fn with_status(
+    source: &str,
+    range: Range<usize>,
+    status: StatusKind,
+) -> Option<(Range<usize>, String)> {
+    let text = source.get(range.clone())?;
+    let bytes = text.as_bytes();
+    if bytes.len() != 3 || bytes[0] != b'[' || bytes[2] != b']' {
+        return None;
+    }
+    Some((range, format!("[{}]", status_char(status))))
+}
+
+pub(super) fn cycle_status(source: &str, range: Range<usize>) -> Option<(Range<usize>, String)> {
+    let current = status_of_char(*source.get(range.clone())?.as_bytes().get(1)? as char)?;
+    with_status(source, range, next_status(current))
+}
+
+pub(super) fn set_status(
+    source: &str,
+    range: Range<usize>,
+    status: StatusKind,
+) -> Option<(Range<usize>, String)> {
+    with_status(source, range, status)
 }
 
 fn parse_item(
@@ -479,6 +537,52 @@ fn digits(s: &str, at: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn status_range(source: &str) -> Range<usize> {
+        let doc = parse(source);
+        doc.elements
+            .iter()
+            .find_map(|e| match e {
+                PluginElement::Run {
+                    style: SemanticStyle::Status(_),
+                    range,
+                    ..
+                } => Some(range.clone()),
+                _ => None,
+            })
+            .expect("a status run")
+    }
+
+    #[test]
+    fn cycling_goes_through_every_status_and_back_to_open() {
+        let source = "[ ] a\n";
+        let mut current = source.to_string();
+        let expected = ["@", "x", "~", "?", " "];
+        for want in expected {
+            let range = status_range(&current);
+            let (edit_range, replacement) = cycle_status(&current, range).unwrap();
+            current.replace_range(edit_range, &replacement);
+            assert_eq!(&current[1..2], want);
+        }
+        assert_eq!(current, source, "a full cycle returns to the start");
+    }
+
+    #[test]
+    fn set_status_writes_the_requested_status_directly() {
+        let source = "[ ] a\n";
+        let range = status_range(source);
+        let (edit_range, replacement) = set_status(source, range, StatusKind::Obsolete).unwrap();
+        let mut edited = source.to_string();
+        edited.replace_range(edit_range, &replacement);
+        assert_eq!(edited, "[~] a\n");
+    }
+
+    #[test]
+    fn a_stale_range_is_refused_rather_than_corrupting_the_source() {
+        // A range that no longer points at a checkbox (e.g. the document changed underneath).
+        assert!(cycle_status("not a checkbox", 0..3).is_none());
+        assert!(set_status("not a checkbox", 0..3, StatusKind::Open).is_none());
+    }
 
     fn runs(doc: &ParsedDocument) -> Vec<(&str, SemanticStyle)> {
         doc.elements

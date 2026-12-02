@@ -77,6 +77,11 @@ impl State {
                 self.menus.context = Some(dropdown(bounds, open_entries()));
                 Task::none()
             }
+            Message::PluginStatusMenuRequested(element, current, bounds) => {
+                self.menus.context =
+                    Some(dropdown(bounds, plugin_status_entries(element, current)));
+                Task::none()
+            }
             Message::OpenDocumentActionsDropdown(bounds) => {
                 let Some(doc) = self.current_document() else {
                     return Task::none();
@@ -435,6 +440,29 @@ fn dropdown(bounds: iced::Rectangle, entries: Vec<ContextEntry>) -> ContextMenu 
         anchor_right: Some(bounds.x + bounds.width),
         entries,
     }
+}
+
+/// Right-click on a `.xit` status run: one row per status, checked on whichever is current, so
+/// a status can be set directly instead of cycled to (task #69).
+fn plugin_status_entries(element: usize, current: crate::plugin::StatusKind) -> Vec<ContextEntry> {
+    use crate::plugin::StatusKind;
+    [
+        (StatusKind::Open, "Open"),
+        (StatusKind::Ongoing, "Ongoing"),
+        (StatusKind::Checked, "Checked"),
+        (StatusKind::Obsolete, "Obsolete"),
+        (StatusKind::InQuestion, "In question"),
+    ]
+    .into_iter()
+    .map(|(status, label)| ContextEntry::Item {
+        label: label.into(),
+        icon: None,
+        shortcut: None,
+        checked: status == current,
+        message: Some(Message::PluginStatusSet(element, status)),
+        info: None,
+    })
+    .collect()
 }
 
 /// The toolbar's Open With dropdown: one row per editor.
@@ -812,6 +840,26 @@ mod tests {
                 ContextEntry::Divider => ("—", false),
             })
             .collect()
+    }
+
+    #[test]
+    fn plugin_status_menu_lists_every_status_and_checks_the_current_one() {
+        let entries = plugin_status_entries(3, crate::plugin::StatusKind::Obsolete);
+        assert_eq!(
+            labels(&entries),
+            vec![
+                ("Open", true),
+                ("Ongoing", true),
+                ("Checked", true),
+                ("Obsolete", true),
+                ("In question", true),
+            ]
+        );
+        let checked: Vec<bool> = entries
+            .iter()
+            .map(|e| matches!(e, ContextEntry::Item { checked: true, .. }))
+            .collect();
+        assert_eq!(checked, vec![false, false, false, true, false]);
     }
 
     #[test]
