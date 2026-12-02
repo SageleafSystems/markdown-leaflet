@@ -30,7 +30,9 @@ mod panels;
 mod recent;
 mod toolbar;
 
-pub(crate) use document::{PREVIEW_INSET, TextSetting, render_markdown};
+pub(crate) use document::{
+    PREVIEW_INSET, TextSetting, plugin_leaf_texts, render_markdown, render_plugin_document,
+};
 pub(crate) use folder_panes::search_bar;
 pub(crate) use gutters::{docked_margin, gutter_card, overlay_margin};
 pub(crate) use panels::{inspector_panel, outline_sidebar};

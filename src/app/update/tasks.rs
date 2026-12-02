@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Task-list checkbox toggles and the write they persist to disk (issue #68). Writes are
-//! serialized per document: a toggle that arrives while one is already in flight only marks it
-//! dirty, and the in-flight write's completion re-fires with the latest text, so rapid toggles
-//! are coalesced rather than lost or racing each other.
+//! Checkbox-style toggles (Markdown task lists, issue #68; `.xit` statuses, task #69) and the
+//! write they persist to disk. Writes are serialized per document: a toggle that arrives while
+//! one is already in flight only marks it dirty, and the in-flight write's completion re-fires
+//! with the latest text, so rapid toggles are coalesced rather than lost or racing each other.
 
 use crate::app::message::SavedDocument;
 use crate::app::{Message, Mode, SaveStatus, State};
@@ -17,6 +17,12 @@ impl State {
         match message {
             Message::TaskToggled(id) => self.task_toggled(id),
             Message::DocumentSaved(path, saved) => self.document_saved(path, saved),
+            Message::PluginStatusCycled(element) => {
+                self.plugin_status_edited(move |doc| doc.cycle_plugin_status(element))
+            }
+            Message::PluginStatusSet(element, status) => {
+                self.plugin_status_edited(move |doc| doc.set_plugin_status(element, status))
+            }
             _ => Task::none(),
         }
     }
@@ -36,6 +42,36 @@ impl State {
             return Task::none();
         }
         if !doc.toggle_task(id) {
+            return Task::none();
+        }
+        if self.nav.write_in_flight {
+            self.nav.write_dirty = true;
+            return Task::none();
+        }
+        let (path, raw, mtime) = (doc.path.clone(), doc.raw.clone(), doc.mtime());
+        self.spawn_save(path, raw, mtime)
+    }
+
+    /// Applies a `.xit` status edit (cycle or set-to) and saves it, exactly the way
+    /// `task_toggled` applies a Markdown checkbox edit: the edit closure reports whether
+    /// anything actually changed, since a stale element index or a read-only plugin edit
+    /// method both mean "nothing to save" rather than an error.
+    fn plugin_status_edited(
+        &mut self,
+        edit: impl FnOnce(&mut crate::domain::document::Document) -> bool,
+    ) -> Task<Message> {
+        let Mode::Folder {
+            selected: Some(doc),
+            ..
+        } = &mut self.mode
+        else {
+            return Task::none();
+        };
+        if doc.read_only {
+            self.save_status = Some(SaveStatus::ReadOnly);
+            return Task::none();
+        }
+        if !edit(doc) {
             return Task::none();
         }
         if self.nav.write_in_flight {
@@ -245,5 +281,82 @@ mod tests {
             SavedDocument::ready(Ok(SystemTime::now())),
         ));
         assert!(state.save_status.is_none());
+    }
+
+    #[test]
+    fn cycling_a_xit_status_edits_and_saves_it() {
+        let dir = crate::testutil::scratch_dir("tasks-xit-cycle");
+        let (mut state, path) = open_doc(&dir, "a.xit", "[ ] a\n");
+        let element = status_element_index(&state);
+        let _ = state.update(Message::PluginStatusCycled(element));
+        assert!(state.nav.write_in_flight);
+        assert_eq!(state.save_status, Some(SaveStatus::Saving));
+        assert!(doc_raw(&state).starts_with("[@]"), "Open -> Ongoing");
+        let mtime = fs::metadata(&path).unwrap().modified().unwrap();
+        let _ = state.update(Message::DocumentSaved(
+            path,
+            SavedDocument::ready(Ok(mtime)),
+        ));
+        assert_eq!(state.save_status, Some(SaveStatus::Saved("a.xit".into())));
+    }
+
+    #[test]
+    fn setting_a_xit_status_from_the_menu_edits_and_saves_it() {
+        let dir = crate::testutil::scratch_dir("tasks-xit-set");
+        let (mut state, _path) = open_doc(&dir, "a.xit", "[ ] a\n");
+        let element = status_element_index(&state);
+        let _ = state.update(Message::PluginStatusSet(
+            element,
+            crate::plugin::StatusKind::Obsolete,
+        ));
+        assert!(doc_raw(&state).starts_with("[~]"));
+    }
+
+    #[test]
+    fn a_read_only_xit_file_is_rejected_without_writing() {
+        let dir = crate::testutil::scratch_dir("tasks-xit-readonly");
+        let path = dir.join("a.xit");
+        fs::write(&path, "[ ] a\n").unwrap();
+        let mut perms = fs::metadata(&path).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&path, perms).unwrap();
+        let doc = Document::open(path.clone()).unwrap();
+        assert!(doc.read_only);
+        let mut state = State::blank();
+        state.mode = Mode::Folder {
+            root: dir.to_path_buf(),
+            files: vec![path],
+            query: String::new(),
+            selected: Some(doc),
+        };
+        let before = doc_raw(&state);
+        let _ = state.update(Message::PluginStatusCycled(0));
+        assert_eq!(state.save_status, Some(SaveStatus::ReadOnly));
+        assert_eq!(doc_raw(&state), before);
+    }
+
+    fn status_element_index(state: &State) -> usize {
+        let Mode::Folder {
+            selected: Some(doc),
+            ..
+        } = &state.mode
+        else {
+            panic!("expected a selected document");
+        };
+        doc.plugin
+            .as_ref()
+            .unwrap()
+            .elements
+            .iter()
+            .position(|e| {
+                matches!(
+                    e,
+                    crate::plugin::PluginElement::Run {
+                        style: crate::plugin::SemanticStyle::Status(_),
+                        ..
+                    }
+                )
+            })
+            .unwrap()
     }
 }
