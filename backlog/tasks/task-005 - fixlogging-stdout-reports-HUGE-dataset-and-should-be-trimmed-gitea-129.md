@@ -1,14 +1,14 @@
 ---
 id: TASK-005
 title: 'fix(logging): stdout reports HUGE dataset and should be trimmed (gitea #129)'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-02T12:31:44Z'
-updated_date: '2026-12-02T16:57:25Z'
+updated_date: '2026-12-02T21:35:50Z'
 labels: []
 dependencies: []
 type: bug
-ordinal: 5000
+ordinal: 3000
 ---
 
 ## Description
