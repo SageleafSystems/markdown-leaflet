@@ -375,7 +375,7 @@ mod tests {
             Modifiers::CTRL,
             false,
         );
-        assert_eq!(state.selected_text().as_deref(), Some("Title\nBody text"));
+        assert_eq!(state.selected_text().as_deref(), Some("Title\n\nBody text"));
     }
 
     #[test]
@@ -427,7 +427,7 @@ mod tests {
             BlockId { item: 0, leaf: 0 },
             2,
         ));
-        assert_eq!(state.selected_text().as_deref(), Some("tle\nBody"));
+        assert_eq!(state.selected_text().as_deref(), Some("tle\n\nBody"));
     }
 
     #[test]
