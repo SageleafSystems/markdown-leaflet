@@ -21,6 +21,7 @@
 | Rename selected file or folder | F2                      |
 | Move selected file or folder to Trash | Delete or Ctrl/⌘ Backspace |
 | Scroll preview a page       | Page Up / Page Down         |
+| Scroll preview a line       | Ctrl/⌘ ↑ / Ctrl/⌘ ↓          |
 | Select all preview text     | Ctrl/⌘ A                   |
 | Copy selected text          | Ctrl/⌘ C or Ctrl Insert     |
 | Find the selected text      | Ctrl/⌘ E                   |

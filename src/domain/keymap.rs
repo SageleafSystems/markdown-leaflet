@@ -61,6 +61,10 @@ pub enum Command {
     HistoryForward,
     ScrollPageUp,
     ScrollPageDown,
+    /// Scroll the preview up one line, without moving the nav cursor.
+    ScrollLineUp,
+    /// Scroll the preview down one line, without moving the nav cursor.
+    ScrollLineDown,
     /// Grow the preview/source text one step (issue #76).
     ZoomIn,
     /// Shrink the preview/source text one step.
@@ -652,6 +656,20 @@ pub fn defaults() -> &'static [Binding] {
             "Scroll down a page",
         ),
         binding(
+            ScrollLineUp,
+            Chord::primary(ArrowUp),
+            View,
+            Group::Navigation,
+            "Scroll up a line",
+        ),
+        binding(
+            ScrollLineDown,
+            Chord::primary(ArrowDown),
+            View,
+            Group::Navigation,
+            "Scroll down a line",
+        ),
+        binding(
             ZoomIn,
             Chord::primary(Char('=')),
             Global,
@@ -861,6 +879,14 @@ fn usage_doc_rows() -> Vec<(&'static str, String)> {
                 "{} / {}",
                 chord(Command::ScrollPageUp).display_combined(),
                 chord(Command::ScrollPageDown).display_combined()
+            ),
+        ),
+        (
+            "Scroll preview a line",
+            format!(
+                "{} / {}",
+                chord(Command::ScrollLineUp).display_combined(),
+                chord(Command::ScrollLineDown).display_combined()
             ),
         ),
         (

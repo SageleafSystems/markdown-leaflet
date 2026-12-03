@@ -102,6 +102,51 @@ impl iced::advanced::widget::Operation for PageScroll {
     }
 }
 
+/// How far one line-by-line scroll step moves the preview, in pixels.
+const LINE_STEP: f32 = 24.0;
+
+/// Scrolls the preview up or down by about one line, for arrow-key scrolling
+/// that doesn't move the nav cursor (issue #135).
+pub struct LineScroll {
+    direction: f32,
+}
+
+impl LineScroll {
+    pub fn down() -> Self {
+        Self { direction: 1.0 }
+    }
+
+    pub fn up() -> Self {
+        Self { direction: -1.0 }
+    }
+}
+
+impl iced::advanced::widget::Operation for LineScroll {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) {
+        operate(self);
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&iced::advanced::widget::Id>,
+        bounds: iced::Rectangle,
+        content_bounds: iced::Rectangle,
+        _translation: iced::Vector,
+        state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        if id == Some(&iced::advanced::widget::Id::new(DOC_SCROLL)) {
+            state.scroll_by(
+                iced::advanced::widget::operation::scrollable::AbsoluteOffset {
+                    x: 0.0,
+                    y: self.direction * LINE_STEP,
+                },
+                bounds,
+                content_bounds,
+            );
+        }
+    }
+}
+
 /// Reads the preview's current vertical scroll offset.
 pub struct ReadScroll {
     offset: Option<f32>,

@@ -84,10 +84,19 @@ impl Selection {
 
     /// The selected byte range within `block`, whose text is `len` bytes
     /// long, if this selection covers any of it.
+    ///
+    /// A block strictly between `start.block` and `end.block` is wholly
+    /// inside the drag, so it is included even when `len` is 0: a blank
+    /// line between two selected blocks (a blank code-block line, say)
+    /// still needs a range to carry its line break into the copied text,
+    /// rather than vanishing as if the drag had skipped over it.
     pub fn range_in(&self, block: BlockId, len: usize) -> Option<Range<usize>> {
         let (start, end) = self.ordered();
         if block < start.block || block > end.block {
             return None;
+        }
+        if block > start.block && block < end.block {
+            return Some(0..len);
         }
         let from = if block == start.block {
             start.offset.min(len)
@@ -190,6 +199,19 @@ mod tests {
         );
         assert!(!selection.touches(BlockId { item: 3, leaf: 0 }));
         assert!(selection.touches(BlockId { item: 1, leaf: 0 }));
+    }
+
+    #[test]
+    fn a_blank_line_strictly_inside_the_drag_still_gets_a_range() {
+        let selection = Selection {
+            anchor: pos(0, 0, 3),
+            head: pos(2, 0, 1),
+        };
+        // Leaf 1 is a blank code line (empty text) fully between the two endpoints.
+        assert_eq!(
+            selection.range_in(BlockId { item: 1, leaf: 0 }, 0),
+            Some(0..0)
+        );
     }
 
     #[test]

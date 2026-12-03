@@ -10,7 +10,7 @@ use crate::app::{FIND_INPUT, Message, Mode, PendingDiscard, SEARCH_INPUT, State}
 use crate::domain::keymap::{self, Chord, Command, KeyName, Scope};
 use crate::gutter::{GutterSide, LeftTab, RightTab};
 use crate::platform::dialogs::{pick_file, pick_folder};
-use crate::ui::locate_heading::PageScroll;
+use crate::ui::locate_heading::{LineScroll, PageScroll};
 use iced::Task;
 
 /// Translates an `iced` key press into a chord the keymap understands, or
@@ -227,6 +227,10 @@ impl State {
             Command::ScrollPageUp => iced::advanced::widget::operate(PageScroll::up()).discard(),
             Command::ScrollPageDown => {
                 iced::advanced::widget::operate(PageScroll::down()).discard()
+            }
+            Command::ScrollLineUp => iced::advanced::widget::operate(LineScroll::up()).discard(),
+            Command::ScrollLineDown => {
+                iced::advanced::widget::operate(LineScroll::down()).discard()
             }
             Command::ZoomIn => self.update(Message::MenuAction(MenuAction::ZoomIn)),
             Command::ZoomOut => self.update(Message::MenuAction(MenuAction::ZoomOut)),
