@@ -7,8 +7,8 @@ For each code change, run `cargo fmt --all -- --check`, `cargo clippy --locked -
 ## Issues
 
 This repo tracks work as Backlog.md tasks (see `CLAUDE.md`), not GitHub or Gitea issues; a
-still-open Gitea issue is legacy work from before the 2026-12-02 migration — turn it into a
-Backlog task before working it. Open review PRs on GitHub (see Remotes section below).
+still-open Gitea issue is legacy work — turn it into a Backlog task before working it. Open
+review PRs on GitHub (see Remotes section below).
 
 Branch per task off `main` (for example `feat/<short-name>` or `issue-<n>-short-name` for legacy
 work), and end the commit message body with `Refs #<n>` or the task ID when one applies. When the
@@ -16,22 +16,12 @@ work lands, comment with the fixing commit and close the issue/task.
 
 ## Remotes: gitea vs. origin/github
 
-This repo has two remotes: `gitea` (`git@gitea-sageleaf:...`, the legacy issue tracker) and
-`origin` (`git@github.com:...`, where PRs are opened). `origin`'s fetch refspec maps to
-`refs/remotes/github/*` instead of the usual `refs/remotes/origin/*`, so a branch pushed with
-`git push -u origin <branch>` tracks as `github/<branch>`, not `origin/<branch>`. `gh pr create`
-resolves PR remotes from that tracking ref's remote *name*, and fails with `could not resolve
-remote "github": no matching remote found` because no remote is actually named `github`. Work
-around it by passing `--repo SageleafSystems/<name> --head <branch> --base main` explicitly to
-`gh pr create` instead of relying on tracking-ref auto-detection.
+Two remotes: `gitea` (legacy issue tracker) and `origin` (GitHub, where PRs are opened). `gh pr
+create` can't auto-resolve the remote here; pass `--repo SageleafSystems/<name> --head <branch>
+--base main` explicitly.
 
-Gitea issues: list them with `tea issues list`; read one with
-`tea issue <n> --repo SageleafSystems/<name> --login git.sageleafsystems.com` (the `--repo` and
-`--login` flags are needed because `tea` cannot infer the gitea login or repo from this working
-directory's remotes alone, which otherwise fails with `remote repository required: specify id
-via --repo or execute from a local git repo`). As of 2026-12-02 this repo tracks new work as
-Backlog tasks, not new Gitea issues (see `CLAUDE.md`); treat a still-open Gitea issue as existing
-legacy work to migrate into a Backlog task, not as the system of record going forward.
+List Gitea issues with `tea issues list`; read one with `tea issue <n> --repo
+SageleafSystems/<name> --login git.sageleafsystems.com`.
 
 ## Commit messages
 
