@@ -10,7 +10,7 @@ use crate::app::{FIND_INPUT, Message, Mode, PendingDiscard, SEARCH_INPUT, State}
 use crate::domain::keymap::{self, Chord, Command, KeyName, Scope};
 use crate::gutter::{GutterSide, LeftTab, RightTab};
 use crate::platform::dialogs::{pick_file, pick_folder};
-use crate::ui::locate_heading::PageScroll;
+use crate::ui::locate_heading::{LineScroll, PageScroll};
 use iced::Task;
 
 /// Translates an `iced` key press into a chord the keymap understands, or
@@ -228,6 +228,10 @@ impl State {
             Command::ScrollPageDown => {
                 iced::advanced::widget::operate(PageScroll::down()).discard()
             }
+            Command::ScrollLineUp => iced::advanced::widget::operate(LineScroll::up()).discard(),
+            Command::ScrollLineDown => {
+                iced::advanced::widget::operate(LineScroll::down()).discard()
+            }
             Command::ZoomIn => self.update(Message::MenuAction(MenuAction::ZoomIn)),
             Command::ZoomOut => self.update(Message::MenuAction(MenuAction::ZoomOut)),
             Command::ZoomReset => self.update(Message::MenuAction(MenuAction::ResetZoom)),
@@ -371,7 +375,7 @@ mod tests {
             Modifiers::CTRL,
             false,
         );
-        assert_eq!(state.selected_text().as_deref(), Some("Title\nBody text"));
+        assert_eq!(state.selected_text().as_deref(), Some("Title\n\nBody text"));
     }
 
     #[test]
@@ -423,7 +427,7 @@ mod tests {
             BlockId { item: 0, leaf: 0 },
             2,
         ));
-        assert_eq!(state.selected_text().as_deref(), Some("tle\nBody"));
+        assert_eq!(state.selected_text().as_deref(), Some("tle\n\nBody"));
     }
 
     #[test]

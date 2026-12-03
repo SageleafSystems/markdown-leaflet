@@ -218,6 +218,13 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SelectableText<'_
         let state = tree.state.downcast_mut::<State>();
         let hit = |cursor: mouse::Cursor| {
             let position = cursor.position_in(layout.bounds())?;
+            // A blank line (no spans at all) has nothing for `hit_test` to resolve against, so
+            // it always misses; the only offset in empty text is 0, so take that instead of
+            // treating the press as outside the leaf (a selection must be startable from a
+            // blank line).
+            if self.spans.is_empty() {
+                return Some((position, 0));
+            }
             let adv_text::Hit::CharOffset(offset) = state.paragraph.hit_test(position)?;
             Some((position, offset))
         };

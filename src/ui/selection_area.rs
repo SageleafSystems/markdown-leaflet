@@ -22,6 +22,7 @@ pub(crate) struct SelectionArea<'a, Message> {
     content: Element<'a, Message>,
     selecting: bool,
     on_blank_press: Message,
+    on_release: Message,
     on_autoscroll: Box<dyn Fn(f32) -> Message + 'a>,
 }
 
@@ -30,12 +31,14 @@ impl<'a, Message> SelectionArea<'a, Message> {
         content: impl Into<Element<'a, Message>>,
         selecting: bool,
         on_blank_press: Message,
+        on_release: Message,
         on_autoscroll: impl Fn(f32) -> Message + 'a,
     ) -> Self {
         Self {
             content: content.into(),
             selecting,
             on_blank_press,
+            on_release,
             on_autoscroll: Box::new(on_autoscroll),
         }
     }
@@ -135,6 +138,13 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for SelectionA
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                 state.speed = 0.0;
+                // A `SelectableText` leaf under the pointer already publishes its own End
+                // when the drag is over text; this also covers a release over blank space,
+                // which no leaf sees, so a drag that started or ended off the text (or never
+                // touched any) can't leave `selecting` stuck on.
+                if self.selecting {
+                    shell.publish(self.on_release.clone());
+                }
             }
             _ => {}
         }

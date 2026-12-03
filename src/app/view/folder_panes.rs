@@ -421,52 +421,50 @@ impl State {
         .into()
     }
 
-    /// The preview's scrolled content, with the minimap strip laid over it when it is turned on.
+    /// Whether the minimap strip actually has something to show right now: the setting is on,
+    /// the document overflows its viewport, and there are blocks to draw bars for. The text's
+    /// right inset must track this exactly (see `reserve_right` below), or the strip's hidden
+    /// space becomes a gap the text doesn't fill (issue #136).
+    fn minimap_visible(&self) -> bool {
+        self.config.preview.minimap
+            && self.minimap.geometry.content_height > self.minimap.geometry.viewport_height
+            && !self.minimap.blocks.is_empty()
+    }
+
+    /// The preview's scrolled content, with the minimap strip laid over it when it has
+    /// something to show.
     fn with_minimap<'a>(&'a self, scroller: Element<'a, Message>) -> Element<'a, Message> {
-        let geometry = self.minimap.geometry;
-        if self.config.preview.minimap {
-            // The strip is always in the layout while the minimap is on, blank when
-            // there is nothing to show, so a document switch never resizes the preview.
-            let scrolls = geometry.content_height > geometry.viewport_height
-                && !self.minimap.blocks.is_empty();
-            let marks = if scrolls {
-                let searching: &[usize] = if self.find.visible {
-                    &self.find.matches
-                } else {
-                    &[]
-                };
-                Marks::new(
-                    &self.minimap.blocks,
-                    geometry.offset,
-                    searching,
-                    self.find.active,
-                )
-            } else {
-                Marks::default()
-            };
-            let (bars, slider) = if scrolls {
-                (geometry.bars(&self.minimap.blocks), geometry.slider())
-            } else {
-                (Vec::new(), (0.0, 0.0))
-            };
-            // The scrollbar stays on the preview's right edge; the strip is laid over
-            // the scrollable just inside it, and the text keeps clear of it.
-            let strip = row![
-                Space::new().width(Fill),
-                Minimap::new(
-                    bars,
-                    slider,
-                    theme::colors(self.appearance),
-                    Message::MinimapSeek,
-                )
-                .with_marks(marks),
-                Space::new().width(minimap::SCROLLBAR_WIDTH),
-            ];
-            // Only the scrollable is stacked, so the find bar above it stays clear.
-            stack![scroller, strip].width(Fill).height(Fill).into()
-        } else {
-            scroller
+        if !self.minimap_visible() {
+            return scroller;
         }
+        let geometry = self.minimap.geometry;
+        let searching: &[usize] = if self.find.visible {
+            &self.find.matches
+        } else {
+            &[]
+        };
+        let marks = Marks::new(
+            &self.minimap.blocks,
+            geometry.offset,
+            searching,
+            self.find.active,
+        );
+        let (bars, slider) = (geometry.bars(&self.minimap.blocks), geometry.slider());
+        // The scrollbar stays on the preview's right edge; the strip is laid over
+        // the scrollable just inside it, and the text keeps clear of it.
+        let strip = row![
+            Space::new().width(Fill),
+            Minimap::new(
+                bars,
+                slider,
+                theme::colors(self.appearance),
+                Message::MinimapSeek,
+            )
+            .with_marks(marks),
+            Space::new().width(minimap::SCROLLBAR_WIDTH),
+        ];
+        // Only the scrollable is stacked, so the find bar above it stays clear.
+        stack![scroller, strip].width(Fill).height(Fill).into()
     }
 
     /// The left (files/recent) and right (outline/inspector) sidebar contents, before either is
@@ -597,7 +595,7 @@ impl State {
                                 TextSetting {
                                     measure: plan.text_measure(),
                                     font: self.config.preview.font,
-                                    reserve_right: if self.config.preview.minimap {
+                                    reserve_right: if self.minimap_visible() {
                                         minimap::WIDTH
                                     } else {
                                         0.0

@@ -3,7 +3,7 @@
 
 use crate::app::state::MinimapState;
 use crate::app::{Message, State};
-use crate::domain::minimap::{Block, BlockKind};
+use crate::domain::minimap::{Block, BlockKind, Geometry};
 use crate::ui::locate_heading::DOC_SCROLL;
 use crate::ui::measure_blocks::MeasureBlocks;
 use iced::Task;
@@ -98,10 +98,22 @@ impl State {
         )
     }
 
-    /// Forgets the minimap's geometry and blocks, for a document that is gone or replaced.
+    /// Forgets the minimap's blocks, for a document that is gone or replaced. Keeps
+    /// `content_height`/`viewport_height`/`track_height` as a sticky guess at whether the
+    /// strip will have anything to show, rather than resetting them to 0 (which reads as
+    /// "nothing to show" until the next debounced measurement proves otherwise): without
+    /// this, the text's right inset would drop to 0 for the whole document right after a
+    /// load, then jump back to `minimap::WIDTH` once the real measurement lands, reflowing
+    /// the text out from under a scroll offset the load just restored (issue #136's fix
+    /// coupled the inset to this geometry; see its history for why).
     pub(crate) fn clear_minimap(&mut self) {
+        let geometry = Geometry {
+            offset: 0.0,
+            ..self.minimap.geometry
+        };
         self.minimap = MinimapState {
             measure_generation: self.minimap.measure_generation.wrapping_add(1),
+            geometry,
             ..MinimapState::default()
         };
     }
@@ -110,7 +122,6 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::minimap::Geometry;
 
     fn scrolled_state() -> State {
         let mut state = State::blank();
@@ -131,12 +142,23 @@ mod tests {
     }
 
     #[test]
-    fn closing_or_replacing_a_document_clears_the_minimap() {
+    fn closing_or_replacing_a_document_clears_the_minimap_but_keeps_its_size_a_sticky_guess() {
         let mut state = scrolled_state();
         state.clear_minimap();
         assert!(state.minimap.blocks.is_empty());
-        assert_eq!(state.minimap.geometry, Geometry::default());
         assert_eq!(state.minimap.measured_height, None);
+        // content_height/viewport_height/track_height stay as they were: a reasonable guess
+        // at whether the strip will have anything to show, until the next measurement lands.
+        // Resetting them to 0 would read as "nothing to show" in between, which flips the
+        // text's right inset off and back on and reflows the text underneath any scroll
+        // offset the load is about to restore.
+        assert_eq!(
+            state.minimap.geometry,
+            Geometry {
+                offset: 0.0,
+                ..scrolled_state().minimap.geometry
+            }
+        );
     }
 
     #[test]

@@ -18,10 +18,15 @@ impl State {
                 Task::none()
             }
             Message::SelectionExtended(block, offset) => {
-                if self.selecting
-                    && let Some(selection) = &mut self.selection
-                {
-                    selection.extend(Position { block, offset });
+                if self.selecting {
+                    let position = Position { block, offset };
+                    match &mut self.selection {
+                        Some(selection) => selection.extend(position),
+                        // Dragging was armed by a press on blank space (no leaf under the
+                        // pointer to start from): the drag's first touch of actual text
+                        // becomes the anchor, so a selection can still begin from there.
+                        None => self.selection = Some(Selection::at(position)),
+                    }
                 }
                 Task::none()
             }
@@ -53,6 +58,12 @@ impl State {
             Message::SelectionCleared => {
                 self.selection = None;
                 self.selecting = false;
+                self.autoscroll = 0.0;
+                Task::none()
+            }
+            Message::SelectionPressedBlank => {
+                self.selection = None;
+                self.selecting = true;
                 self.autoscroll = 0.0;
                 Task::none()
             }
@@ -122,8 +133,10 @@ impl State {
         Task::none()
     }
 
-    /// The selected preview text, leaves joined by newlines; `None` when
-    /// nothing is selected.
+    /// The selected preview text. Leaves of the same block (e.g. a code block's lines, or a
+    /// list's items) join with a single newline, matching their tight visual spacing; leaves
+    /// of different blocks (paragraphs, headings, sections) join with a blank line, matching
+    /// the gap the preview actually renders between them. `None` when nothing is selected.
     pub(crate) fn selected_text(&self) -> Option<String> {
         let selection = self.selection.filter(|selection| !selection.is_empty())?;
         let mut leaves: Vec<_> = self
@@ -132,15 +145,105 @@ impl State {
             .filter(|(block, _)| selection.touches(*block))
             .collect();
         leaves.sort_by_key(|(block, _)| *block);
-        let text = leaves
-            .into_iter()
-            .filter_map(|(block, text)| {
-                selection
-                    .range_in(*block, text.len())
-                    .map(|range| &text[range])
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
+        let mut text = String::new();
+        let mut previous_item = None;
+        for (block, content) in leaves {
+            let Some(range) = selection.range_in(*block, content.len()) else {
+                continue;
+            };
+            if let Some(item) = previous_item {
+                text.push_str(if item == block.item { "\n" } else { "\n\n" });
+            }
+            text.push_str(&content[range]);
+            previous_item = Some(block.item);
+        }
         (!text.is_empty()).then_some(text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::selection::BlockId;
+
+    fn pos(item: usize, leaf: usize, offset: usize) -> Position {
+        Position {
+            block: BlockId { item, leaf },
+            offset,
+        }
+    }
+
+    #[test]
+    fn a_press_on_blank_space_then_a_drag_into_text_starts_a_selection() {
+        let mut state = State::blank();
+        state.leaves = vec![(BlockId { item: 0, leaf: 0 }, "Body text".into())];
+        // Press landed on blank space (no leaf under the pointer), not on text.
+        let _ = state.update(Message::SelectionPressedBlank);
+        assert!(state.selection.is_none(), "nothing to anchor on yet");
+        assert!(state.selecting, "armed for a drag that might cross text");
+        // The drag then crosses into the leaf.
+        let _ = state.update(Message::SelectionExtended(BlockId { item: 0, leaf: 0 }, 5));
+        assert_eq!(
+            state.selection,
+            Some(Selection::at(pos(0, 0, 5))),
+            "the first text the drag touched becomes the anchor"
+        );
+        let _ = state.update(Message::SelectionExtended(BlockId { item: 0, leaf: 0 }, 9));
+        assert_eq!(state.selected_text().as_deref(), Some("text"));
+    }
+
+    #[test]
+    fn releasing_over_blank_space_still_ends_the_drag() {
+        let mut state = State::blank();
+        state.leaves = vec![(BlockId { item: 0, leaf: 0 }, "Body text".into())];
+        let _ = state.update(Message::SelectionPressedBlank);
+        let _ = state.update(Message::SelectionExtended(BlockId { item: 0, leaf: 0 }, 0));
+        let _ = state.update(Message::SelectionExtended(BlockId { item: 0, leaf: 0 }, 4));
+        // The release lands back over blank space: no leaf is under the pointer to publish
+        // SelectionEnded, so SelectionArea itself must (see `ui::selection_area`).
+        let _ = state.update(Message::SelectionEnded);
+        assert!(!state.selecting);
+        assert!(
+            state.selection.is_some(),
+            "the selection made during the drag survives"
+        );
+    }
+
+    #[test]
+    fn different_blocks_copy_with_a_blank_line_between_them() {
+        let mut state = State::blank();
+        state.leaves = vec![
+            (BlockId { item: 0, leaf: 0 }, "Heading".into()),
+            (BlockId { item: 1, leaf: 0 }, "First paragraph.".into()),
+            (BlockId { item: 2, leaf: 0 }, "Second paragraph.".into()),
+        ];
+        state.selection = Some(Selection {
+            anchor: pos(0, 0, 0),
+            head: pos(2, 0, "Second paragraph.".len()),
+        });
+        assert_eq!(
+            state.selected_text().as_deref(),
+            Some("Heading\n\nFirst paragraph.\n\nSecond paragraph.")
+        );
+    }
+
+    #[test]
+    fn leaves_of_the_same_block_copy_with_a_single_newline() {
+        let mut state = State::blank();
+        // A code block's lines (or a list's rows) are several leaves under one item.
+        state.leaves = vec![
+            (BlockId { item: 0, leaf: 0 }, "line one".into()),
+            (BlockId { item: 0, leaf: 1 }, String::new()),
+            (BlockId { item: 0, leaf: 2 }, "line three".into()),
+        ];
+        state.selection = Some(Selection {
+            anchor: pos(0, 0, 0),
+            head: pos(0, 2, "line three".len()),
+        });
+        assert_eq!(
+            state.selected_text().as_deref(),
+            Some("line one\n\nline three"),
+            "the blank middle line still contributes its line break"
+        );
     }
 }

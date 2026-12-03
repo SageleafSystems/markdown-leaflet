@@ -226,6 +226,10 @@ pub(crate) enum Message {
     SelectionRange(BlockId, usize, usize),
     SelectionEnded,
     SelectionCleared,
+    /// A press landed on blank space between or beside the text: clears any selection, and
+    /// arms dragging so a drag that then crosses into text starts a fresh selection there,
+    /// rather than requiring the press itself to land on text.
+    SelectionPressedBlank,
     /// Signed pixels per frame to scroll while a drag holds the pointer near
     /// or past the preview's top or bottom edge; 0 stops.
     SelectionAutoScroll(f32),

@@ -116,6 +116,7 @@ impl State {
             Message::SelectionExtended(..) => self.update_selection(message),
             Message::SelectionEnded => self.update_selection(message),
             Message::SelectionCleared => self.update_selection(message),
+            Message::SelectionPressedBlank => self.update_selection(message),
             Message::CopySelection => self.update_selection(message),
             Message::SelectAll => self.update_selection(message),
             Message::SelectionExtendedTo(..) => self.update_selection(message),

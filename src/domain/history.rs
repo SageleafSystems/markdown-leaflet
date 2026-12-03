@@ -28,9 +28,16 @@ impl History {
     }
 
     /// Records a navigation to `path`. Revisiting the document already on
-    /// screen adds nothing; otherwise any forward entries are dropped first.
+    /// screen adds nothing. Revisiting one visited earlier jumps back to its
+    /// existing entry, so its stored scroll is restored rather than reset;
+    /// otherwise it is a fresh visit, any forward entries are dropped, and
+    /// the new entry starts at the top.
     pub fn visit(&mut self, path: PathBuf) {
         if self.current().is_some_and(|entry| entry.path == path) {
+            return;
+        }
+        if let Some(index) = self.entries.iter().position(|entry| entry.path == path) {
+            self.index = index;
             return;
         }
         if !self.entries.is_empty() {
@@ -152,6 +159,24 @@ mod tests {
             "A → B → C, back to B, then D leaves A → B → D"
         );
         assert!(!history.can_go_forward());
+    }
+
+    #[test]
+    fn revisiting_an_earlier_document_restores_its_scroll() {
+        let mut history = history(&["a", "b"]);
+        history.record_scroll(120.0);
+        history.go(0);
+        history.record_scroll(40.0);
+        // Leave "a" by switching to "b" (not Back/Forward): a fresh click, same as
+        // selecting a different file in the nav.
+        history.visit("b".into());
+        assert_eq!(history.current().unwrap().path, PathBuf::from("b"));
+        assert_eq!(
+            history.current().unwrap().scroll,
+            120.0,
+            "restored, not reset to 0"
+        );
+        assert_eq!(history.entries.len(), 2, "no duplicate entry for \"b\"");
     }
 
     #[test]
