@@ -11,7 +11,7 @@ use crate::ui::context_area::ContextArea;
 use crate::ui::images::{ImageMenu, ImageStore, LoadRemoteImages, Loaded, Slot};
 use crate::ui::selectable_text::{Drag, SelectableText, SelectionEvent};
 use crate::ui::syntax;
-use crate::ui::theme::Appearance;
+use crate::ui::theme::{self, Appearance};
 use iced::widget::text::LineHeight;
 use iced::widget::{
     checkbox, column, container, image, markdown, progress_bar, rich_text, row, scrollable, svg,
@@ -387,6 +387,7 @@ impl<
         // A fence's info string can carry more than the language (e.g. `rust,ignore`); only the
         // first word names it. Replaces the Markdown widget's own built-in highlighting (always
         // `Theme::Base16Ocean`, regardless of our appearance) with one matched to it (issue #74).
+        let appearance = self.appearance;
         let token = language
             .and_then(|language| language.split(',').next())
             .filter(|language| !language.is_empty())
@@ -429,7 +430,7 @@ impl<
         )
         .width(Fill)
         .padding(settings.code_size / 4)
-        .class(<iced::Theme as markdown::Catalog>::code_block())
+        .style(move |_: &iced::Theme| theme::code_block(appearance))
         .into()
     }
 
@@ -445,6 +446,7 @@ impl<
         let (block, spans) = self.spans(alt, settings.style);
         let spans = self.ring_links(spans);
         let colors = self.appearance.colors;
+        let appearance = self.appearance;
         let radius = settings.spacing.0 / 2.0;
         let target = self.images.and_then(|images| images.target(url));
         // A right-click on a drawn image (local or remote) opens its own menu.
@@ -485,7 +487,7 @@ impl<
             .width(Fill)
             .center_x(Fill)
             .padding(settings.spacing.0 * 3.0)
-            .class(<iced::Theme as markdown::Catalog>::code_block())
+            .style(move |_: &iced::Theme| theme::code_block(appearance))
             .into(),
             Some(Slot::Blocked) => container(
                 column![
@@ -501,7 +503,7 @@ impl<
             .width(Fill)
             .center_x(Fill)
             .padding(settings.spacing.0 * 3.0)
-            .class(<iced::Theme as markdown::Catalog>::code_block())
+            .style(move |_: &iced::Theme| theme::code_block(appearance))
             .into(),
             failed => {
                 let inner = rich_text(spans.clone())
@@ -526,7 +528,7 @@ impl<
                 );
                 container(body)
                     .padding(settings.spacing.0)
-                    .class(<iced::Theme as markdown::Catalog>::code_block())
+                    .style(move |_: &iced::Theme| theme::code_block(appearance))
                     .into()
             }
         }

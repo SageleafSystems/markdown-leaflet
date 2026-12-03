@@ -633,6 +633,25 @@ pub fn mini_nav_panel(appearance: Appearance) -> container::Style {
     }
 }
 
+/// A code block (or other recessed panel in rendered Markdown, such as a loading/blocked image
+/// placeholder): a fill one step off the page, matched to the app's own appearance. Replaces
+/// `iced`'s built-in markdown code-block style, which is always dark regardless of appearance
+/// and so looked far too dark, with far too much contrast against `ui::syntax`'s light-theme
+/// token colors, in a light theme (issue #138).
+pub fn code_block(appearance: Appearance) -> container::Style {
+    let c = colors(appearance);
+    container::Style {
+        background: Some(Background::Color(c.surface_alt)),
+        text_color: Some(c.text),
+        border: Border {
+            color: Color { a: 0.5, ..c.border },
+            width: 1.0,
+            radius: 4.0.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
 pub fn dialog_panel(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
     container::Style {
