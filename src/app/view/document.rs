@@ -159,7 +159,8 @@ pub(crate) fn render_markdown<'a>(
     let preview = SelectionArea::new(
         preview,
         drag.selecting,
-        Message::SelectionCleared,
+        Message::SelectionPressedBlank,
+        Message::SelectionEnded,
         Message::SelectionAutoScroll,
     );
     ContextArea::new(preview, |at| {

@@ -18,10 +18,15 @@ impl State {
                 Task::none()
             }
             Message::SelectionExtended(block, offset) => {
-                if self.selecting
-                    && let Some(selection) = &mut self.selection
-                {
-                    selection.extend(Position { block, offset });
+                if self.selecting {
+                    let position = Position { block, offset };
+                    match &mut self.selection {
+                        Some(selection) => selection.extend(position),
+                        // Dragging was armed by a press on blank space (no leaf under the
+                        // pointer to start from): the drag's first touch of actual text
+                        // becomes the anchor, so a selection can still begin from there.
+                        None => self.selection = Some(Selection::at(position)),
+                    }
                 }
                 Task::none()
             }
@@ -53,6 +58,12 @@ impl State {
             Message::SelectionCleared => {
                 self.selection = None;
                 self.selecting = false;
+                self.autoscroll = 0.0;
+                Task::none()
+            }
+            Message::SelectionPressedBlank => {
+                self.selection = None;
+                self.selecting = true;
                 self.autoscroll = 0.0;
                 Task::none()
             }
@@ -160,6 +171,42 @@ mod tests {
             block: BlockId { item, leaf },
             offset,
         }
+    }
+
+    #[test]
+    fn a_press_on_blank_space_then_a_drag_into_text_starts_a_selection() {
+        let mut state = State::blank();
+        state.leaves = vec![(BlockId { item: 0, leaf: 0 }, "Body text".into())];
+        // Press landed on blank space (no leaf under the pointer), not on text.
+        let _ = state.update(Message::SelectionPressedBlank);
+        assert!(state.selection.is_none(), "nothing to anchor on yet");
+        assert!(state.selecting, "armed for a drag that might cross text");
+        // The drag then crosses into the leaf.
+        let _ = state.update(Message::SelectionExtended(BlockId { item: 0, leaf: 0 }, 5));
+        assert_eq!(
+            state.selection,
+            Some(Selection::at(pos(0, 0, 5))),
+            "the first text the drag touched becomes the anchor"
+        );
+        let _ = state.update(Message::SelectionExtended(BlockId { item: 0, leaf: 0 }, 9));
+        assert_eq!(state.selected_text().as_deref(), Some("text"));
+    }
+
+    #[test]
+    fn releasing_over_blank_space_still_ends_the_drag() {
+        let mut state = State::blank();
+        state.leaves = vec![(BlockId { item: 0, leaf: 0 }, "Body text".into())];
+        let _ = state.update(Message::SelectionPressedBlank);
+        let _ = state.update(Message::SelectionExtended(BlockId { item: 0, leaf: 0 }, 0));
+        let _ = state.update(Message::SelectionExtended(BlockId { item: 0, leaf: 0 }, 4));
+        // The release lands back over blank space: no leaf is under the pointer to publish
+        // SelectionEnded, so SelectionArea itself must (see `ui::selection_area`).
+        let _ = state.update(Message::SelectionEnded);
+        assert!(!state.selecting);
+        assert!(
+            state.selection.is_some(),
+            "the selection made during the drag survives"
+        );
     }
 
     #[test]
