@@ -3,7 +3,24 @@
 
 This repo no longer uses Gitea issues for new work. All 31 open Gitea issues were migrated
 to Backlog.md tasks on 2026-12-02 (each closed Gitea issue carries a comment linking its
-`TASK-###`). File new work as Backlog tasks, not Gitea issues.
+`TASK-###`). File new work as Backlog tasks, not Gitea issues. A still-open Gitea issue is
+legacy work predating the migration — turn it into a Backlog task before working it.
+
+To read a Gitea issue, `tea` needs the repo and login spelled out explicitly, since it can't
+infer them from this directory's remotes: `tea issue <n> --repo SageleafSystems/<name> --login
+git.sageleafsystems.com`. Without them it fails with `remote repository required: specify id via
+--repo or execute from a local git repo`.
+
+## Remotes: gitea vs. origin/github
+
+This repo has two remotes: `gitea` (`git@gitea-sageleaf:...`) and `origin`
+(`git@github.com:...`, where PRs are opened). `origin`'s fetch refspec maps to
+`refs/remotes/github/*` instead of the usual `refs/remotes/origin/*`, so a branch pushed with
+`git push -u origin <branch>` tracks as `github/<branch>`, not `origin/<branch>`. `gh pr create`
+resolves the PR remote from that tracking ref's remote *name* and fails with `could not resolve
+remote "github": no matching remote found`, since no remote is actually named `github`. Work
+around it by passing `--repo SageleafSystems/<name> --head <branch> --base main` explicitly to
+`gh pr create` instead of relying on tracking-ref auto-detection.
 
 <!-- BACKLOG.MD GUIDELINES START -->
 <!-- backlog.md-instructions-version: 1.57.4 -->
