@@ -102,11 +102,9 @@ new_tag="v$new_version"
 tag_status() {
   local tag=$1 where=()
   git rev-parse -q --verify "refs/tags/$tag" >/dev/null && where+=(local)
-  for remote in origin github; do
-    if git ls-remote --exit-code --tags "$remote" "refs/tags/$tag" >/dev/null 2>&1; then
-      where+=("$remote")
-    fi
-  done
+  if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+    where+=(origin)
+  fi
   if ((${#where[@]} > 0)); then
     printf ' (exists: %s)' "${where[*]}"
   fi
@@ -138,12 +136,10 @@ if git rev-parse -q --verify "refs/tags/$new_tag" >/dev/null; then
   printf 'Tag %s already exists locally.\n' "$new_tag" >&2
   exit 1
 fi
-for remote in origin github; do
-  if git ls-remote --exit-code --tags "$remote" "refs/tags/$new_tag" >/dev/null 2>&1; then
-    printf 'Tag %s already exists on %s.\n' "$new_tag" "$remote" >&2
-    exit 1
-  fi
-done
+if git ls-remote --exit-code --tags origin "refs/tags/$new_tag" >/dev/null 2>&1; then
+  printf 'Tag %s already exists on origin.\n' "$new_tag" >&2
+  exit 1
+fi
 
 if [[ $mode != tag ]]; then
   sed -i "0,/^version = \".*\"\$/s//version = \"$new_version\"/" Cargo.toml
@@ -157,16 +153,15 @@ git tag -a "$new_tag" -m "$new_tag"
 printf '\nCommitted and tagged %s.\n' "$new_tag"
 
 if ((yes == 0)); then
-  read -r -p "Push commit and tag $new_tag to origin and github? [y/N] " reply
+  read -r -p "Push commit and tag $new_tag to origin? [y/N] " reply
   [[ $reply =~ ^[Yy]$ ]] || {
-    printf 'Not pushed. Push manually with: git push origin main %s && git push github main %s\n' "$new_tag" "$new_tag"
+    printf 'Not pushed. Push manually with: git push origin main %s\n' "$new_tag"
     exit 0
   }
 fi
 
 git push origin main "$new_tag"
-git push github main "$new_tag"
-printf 'Pushed %s to origin and github.\n' "$new_tag"
+printf 'Pushed %s to origin.\n' "$new_tag"
 printf 'The tag push to github triggers the release workflow: it builds the\n'
 printf 'AppImage/.deb/.rpm/.dmg and publishes the GitHub release with them attached.\n'
 printf 'Watch it with: gh run list --workflow=release.yml\n'
