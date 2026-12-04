@@ -96,6 +96,14 @@ pub mod list {
     pub const CHIP_PAD: [f32; 2] = [5.0, 10.0];
     /// Padding around the compact file strip.
     pub const STRIP_PAD: [f32; 2] = [6.0, 12.0];
+    /// Right-side gutter reserved in the file tree for the vertical scrollbar, so it draws in
+    /// its own strip instead of over a row's rounded right edge. Matches the scrollbar's own
+    /// width plus margin below.
+    pub const SCROLL_GUTTER: f32 = super::GAP;
+    /// Width and margin of the file tree's vertical scrollbar; `width + 2 * margin` must equal
+    /// [`SCROLL_GUTTER`].
+    pub const SCROLLBAR_WIDTH: f32 = 6.0;
+    pub const SCROLLBAR_MARGIN: f32 = 1.0;
 }
 
 #[cfg(test)]

@@ -108,12 +108,13 @@ impl State {
         path: &Path,
         selected: bool,
         show_location: bool,
+        has_folders: bool,
         depth: usize,
     ) -> Element<'static, Message> {
         let colors = theme::colors(self.appearance);
         // Being renamed: the field takes the row's place, at the row's own indent.
         if let Some(draft) = self.rename_draft_for(path) {
-            let slot = if show_location {
+            let slot = if show_location || !has_folders {
                 0.0
             } else {
                 spacing::list::CHEVRON_SLOT + spacing::GAP
@@ -151,8 +152,9 @@ impl State {
         .align_x(Alignment::Center);
         // In the tree, the chevron's slot stays empty so file icons line up with folder icons. It
         // sits outside the highlight, with the indent, so a file's highlight hugs its own icon
-        // and text at every depth, root included. Flat search results have no tree and no slot.
-        let slot = if show_location {
+        // and text at every depth, root included. Flat search results have no tree and no slot,
+        // and neither does a tree with no folders anywhere: there is no chevron to line up with.
+        let slot = if show_location || !has_folders {
             0.0
         } else {
             spacing::list::CHEVRON_SLOT + spacing::GAP
@@ -186,6 +188,7 @@ impl State {
         path: &Path,
         depth: usize,
         selected: Option<&Document>,
+        has_folders: bool,
     ) -> Column<'static, Message> {
         let colors = theme::colors(self.appearance);
         let mut rows = column![].spacing(spacing::list::TREE_ROW_GAP);
@@ -237,8 +240,14 @@ impl State {
                 ),
             });
             if expanded {
-                rows =
-                    rows.push(self.folder_tree_rows(root, child, &child_path, depth + 1, selected));
+                rows = rows.push(self.folder_tree_rows(
+                    root,
+                    child,
+                    &child_path,
+                    depth + 1,
+                    selected,
+                    has_folders,
+                ));
             }
         }
         for file in &node.files {
@@ -247,7 +256,8 @@ impl State {
                 selected.map(|doc| doc.path.as_path()),
                 file,
             );
-            rows = rows.push(self.folder_file_row(root, file, is_selected, false, depth));
+            rows =
+                rows.push(self.folder_file_row(root, file, is_selected, false, has_folders, depth));
         }
         rows
     }
@@ -268,11 +278,12 @@ impl State {
                     selected.map(|doc| doc.path.as_path()),
                     path,
                 );
-                list = list.push(self.folder_file_row(root, path, is_selected, true, 0));
+                list = list.push(self.folder_file_row(root, path, is_selected, true, false, 0));
             }
         } else {
             let tree = FolderNode::from_files(root, files);
-            list = list.push(self.folder_tree_rows(root, &tree, root, 0, selected));
+            let has_folders = !tree.folders.is_empty();
+            list = list.push(self.folder_tree_rows(root, &tree, root, 0, selected, has_folders));
         }
         if files.is_empty() {
             column![
@@ -291,11 +302,23 @@ impl State {
         } else {
             // Rows claim their own right-clicks; whatever is left, the list's padding and the
             // empty space below the last row, opens the menu for the root.
+            // The right gutter leaves the scrollbar its own strip instead of letting it draw
+            // over a row's rounded right edge; the scrollbar's own width fits inside it.
             ContextArea::new(
-                scrollable(list.width(Fill))
-                    .id(NAV_SCROLL)
-                    .width(Fill)
-                    .height(Fill),
+                scrollable(
+                    container(list)
+                        .width(Fill)
+                        .padding(Padding::default().right(spacing::list::SCROLL_GUTTER)),
+                )
+                .direction(scrollable::Direction::Vertical(
+                    scrollable::Scrollbar::new()
+                        .width(spacing::list::SCROLLBAR_WIDTH)
+                        .margin(spacing::list::SCROLLBAR_MARGIN)
+                        .scroller_width(spacing::list::SCROLLBAR_WIDTH),
+                ))
+                .id(NAV_SCROLL)
+                .width(Fill)
+                .height(Fill),
                 |at| Message::OpenContextMenu(ContextTarget::NavBlank, at),
             )
             .into()

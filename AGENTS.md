@@ -6,9 +6,22 @@ For each code change, run `cargo fmt --all -- --check`, `cargo clippy --locked -
 
 ## Issues
 
-GitHub Issues are the primary way this repo tracks work: features, UX fixes, and bugs. Check them before starting, work from one, and file a new issue for anything you find but do not fix. Open review PRs on GitHub.
+This repo tracks work as Backlog.md tasks (see `CLAUDE.md`), not GitHub or Gitea issues; a
+still-open Gitea issue is legacy work — turn it into a Backlog task before working it. Open
+review PRs on GitHub (see Remotes section below).
 
-Branch per issue off `main` (for example `issue-<n>-short-name`), and end the commit message body with `Refs #<n>`. When the work lands, comment with the fixing commit and close the issue.
+Branch per task off `main` (for example `feat/<short-name>` or `issue-<n>-short-name` for legacy
+work), and end the commit message body with `Refs #<n>` or the task ID when one applies. When the
+work lands, comment with the fixing commit and close the issue/task.
+
+## Remotes: gitea vs. origin/github
+
+Two remotes: `gitea` (legacy issue tracker) and `origin` (GitHub, where PRs are opened). `gh pr
+create` can't auto-resolve the remote here; pass `--repo SageleafSystems/<name> --head <branch>
+--base main` explicitly.
+
+List Gitea issues with `tea issues list`; read one with `tea issue <n> --repo
+SageleafSystems/<name> --login git.sageleafsystems.com`.
 
 ## Commit messages
 

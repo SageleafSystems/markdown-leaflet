@@ -3,7 +3,17 @@
 
 This repo no longer uses Gitea issues for new work. All 31 open Gitea issues were migrated
 to Backlog.md tasks on 2026-12-02 (each closed Gitea issue carries a comment linking its
-`TASK-###`). File new work as Backlog tasks, not Gitea issues.
+`TASK-###`). File new work as Backlog tasks, not Gitea issues. A still-open Gitea issue is
+legacy work — turn it into a Backlog task before working it.
+
+Read a Gitea issue with `tea issue <n> --repo SageleafSystems/<name> --login
+git.sageleafsystems.com`.
+
+## Remotes: gitea vs. origin/github
+
+Two remotes: `gitea` (legacy issue tracker) and `origin` (GitHub, where PRs are opened). `gh pr
+create` can't auto-resolve the remote here; pass `--repo SageleafSystems/<name> --head <branch>
+--base main` explicitly.
 
 <!-- BACKLOG.MD GUIDELINES START -->
 <!-- backlog.md-instructions-version: 1.57.4 -->
