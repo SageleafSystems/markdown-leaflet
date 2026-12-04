@@ -2,10 +2,11 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-/// Directory names skipped by default when walking a folder — the usual
-/// dependency/cache/build junk nobody wants scanned for Markdown. A user
-/// can un-skip any of these via `include` in the config file.
-const DEFAULT_IGNORED_DIRS: &[&str] = &[
+/// Common dependency/cache/build directory names (issue #125). `Config::exclude` starts as this
+/// list, same as a user who added them all from the dialog's quick-add chips, but after that
+/// it's a plain, user-editable list — removing one here leaves it off for good, not re-applied
+/// as a hidden default — and the same names are offered again as chips for whatever's missing.
+pub const COMMON_EXCLUDE_PRESETS: &[&str] = &[
     "node_modules",
     ".git",
     ".hg",
@@ -34,23 +35,13 @@ const DEFAULT_IGNORED_DIRS: &[&str] = &[
 /// Which directories a folder scan skips.
 #[derive(Debug, Clone, Default)]
 pub struct ScanRules {
-    /// Directory names to NOT ignore, overriding the default ignore list.
-    include: Vec<String>,
-    /// Extra file and directory names to ignore, beyond the default list (issue #125).
+    /// Extra file and directory names to ignore (issue #125). Nothing is ignored by default.
     exclude: Vec<String>,
     /// Whether plain-text (`.txt`) files are listed alongside Markdown (issue #79).
     include_text: bool,
 }
 
 impl ScanRules {
-    pub fn new(include: Vec<String>) -> Self {
-        Self {
-            include,
-            exclude: Vec::new(),
-            include_text: false,
-        }
-    }
-
     /// These rules, additionally skipping any file or directory named in `exclude`.
     #[must_use]
     pub fn with_exclude(mut self, exclude: Vec<String>) -> Self {
@@ -81,8 +72,6 @@ impl ScanRules {
 
     pub fn ignores(&self, dir_name: &str) -> bool {
         self.exclude.iter().any(|e| e == dir_name)
-            || (DEFAULT_IGNORED_DIRS.contains(&dir_name)
-                && !self.include.iter().any(|i| i == dir_name))
     }
 }
 
@@ -211,7 +200,9 @@ mod tests {
     }
 
     #[test]
-    fn ignores_node_modules_by_default() {
+    fn node_modules_is_listed_by_default_not_hidden() {
+        // Some people want their node_modules or .git folder scanned too (issue #125): nothing
+        // is excluded unless the user asks for it.
         let root = fixture("default-ignore");
         let rules = ScanRules::default();
         let files = collect_markdown_files(&root, &rules);
@@ -221,27 +212,28 @@ mod tests {
             .collect();
         assert!(names.contains(&"guide.md".to_string()));
         assert!(names.contains(&"root.md".to_string()));
-        assert!(!names.contains(&"readme.md".to_string()));
+        assert!(names.contains(&"readme.md".to_string()));
     }
 
     #[test]
-    fn config_include_overrides_default_ignore() {
-        let root = fixture("include-override");
-        let rules = ScanRules::new(vec!["node_modules".to_string()]);
+    fn explicitly_excluding_node_modules_hides_it() {
+        let root = fixture("explicit-exclude");
+        let rules = ScanRules::default().with_exclude(vec!["node_modules".to_string()]);
         let files = collect_markdown_files(&root, &rules);
         let names: Vec<String> = files
             .iter()
             .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
-        assert!(names.contains(&"readme.md".to_string()));
+        assert!(names.contains(&"guide.md".to_string()));
+        assert!(!names.contains(&"readme.md".to_string()));
     }
 
     #[test]
-    fn config_exclude_skips_a_folder_outside_the_default_ignore_list() {
+    fn config_exclude_skips_a_named_folder() {
         let root = fixture("exclude-dir");
         std::fs::create_dir_all(root.join(".claude")).unwrap();
         std::fs::write(root.join(".claude/notes.md"), "# notes").unwrap();
-        let rules = ScanRules::new(Vec::new()).with_exclude(vec![".claude".to_string()]);
+        let rules = ScanRules::default().with_exclude(vec![".claude".to_string()]);
         let files = collect_markdown_files(&root, &rules);
         let names: Vec<String> = files
             .iter()
@@ -254,7 +246,7 @@ mod tests {
     #[test]
     fn config_exclude_skips_a_single_file_by_name() {
         let root = fixture("exclude-file");
-        let rules = ScanRules::new(Vec::new()).with_exclude(vec!["root.md".to_string()]);
+        let rules = ScanRules::default().with_exclude(vec!["root.md".to_string()]);
         let files = collect_markdown_files(&root, &rules);
         let names: Vec<String> = files
             .iter()
@@ -340,7 +332,7 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["root.md"],
+            ["readme.md", "root.md"],
             "the locked folder's guide.md is missing"
         );
         // The plain listing is unchanged for callers that do not report it.
@@ -354,7 +346,7 @@ mod tests {
     fn a_fully_readable_tree_reports_nothing_unreadable() {
         let root = fixture("readable");
         let scan = scan_markdown_files(&root, &ScanRules::default());
-        assert!(scan.unreadable.is_empty() && scan.files.len() == 2);
+        assert!(scan.unreadable.is_empty() && scan.files.len() == 3);
     }
 
     #[test]
@@ -398,21 +390,26 @@ mod tests {
     }
 
     #[test]
-    fn default_rules_ignore_node_modules_and_vendor_but_list_everything_else() {
+    fn default_rules_list_everything_including_node_modules_and_vendor() {
         let root = include_exclude_fixture();
         let listed = names(&root, &ScanRules::default());
         assert_eq!(
             listed,
-            [".claude/notes.md", "docs/guide.md", "root.md", "secret.md"]
+            [
+                ".claude/notes.md",
+                "docs/guide.md",
+                "node_modules/readme.md",
+                "root.md",
+                "secret.md",
+                "vendor/readme.md",
+            ]
         );
     }
 
     #[test]
-    fn exclude_hides_a_folder_the_default_list_does_not_know_about() {
+    fn exclude_hides_a_named_folder() {
         let root = include_exclude_fixture();
-        // `.claude` isn't in DEFAULT_IGNORED_DIRS (the test above shows it's listed by default),
-        // so this proves `exclude` is doing the work, not some other default.
-        let rules = ScanRules::new(Vec::new()).with_exclude(vec![".claude".to_string()]);
+        let rules = ScanRules::default().with_exclude(vec![".claude".to_string()]);
         let listed = names(&root, &rules);
         assert!(!listed.iter().any(|n| n.starts_with(".claude/")));
     }
@@ -420,17 +417,16 @@ mod tests {
     #[test]
     fn exclude_hides_a_single_named_file_everywhere_it_appears() {
         let root = include_exclude_fixture();
-        let rules = ScanRules::new(Vec::new()).with_exclude(vec!["secret.md".to_string()]);
+        let rules = ScanRules::default().with_exclude(vec!["secret.md".to_string()]);
         let listed = names(&root, &rules);
         assert!(!listed.contains(&"secret.md".to_string()));
         assert!(listed.contains(&"root.md".to_string()));
     }
 
     #[test]
-    fn include_and_exclude_compose_independently() {
+    fn excluding_one_preset_name_leaves_the_rest_listed() {
         let root = include_exclude_fixture();
-        let rules = ScanRules::new(vec!["node_modules".to_string()])
-            .with_exclude(vec!["vendor".to_string()]);
+        let rules = ScanRules::default().with_exclude(vec!["vendor".to_string()]);
         let listed = names(&root, &rules);
         assert!(listed.contains(&"node_modules/readme.md".to_string()));
         assert!(!listed.iter().any(|n| n.starts_with("vendor/")));

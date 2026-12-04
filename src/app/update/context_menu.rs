@@ -100,7 +100,10 @@ impl State {
                 Task::none()
             }
             Message::OpenNavLayoutDropdown(bounds) => {
-                self.menus.context = Some(dropdown(bounds, layout_entries(self.nav.layout)));
+                let mut entries = layout_entries(self.nav.layout);
+                entries.push(ContextEntry::Divider);
+                entries.push(exclude_patterns_entry());
+                self.menus.context = Some(dropdown(bounds, entries));
                 Task::none()
             }
             Message::OpenNewDropdown(bounds) => {
@@ -431,6 +434,19 @@ fn layout_entries(current: NavLayout) -> Vec<ContextEntry> {
         info: None,
     })
     .collect()
+}
+
+/// Opens the excluded file/folder patterns dialog (issue #125), from the Files tab's own
+/// right-click dropdown.
+fn exclude_patterns_entry() -> ContextEntry {
+    ContextEntry::Item {
+        label: "Excluded Files and Folders…".into(),
+        icon: Some(icons::FILTER),
+        shortcut: None,
+        checked: false,
+        message: Some(Message::OpenExcludeDialog),
+        info: None,
+    }
 }
 
 /// A menu hung beneath the control at `bounds`.
@@ -795,6 +811,22 @@ mod tests {
                 ]
             );
         }
+    }
+
+    #[test]
+    fn the_files_tab_dropdown_also_offers_excluded_files_and_folders() {
+        let mut state = State::blank();
+        let _ = state.update(Message::OpenNavLayoutDropdown(iced::Rectangle::default()));
+        let menu = state.menus.context.take().expect("menu opens");
+        assert!(matches!(
+            menu.entries.last(),
+            Some(ContextEntry::Item {
+                label,
+                icon: Some(_),
+                message: Some(Message::OpenExcludeDialog),
+                ..
+            }) if label.as_ref() == "Excluded Files and Folders…"
+        ));
     }
 
     #[test]

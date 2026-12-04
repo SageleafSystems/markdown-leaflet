@@ -8,6 +8,7 @@ use iced::Task;
 mod context_menu;
 mod delete;
 mod edit;
+mod exclude;
 mod external_link;
 mod files;
 mod find;
@@ -62,6 +63,13 @@ impl State {
             Message::NavCursorLocated(..) => self.update_navigation(message),
             Message::SearchChanged(..) => self.update_navigation(message),
             Message::SearchCleared => self.update_navigation(message),
+            Message::SearchScopeToggled => self.update_navigation(message),
+            Message::ContentSearchCompleted(..) => self.update_navigation(message),
+            Message::OpenExcludeDialog
+            | Message::ExcludeInputChanged(..)
+            | Message::AddExcludePattern
+            | Message::AddExcludePreset(..)
+            | Message::RemoveExcludePattern(..) => self.update_exclude(message),
             Message::FindChanged(..) => self.update_find(message),
             Message::FindNext => self.update_find(message),
             Message::FindPrevious => self.update_find(message),

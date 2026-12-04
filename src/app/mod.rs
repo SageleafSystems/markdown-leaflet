@@ -11,9 +11,13 @@ const SEARCH_INPUT: &str = "folder-search";
 const DOCUMENT_EDITOR: &str = "document-editor";
 const FIND_INPUT: &str = "document-find";
 const NEW_ITEM_INPUT: &str = "new-item-name";
+const EXCLUDE_INPUT: &str = "exclude-pattern-input";
 const RELOAD_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(600);
 const FOLDER_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3);
 const NAV_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(160);
+/// How long a content search (task #33) waits after the last keystroke before reading files off
+/// disk — longer than `NAV_DEBOUNCE` since it does real I/O per file, not just an in-memory match.
+const CONTENT_SEARCH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(250);
 const ICON_SIZE: f32 = 16.0;
 /// Multiplier for toolbar, navigation, menus, and panel text. Markdown content keeps its own scale.
 const CHROME_FONT_SCALE: f32 = 1.12;

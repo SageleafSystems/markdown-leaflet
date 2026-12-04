@@ -37,7 +37,9 @@ impl State {
                 crate::app::DISCARD_DIALOG_DISCARD => self.update(Message::ConfirmDiscardEdit),
                 _ => self.update(Message::CancelDiscardEdit),
             },
-            Some(Dialog::NewItem | Dialog::ExternalLink) | None => Task::none(),
+            Some(Dialog::NewItem | Dialog::ExternalLink | Dialog::ExcludePatterns) | None => {
+                Task::none()
+            }
         }
     }
 
@@ -67,6 +69,7 @@ impl State {
         self.nav.pending_external = None;
         self.nav.pending_discard = None;
         self.nav.edit_after_load = false;
+        self.menus.exclude_input.clear();
         if std::mem::take(&mut self.dialog_restores_search) {
             iced::widget::operation::focus(crate::app::SEARCH_INPUT)
         } else {

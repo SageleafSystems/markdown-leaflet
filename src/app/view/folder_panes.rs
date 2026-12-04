@@ -10,7 +10,7 @@ use crate::app::{
 };
 use crate::domain::document::Document;
 use crate::domain::document::DocumentKind;
-use crate::domain::folder::{FolderNode, FolderStats, is_highlighted, matching_files, parent_key};
+use crate::domain::folder::{FolderNode, FolderStats, is_highlighted, parent_key};
 use crate::domain::minimap::Marks;
 use crate::gutter::{GutterSide, LeftTab, RightTab};
 use crate::layout::spacing;
@@ -269,7 +269,7 @@ impl State {
         query: &'a str,
         selected: Option<&'a Document>,
     ) -> Element<'a, Message> {
-        let matches = matching_files(root, files, query);
+        let matches = self.visible_matches(root, files, query);
         let mut list: Column<'_, Message> = column![].spacing(spacing::list::TREE_ROW_GAP);
         if self.nav.layout.is_flat(query) {
             for path in &matches {
@@ -549,7 +549,7 @@ impl State {
             return self.loading_indicator();
         }
         let searching_blank =
-            !query.trim().is_empty() && matching_files(root, files, query).is_empty();
+            !query.trim().is_empty() && self.visible_matches(root, files, query).is_empty();
         if selected.is_none() && !searching_blank {
             // A file load is in flight, or the nav cursor already sits on a file and is only
             // waiting out the keyboard debounce before one starts (`move_nav_selection`): either
@@ -895,7 +895,7 @@ impl State {
         selected: Option<&'a Document>,
     ) -> Element<'a, Message> {
         let appearance = self.appearance;
-        let matches = matching_files(root, files, query);
+        let matches = self.visible_matches(root, files, query);
         let content: Element<'a, Message> = if matches.is_empty() {
             text(if files.is_empty() {
                 "No Markdown files"
@@ -946,15 +946,26 @@ impl State {
     }
 }
 
-pub(crate) fn search_bar(query: &str, appearance: Appearance) -> Element<'_, Message> {
+pub(crate) fn search_bar(
+    query: &str,
+    scope: crate::domain::folder::SearchScope,
+    appearance: Appearance,
+) -> Element<'_, Message> {
+    use crate::domain::folder::SearchScope;
+
     let colors = theme::colors(appearance);
+    let placeholder = match scope {
+        SearchScope::Titles => "Search files…",
+        SearchScope::Content => "Search file contents…",
+        SearchScope::Both => "Search names and contents…",
+    };
     let mut field = row![
         svg_icon(icons::SEARCH, colors.text_muted, 14.0),
         // No padding of its own, and the pill fixes its own height below: a text field's
         // default padding, left alone, makes it taller than its toolbar siblings — enough to
         // poke past the toolbar's own border — and vertical centering here is what keeps it
         // looking centered despite that removed padding, rather than hugging the pill's top.
-        text_input("Search files…", query)
+        text_input(placeholder, query)
             .id(SEARCH_INPUT)
             .on_input(Message::SearchChanged)
             .size(chrome_size(13.0))
@@ -964,6 +975,29 @@ pub(crate) fn search_bar(query: &str, appearance: Appearance) -> Element<'_, Mes
     ]
     .spacing(8)
     .align_y(Alignment::Center);
+    // The scope toggle (task #33): file names/paths, or file contents. Always shown, so it's
+    // discoverable before the user has typed anything, unlike the clear button below.
+    field = field.push(
+        tooltip(
+            button(svg_icon(icons::FILE, colors.text_muted, 13.0))
+                .padding(spacing::HALF)
+                .style(move |t, s| {
+                    theme::icon_button(appearance, scope != SearchScope::Titles)(t, s)
+                })
+                .on_press(Message::SearchScopeToggled),
+            tip(
+                match scope {
+                    SearchScope::Titles => "Also search file contents",
+                    SearchScope::Content => "Also search file names",
+                    SearchScope::Both => "Search file names only",
+                },
+                None,
+                appearance,
+            ),
+            tooltip::Position::Bottom,
+        )
+        .gap(spacing::TOOLTIP_GAP),
+    );
     // The clear button is the far right of the pill, and only there when there is text to clear.
     if !query.is_empty() {
         field = field.push(

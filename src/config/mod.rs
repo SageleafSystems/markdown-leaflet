@@ -365,13 +365,13 @@ impl ThemeConfig {
 }
 
 /// User config at `<config dir>/markdown-leaflet/config.toml`.
-#[derive(serde::Deserialize, Default, Clone)]
+#[derive(serde::Deserialize, Clone)]
 pub struct Config {
-    /// Directory names to NOT ignore, overriding the default ignore list.
-    #[serde(default)]
-    pub(crate) include: Vec<String>,
-    /// Extra file and directory names to ignore, beyond the default list (issue #125).
-    #[serde(default)]
+    /// File and directory names to ignore (issue #125). Defaults to the common programmer
+    /// presets (`node_modules`, `.git`, and the like) when `exclude` is absent from
+    /// config.toml, same as a user who added them all from the dialog's quick-add chips —
+    /// but it's then a plain, user-editable list: remove any of them, or add more.
+    #[serde(default = "default_exclude")]
     pub(crate) exclude: Vec<String>,
     #[serde(default)]
     pub(crate) theme: ThemeConfig,
@@ -387,6 +387,32 @@ pub struct Config {
     pub(crate) editing: EditingConfig,
     #[serde(default)]
     pub(crate) logging: LoggingConfig,
+}
+
+/// `Config::exclude`'s default when config.toml has no `exclude` key: the common programmer
+/// presets, same list offered as quick-add chips in the exclude-patterns dialog.
+fn default_exclude() -> Vec<String> {
+    crate::domain::walk::COMMON_EXCLUDE_PRESETS
+        .iter()
+        .map(ToString::to_string)
+        .collect()
+}
+
+impl Default for Config {
+    /// Mirrors `#[serde(default)]`'s choice for every field, `exclude` included — so a missing
+    /// config file and a corrupt one fall back to the exact same thing.
+    fn default() -> Self {
+        Self {
+            exclude: default_exclude(),
+            theme: ThemeConfig::default(),
+            preview: PreviewConfig::default(),
+            animation: AnimationConfig::default(),
+            links: LinksConfig::default(),
+            files: FilesConfig::default(),
+            editing: EditingConfig::default(),
+            logging: LoggingConfig::default(),
+        }
+    }
 }
 
 impl Config {
@@ -425,6 +451,11 @@ impl Config {
 
     pub fn save_minimap(shown: bool) -> Result<(), ConfigError> {
         Self::save_with(|raw| update_minimap(raw, shown))
+    }
+
+    /// Writes `patterns` as the top-level `exclude` array (issue #125's dialog).
+    pub fn save_exclude(patterns: &[String]) -> Result<(), ConfigError> {
+        Self::save_with(|raw| update_exclude(raw, patterns))
     }
 
     pub fn save_load_remote_images(enabled: bool) -> Result<(), ConfigError> {
@@ -467,7 +498,7 @@ impl Config {
     }
 
     pub fn scan_rules(&self) -> ScanRules {
-        ScanRules::new(self.include.clone())
+        ScanRules::default()
             .with_exclude(self.exclude.clone())
             .with_text(self.files.show_text)
     }
@@ -605,6 +636,20 @@ fn update_minimap(raw: &str, shown: bool) -> Result<String, UpdateError> {
     Ok(doc.to_string())
 }
 
+/// Sets `exclude` as a top-level array, unlike the other `update_*` functions which write into
+/// a sub-table: `exclude` already lives at the document's root (see `Config::exclude`).
+fn update_exclude(raw: &str, patterns: &[String]) -> Result<String, UpdateError> {
+    let config: Config = toml::from_str(raw)?;
+    config.theme.parse()?;
+    let mut doc = raw.parse::<toml_edit::DocumentMut>()?;
+    let mut array = toml_edit::Array::new();
+    for pattern in patterns {
+        array.push(pattern.as_str());
+    }
+    doc["exclude"] = toml_edit::Item::Value(toml_edit::Value::Array(array));
+    Ok(doc.to_string())
+}
+
 fn update_load_remote_images(raw: &str, enabled: bool) -> Result<String, UpdateError> {
     let config: Config = toml::from_str(raw)?;
     config.theme.parse()?;
@@ -632,6 +677,25 @@ mod tests {
         let config: Config = toml::from_str(&updated).unwrap();
         assert_eq!(config.preview.font, FontChoice::Serif);
         assert_eq!(config.theme.appearance, AppearanceChoice::Slate);
+    }
+
+    #[test]
+    fn changing_exclude_preserves_comments_and_other_tables_and_round_trips() {
+        let raw = "# note\nexclude = ['old']\n\n[theme]\nappearance = 'slate'\n";
+        let updated =
+            update_exclude(raw, &["node_modules".to_string(), ".claude".to_string()]).unwrap();
+        assert!(updated.contains("# note"));
+        let config: Config = toml::from_str(&updated).unwrap();
+        assert_eq!(config.exclude, vec!["node_modules", ".claude"]);
+        assert_eq!(config.theme.appearance, AppearanceChoice::Slate);
+    }
+
+    #[test]
+    fn clearing_exclude_leaves_an_empty_array_not_a_missing_key() {
+        let raw = "exclude = ['old']\n";
+        let updated = update_exclude(raw, &[]).unwrap();
+        let config: Config = toml::from_str(&updated).unwrap();
+        assert!(config.exclude.is_empty());
     }
 
     #[test]
@@ -698,6 +762,27 @@ mod tests {
         let config: Config = toml::from_str("").unwrap();
         assert_eq!(config.preview.font, FontChoice::System);
         assert!(toml::from_str::<Config>("[preview]\nfont = 'comic'").is_err());
+    }
+
+    #[test]
+    fn exclude_defaults_to_the_common_presets_when_absent_from_the_file() {
+        let config: Config = toml::from_str("").unwrap();
+        assert_eq!(
+            config.exclude,
+            crate::domain::walk::COMMON_EXCLUDE_PRESETS
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(Config::default().exclude, config.exclude);
+    }
+
+    #[test]
+    fn an_explicit_exclude_key_overrides_the_presets_entirely() {
+        let config: Config = toml::from_str("exclude = ['secret-stuff']").unwrap();
+        assert_eq!(config.exclude, vec!["secret-stuff"]);
+        let config: Config = toml::from_str("exclude = []").unwrap();
+        assert!(config.exclude.is_empty());
     }
 
     #[test]

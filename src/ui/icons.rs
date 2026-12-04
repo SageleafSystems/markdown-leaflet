@@ -116,3 +116,6 @@ pub fn svg_icon<'a, Message: 'a>(fragment: &str, color: Color, size: f32) -> Ele
 
 /// A trash can, for moving a file to the Trash.
 pub const TRASH: &str = r#"<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>"#;
+
+/// A funnel, for the excluded file/folder patterns dialog (issue #125).
+pub const FILTER: &str = r#"<path d="M4 5h16l-6 7.5V18l-4 2v-7.5Z"/>"#;

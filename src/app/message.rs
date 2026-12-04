@@ -154,6 +154,23 @@ pub(crate) enum Message {
     ToggleFolder(PathBuf),
     NavCursorLocated(Option<f32>),
     SearchChanged(String),
+    /// The search bar's scope toggle: file names/paths, or file contents (task #33).
+    SearchScopeToggled,
+    /// A debounced background content scan finished. The number identifies the request and the
+    /// `String` is the query it answers, so a slower earlier scan cannot overwrite a newer one's
+    /// results (`State::visible_matches` also checks the query, belt and suspenders).
+    ContentSearchCompleted(u64, String, Vec<PathBuf>),
+    /// Opens the excluded file/folder patterns dialog (issue #125).
+    OpenExcludeDialog,
+    /// The exclude-patterns dialog's "add a pattern" field changed.
+    ExcludeInputChanged(String),
+    /// Adds `MenuState::exclude_input` to `Config::exclude`, persists it, and rescans.
+    AddExcludePattern,
+    /// Adds a preset pattern (one of `domain::walk::COMMON_EXCLUDE_PRESETS`) directly, bypassing
+    /// the input field — the dialog's quick-add chips.
+    AddExcludePreset(String),
+    /// Removes a pattern from `Config::exclude`, persists it, and rescans.
+    RemoveExcludePattern(String),
     FindChanged(String),
     FindNext,
     FindPrevious,

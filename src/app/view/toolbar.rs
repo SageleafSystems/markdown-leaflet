@@ -724,7 +724,7 @@ impl State {
                 // With text in it, the first Escape clears it and keeps focus; the second, with
                 // nothing left to clear, passes through and blurs the field.
                 let watch = FocusWatch::new(
-                    search_bar(query, appearance),
+                    search_bar(query, self.nav.search_scope, appearance),
                     self.search_focused,
                     Message::SearchFocused,
                 );

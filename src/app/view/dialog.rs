@@ -13,6 +13,7 @@ impl State {
             Dialog::ConfirmDelete => return self.confirm_delete_dialog(),
             Dialog::ExternalLink => return self.external_link_dialog(),
             Dialog::DiscardEditChanges => return self.discard_edit_dialog(),
+            Dialog::ExcludePatterns => return self.exclude_patterns_dialog(),
             Dialog::About | Dialog::Shortcuts => {}
         }
         let appearance = self.appearance;
@@ -33,7 +34,8 @@ impl State {
             Dialog::NewItem
             | Dialog::ConfirmDelete
             | Dialog::ExternalLink
-            | Dialog::DiscardEditChanges => {
+            | Dialog::DiscardEditChanges
+            | Dialog::ExcludePatterns => {
                 unreachable!("drawn above")
             }
         };
@@ -57,7 +59,8 @@ impl State {
             Dialog::NewItem
             | Dialog::ConfirmDelete
             | Dialog::ExternalLink
-            | Dialog::DiscardEditChanges => {
+            | Dialog::DiscardEditChanges
+            | Dialog::ExcludePatterns => {
                 unreachable!("drawn above")
             }
             Dialog::Shortcuts => {
