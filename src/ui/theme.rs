@@ -908,13 +908,16 @@ pub fn error_banner(appearance: Appearance) -> container::Style {
 }
 
 /// The toast card's fill — shared by [`toast_fill`] and [`toast_footer`] so the footer well
-/// darkens *relative to the card it sits on*, not a value baked in separately.
+/// darkens *relative to the card it sits on*, not a value baked in separately. Stepped off
+/// `surface` (what the preview pane the toast floats over is actually painted with), by a fixed
+/// amount big enough to read as its own card rather than blending into the pane behind it
+/// (issue #126 — the toast "blends in with the background").
 fn toast_background(appearance: Appearance) -> Color {
     let c = colors(appearance);
     if is_dark(appearance) {
-        lighten(c.surface_alt, 0.06)
+        lighten(c.surface, 0.14)
     } else {
-        darken(c.surface_alt, 0.04)
+        darken(c.surface, 0.09)
     }
 }
 
@@ -936,18 +939,18 @@ const TOAST_BORDER: f32 = 1.5;
 pub fn toast_ring(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
     container::Style {
-        background: Some(Background::Color(mix(c.border, c.accent, 0.4))),
+        background: Some(Background::Color(mix(c.border, c.accent, 0.55))),
         border: Border {
             radius: TOAST_RADIUS.into(),
             ..Border::default()
         },
         shadow: iced::Shadow {
             color: Color {
-                a: 0.35,
+                a: 0.45,
                 ..Color::BLACK
             },
-            offset: iced::Vector::new(0.0, 4.0),
-            blur_radius: 16.0,
+            offset: iced::Vector::new(0.0, 5.0),
+            blur_radius: 20.0,
         },
         ..container::Style::default()
     }
@@ -1263,6 +1266,59 @@ mod is_dark_tests {
         assert!(is_dark(Appearance::SLATE));
         assert!(is_dark(Appearance::HARBOR));
         assert!(is_dark(Appearance::NIGHTFALL));
+    }
+}
+
+#[cfg(test)]
+mod toast_contrast_tests {
+    use super::*;
+
+    const APPEARANCES: [Appearance; 5] = [
+        Appearance::SLATE,
+        Appearance::HARBOR,
+        Appearance::NIGHTFALL,
+        Appearance::LINEN,
+        Appearance::PAPER,
+    ];
+
+    /// Sum of per-channel differences, 0.0..=3.0; a proxy for how visually distinct two colors
+    /// are, since this crate carries no perceptual color-distance helper of its own.
+    fn channel_distance(a: Color, b: Color) -> f32 {
+        (a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs()
+    }
+
+    /// The toast's fill must read as its own card against the preview pane it floats over
+    /// (`surface`), in every built-in appearance (issue #126 — it used to blend in).
+    #[test]
+    fn the_toast_fill_stands_out_from_the_surface_behind_it() {
+        for appearance in APPEARANCES {
+            let distance =
+                channel_distance(toast_background(appearance), colors(appearance).surface);
+            assert!(
+                distance > 0.15,
+                "{:?}: toast fill too close to surface ({distance})",
+                appearance.kind
+            );
+        }
+    }
+
+    /// The ring leans further toward the accent than the plain border color, in every
+    /// appearance, so it reads as a deliberate accent-colored edge rather than a neutral one.
+    #[test]
+    fn the_toast_ring_leans_toward_the_accent() {
+        for appearance in APPEARANCES {
+            let c = colors(appearance);
+            let ring = mix(c.border, c.accent, 0.55);
+            let ring_to_accent = channel_distance(ring, c.accent);
+            let border_to_accent = channel_distance(c.border, c.accent);
+            assert!(
+                ring_to_accent < border_to_accent,
+                "{:?}: ring {ring:?} no closer to accent {:?} than plain border {:?}",
+                appearance.kind,
+                c.accent,
+                c.border
+            );
+        }
     }
 }
 
