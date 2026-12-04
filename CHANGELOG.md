@@ -2,6 +2,22 @@
 
 All notable changes to this project are listed here, generated from the git log.
 
+## v0.1.0-alpha.4 - 2026-12-04
+
+### Features
+
+- **plugins:** Add plugin architecture and .xit file support - #11⁠ (#13) ([23c9ee4](https://github.com/SageleafSystems/markdown-leaflet/commit/23c9ee47db73c291f4faeeced629b05302d847fc))
+
+### Fixes
+
+- **ui:** Minimap gap, scroll-position memory, blank-line/blank-space selection (#15) ([ac38f4e](https://github.com/SageleafSystems/markdown-leaflet/commit/ac38f4eef99871b77893fe6330f854f5a05fb019))
+- **ui:** Remove left padding on folder-less file lists, fix scrollbar edge clip (#17) ([2418fc2](https://github.com/SageleafSystems/markdown-leaflet/commit/2418fc20a97d9f67c64910feb3521a684d71dc8f))
+- **themes:** Match code block background to the app's own appearance (#18) ([624d466](https://github.com/SageleafSystems/markdown-leaflet/commit/624d466797e87660b85ed4d67b131e9245734654))
+- **ui:toasts:** Make the notification toast stand out from the background (#19) ([8289235](https://github.com/SageleafSystems/markdown-leaflet/commit/8289235fdc096854c60568b8f446fafb98c05ca5))
+
+### Ci
+
+- Enforce Conventional Commits in PR titles ([9cd10b5](https://github.com/SageleafSystems/markdown-leaflet/commit/9cd10b53291dc7f400da6b564dc8999b5cff8b15))
 ## v0.1.0-alpha.3 - 2026-11-29
 
 ### Features

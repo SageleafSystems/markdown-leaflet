@@ -1,6 +1,6 @@
 [package]
 name = "markdown-leaflet"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 edition = "2024"
 description = "A native desktop viewer for Markdown files and folders"
 publish = false
