@@ -652,6 +652,23 @@ pub fn code_block(appearance: Appearance) -> container::Style {
     }
 }
 
+/// The fill, border and text color for an inline code span in rendered Markdown, matched to
+/// [`code_block`] so a `` `span` `` reads as the same kind of thing as a fenced block. Replaces
+/// `iced`'s built-in markdown style, which hardcodes white text on a near-black highlight
+/// regardless of appearance and so was unreadable in a light theme (issue #138).
+pub fn inline_code(appearance: Appearance) -> (Color, Border, Color) {
+    let c = colors(appearance);
+    (
+        c.surface_alt,
+        Border {
+            color: Color { a: 0.5, ..c.border },
+            width: 1.0,
+            radius: 4.0.into(),
+        },
+        c.text,
+    )
+}
+
 pub fn dialog_panel(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
     container::Style {
