@@ -17,6 +17,8 @@ To install a user-local release build for use outside the repository, run `./scr
 
 Use `cargo fmt --all` before submitting. The CI workflow runs the same checks. If you change a visible flow, describe the manual steps you tried and the OS in your pull request. A small focused change with an example of the behavior is easiest to review.
 
+PRs are squash-merged, so the PR title becomes the commit message and feeds [CHANGELOG.md](CHANGELOG.md). Title it as a [Conventional Commit](https://www.conventionalcommits.org/): `<type>(<scope>): <description>`, scope optional, type one of `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `chore`. CI checks the title and fails the PR if it doesn't match.
+
 The code map is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Folder navigation and search are a useful first area to explore: [src/domain/folder.rs](src/domain/folder.rs) contains the rules and tests, while [src/app/](src/app/) connects them to the interface.
 
 ## License and sign-off
