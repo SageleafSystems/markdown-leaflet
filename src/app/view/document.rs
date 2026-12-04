@@ -55,10 +55,17 @@ pub(crate) fn render_markdown<'a>(
         focused,
     } = text;
     let body_font = fonts::body(font);
+    let (inline_code_background, inline_code_border, inline_code_color) =
+        theme::inline_code(appearance);
     let settings = markdown::Settings::with_text_size(
         16.0 * zoom,
         markdown::Style {
             font: body_font,
+            inline_code_highlight: markdown::Highlight {
+                background: iced::Background::Color(inline_code_background),
+                border: inline_code_border,
+            },
+            inline_code_color,
             ..markdown::Style::from_palette(theme::palette(appearance))
         },
     );
