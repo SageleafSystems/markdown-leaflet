@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Folder tree selection, search, and keyboard navigation.
 
-use crate::app::{Message, Mode, NAV_DEBOUNCE, SEARCH_INPUT, State};
-use crate::domain::folder::{FolderNode, NavEntry, NavLayout, matching_files, selection_target};
+use crate::app::{CONTENT_SEARCH_DEBOUNCE, Message, Mode, NAV_DEBOUNCE, SEARCH_INPUT, State};
+use crate::domain::folder::{
+    FolderNode, NavEntry, NavLayout, scan_content_matches, selection_target,
+};
 use crate::gutter::GutterSide;
 use crate::ui::nav_scroll::{NAV_SCROLL, RevealCursor};
 use iced::Task;
@@ -17,6 +19,33 @@ impl State {
         }
         self.nav.loading = false;
         self.nav.load_generation = self.nav.load_generation.wrapping_add(1);
+    }
+
+    /// Starts a debounced background scan of the open folder's files for `query` (task #33).
+    /// Reading every file happens off the UI thread, after `CONTENT_SEARCH_DEBOUNCE` of no
+    /// further change; the generation bump means a scan this call supersedes, however long it
+    /// takes, is dropped by `ContentSearchCompleted` rather than overwriting newer results.
+    fn request_content_scan(&mut self, query: String) -> Task<Message> {
+        self.nav.content_search_generation = self.nav.content_search_generation.wrapping_add(1);
+        let generation = self.nav.content_search_generation;
+        let Mode::Folder { files, .. } = &self.mode else {
+            return Task::none();
+        };
+        let files = files.clone();
+        Task::perform(
+            async move {
+                tokio::time::sleep(CONTENT_SEARCH_DEBOUNCE).await;
+                let scan_query = query.clone();
+                let matches =
+                    tokio::task::spawn_blocking(move || scan_content_matches(&files, &scan_query))
+                        .await
+                        .unwrap_or_default();
+                (generation, query, matches)
+            },
+            |(generation, query, matches)| {
+                Message::ContentSearchCompleted(generation, query, matches)
+            },
+        )
     }
 
     pub(crate) fn update_navigation(&mut self, message: Message) -> Task<Message> {
@@ -62,23 +91,49 @@ impl State {
                 Task::none()
             }
             Message::SearchChanged(new_query) => {
+                let mut content_scan = Task::none();
                 if let Mode::Folder { query, .. } = &mut self.mode {
                     // Only the first character reveals Files; later keystrokes must not
                     // pull it back over a panel the user has since switched to.
                     let starting = query.trim().is_empty() && !new_query.trim().is_empty();
-                    *query = new_query;
+                    query.clone_from(&new_query);
                     if starting {
                         self.gutters.reveal(GutterSide::Left);
                     }
                     self.nav.cursor = None;
                     self.nav.invalidate_pending();
+                    if self.nav.search_scope.needs_content_scan() {
+                        content_scan = self.request_content_scan(new_query);
+                    }
                 }
-                Task::none()
+                content_scan
             }
             Message::SearchCleared => {
                 let cleared = self.update(Message::SearchChanged(String::new()));
                 // Clicking the × would otherwise leave the field unfocused; Escape keeps it.
                 Task::batch([cleared, iced::widget::operation::focus(SEARCH_INPUT)])
+            }
+            Message::SearchScopeToggled => {
+                self.nav.search_scope = self.nav.search_scope.toggled();
+                self.nav.cursor = None;
+                self.nav.invalidate_pending();
+                let scan = match &self.mode {
+                    Mode::Folder { query, .. } if self.nav.search_scope.needs_content_scan() => {
+                        self.request_content_scan(query.clone())
+                    }
+                    _ => Task::none(),
+                };
+                // The scope button sits outside the text field; clicking it would otherwise blur
+                // the field (iced moves focus to whatever was just clicked), so explicitly put
+                // focus back in the search field — activating it, if it wasn't focused already.
+                Task::batch([scan, iced::widget::operation::focus(SEARCH_INPUT)])
+            }
+            Message::ContentSearchCompleted(generation, query, matches) => {
+                if generation == self.nav.content_search_generation {
+                    self.nav.content_query = query;
+                    self.nav.content_matches = matches;
+                }
+                Task::none()
             }
             _ => unreachable!("navigation messages are routed by State::update"),
         }
@@ -95,7 +150,7 @@ impl State {
             return Task::none();
         };
         let matches: Vec<NavEntry> = if self.nav.layout.is_flat(query) {
-            matching_files(root, files, query)
+            self.visible_matches(root, files, query)
                 .into_iter()
                 .cloned()
                 .map(NavEntry::File)
@@ -205,6 +260,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::folder::SearchScope;
     use crate::layout::Viewport;
     use std::path::PathBuf;
 
@@ -246,6 +302,109 @@ mod tests {
         state.gutters.reveal(GutterSide::Right);
         let _ = state.update_navigation(Message::SearchChanged(String::new()));
         assert_eq!(state.gutters.active, GutterSide::Right);
+    }
+
+    #[test]
+    fn the_scope_toggle_cycles_titles_content_both_and_back() {
+        let mut state = folder_state();
+        assert_eq!(state.nav.search_scope, SearchScope::Titles);
+        let _ = state.update_navigation(Message::SearchScopeToggled);
+        assert_eq!(state.nav.search_scope, SearchScope::Content);
+        let _ = state.update_navigation(Message::SearchScopeToggled);
+        assert_eq!(state.nav.search_scope, SearchScope::Both);
+        let _ = state.update_navigation(Message::SearchScopeToggled);
+        assert_eq!(state.nav.search_scope, SearchScope::Titles);
+    }
+
+    #[test]
+    fn a_completed_content_search_feeds_visible_matches_for_its_own_query() {
+        let mut state = folder_state();
+        let readme = PathBuf::from("/notes/readme.md");
+        let Mode::Folder { files, query, .. } = &mut state.mode else {
+            unreachable!()
+        };
+        *files = vec![readme.clone()];
+        *query = "zephyr".to_string();
+        state.nav.search_scope = SearchScope::Content;
+        let generation = state.nav.content_search_generation;
+        let _ = state.update_navigation(Message::ContentSearchCompleted(
+            generation,
+            "zephyr".to_string(),
+            vec![readme.clone()],
+        ));
+        let Mode::Folder {
+            root, files, query, ..
+        } = &state.mode
+        else {
+            unreachable!()
+        };
+        assert_eq!(state.visible_matches(root, files, query), vec![&readme]);
+    }
+
+    #[test]
+    fn both_scope_unions_title_and_content_matches_without_duplicates() {
+        let mut state = folder_state();
+        let by_title = PathBuf::from("/notes/zephyr.md");
+        let by_content = PathBuf::from("/notes/other.md");
+        let by_both = PathBuf::from("/notes/zephyr-notes.md");
+        let Mode::Folder { files, query, .. } = &mut state.mode else {
+            unreachable!()
+        };
+        *files = vec![by_title.clone(), by_content.clone(), by_both.clone()];
+        *query = "zephyr".to_string();
+        state.nav.search_scope = SearchScope::Both;
+        let generation = state.nav.content_search_generation;
+        let _ = state.update_navigation(Message::ContentSearchCompleted(
+            generation,
+            "zephyr".to_string(),
+            vec![by_content.clone(), by_both.clone()],
+        ));
+        let Mode::Folder {
+            root, files, query, ..
+        } = &state.mode
+        else {
+            unreachable!()
+        };
+        let matches = state.visible_matches(root, files, query);
+        assert_eq!(matches.len(), 3);
+        assert!(matches.contains(&&by_title));
+        assert!(matches.contains(&&by_content));
+        assert!(matches.contains(&&by_both));
+    }
+
+    #[test]
+    fn a_stale_content_search_result_is_dropped() {
+        let mut state = folder_state();
+        state.nav.search_scope = SearchScope::Content;
+        // A newer query (and so a newer generation) started after this result's scan did.
+        state.nav.content_search_generation = 5;
+        let _ = state.update_navigation(Message::ContentSearchCompleted(
+            4,
+            "old".to_string(),
+            vec![PathBuf::from("/notes/stale.md")],
+        ));
+        assert!(state.nav.content_matches.is_empty());
+        assert_ne!(state.nav.content_query, "old");
+    }
+
+    #[test]
+    fn content_scope_shows_no_matches_until_the_search_for_the_current_query_completes() {
+        let mut state = folder_state();
+        let Mode::Folder { files, query, .. } = &mut state.mode else {
+            unreachable!()
+        };
+        *files = vec![PathBuf::from("/notes/a.md")];
+        *query = "zephyr".to_string();
+        state.nav.search_scope = SearchScope::Content;
+        // No ContentSearchCompleted has landed yet for "zephyr": results must not be empty-means-
+        // everything (which would flash every file as a match while the real scan is in flight).
+        let Mode::Folder {
+            root, files, query, ..
+        } = &state.mode
+        else {
+            unreachable!()
+        };
+        assert!(state.visible_matches(root, files, query).is_empty());
     }
 
     #[test]

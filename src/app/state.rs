@@ -51,6 +51,9 @@ pub(crate) enum Dialog {
     /// Asks whether to Save, Discard, or Cancel before leaving a dirty editing session, for the
     /// action in `NavState::pending_discard` (issue #84).
     DiscardEditChanges,
+    /// Views and edits `Config::exclude`, the folder scan's excluded file/folder patterns
+    /// (issue #125).
+    ExcludePatterns,
 }
 
 /// `Dialog::DiscardEditChanges`'s buttons, in display order.
@@ -80,7 +83,11 @@ impl Dialog {
         match self {
             Self::ConfirmDelete => Some(2),
             Self::DiscardEditChanges => Some(3),
-            Self::About | Self::Shortcuts | Self::NewItem | Self::ExternalLink => None,
+            Self::About
+            | Self::Shortcuts
+            | Self::NewItem
+            | Self::ExternalLink
+            | Self::ExcludePatterns => None,
         }
     }
 
@@ -348,6 +355,16 @@ pub(crate) struct NavState {
     pub(crate) edit_after_load: bool,
     /// The external-link dialog's "Always do this" checkbox.
     pub(crate) external_always: bool,
+    /// Whether the toolbar search matches file names/paths or file contents (task #33).
+    pub(crate) search_scope: crate::domain::folder::SearchScope,
+    /// The query a completed content search's `content_matches` answers, so a result that
+    /// arrives after the query changed again is told apart from one still current.
+    pub(crate) content_query: String,
+    /// Files whose text matched `content_query`, from the last completed background scan.
+    pub(crate) content_matches: Vec<PathBuf>,
+    /// Identifies the latest content-search request, so a slower earlier scan started before a
+    /// later keystroke cannot overwrite `content_matches` with stale results.
+    pub(crate) content_search_generation: u64,
 }
 
 /// An action `State::guard_dirty_action` deferred behind `Dialog::DiscardEditChanges`, to
@@ -395,6 +412,8 @@ pub(crate) struct MenuState {
     /// The details panel's "Copy All" format, shown as its type indicator; changed by picking
     /// another format from its right-click dropdown.
     pub(crate) stats_format: crate::domain::stats::StatsFormat,
+    /// The exclude-patterns dialog's "add a pattern" field (issue #125).
+    pub(crate) exclude_input: String,
 }
 
 /// An open right-click menu: where it was opened and what it offers.
@@ -921,6 +940,45 @@ impl State {
         match &self.mode {
             Mode::Welcome => None,
             Mode::Folder { selected, .. } => selected.as_ref(),
+        }
+    }
+
+    /// Files matching the search bar's `query`, under whichever scope is active (task #33): a
+    /// title fuzzy-match (unchanged), or the last completed content scan for `query` — empty,
+    /// rather than stale, while that scan is still in flight.
+    pub(crate) fn visible_matches<'a>(
+        &'a self,
+        root: &'a std::path::Path,
+        files: &'a [PathBuf],
+        query: &str,
+    ) -> Vec<&'a PathBuf> {
+        match self.nav.search_scope {
+            crate::domain::folder::SearchScope::Titles => {
+                crate::domain::folder::matching_files(root, files, query)
+            }
+            crate::domain::folder::SearchScope::Content => {
+                if query.trim().is_empty() {
+                    files.iter().collect()
+                } else if self.nav.content_query == query {
+                    self.nav.content_matches.iter().collect()
+                } else {
+                    Vec::new()
+                }
+            }
+            crate::domain::folder::SearchScope::Both => {
+                if query.trim().is_empty() {
+                    return files.iter().collect();
+                }
+                let mut combined = crate::domain::folder::matching_files(root, files, query);
+                if self.nav.content_query == query {
+                    for extra in &self.nav.content_matches {
+                        if !combined.contains(&extra) {
+                            combined.push(extra);
+                        }
+                    }
+                }
+                combined
+            }
         }
     }
 

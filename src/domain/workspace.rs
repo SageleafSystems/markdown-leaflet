@@ -245,7 +245,8 @@ mod tests {
     fn open_file_lists_a_file_the_scan_rules_exclude() {
         let (_guard, root) = fixture("excluded-file");
         let path = root.join("node_modules/ignored.md");
-        let ws = Workspace::open_file(path.clone(), &ScanRules::default()).unwrap();
+        let rules = ScanRules::default().with_exclude(vec!["node_modules".to_string()]);
+        let ws = Workspace::open_file(path.clone(), &rules).unwrap();
         assert_eq!(ws.root, root.join("node_modules"));
         assert_eq!(ws.files, vec![path.clone()]);
         assert_eq!(ws.selected.unwrap().path, path);
@@ -270,7 +271,10 @@ mod tests {
         let (_guard, root) = fixture("restore");
         let rules = ScanRules::default();
         let ws = Workspace::open_folder(root.clone(), Some(root.join("a.md")), &rules).unwrap();
-        assert_eq!(ws.files, vec![root.join("a.md")]);
+        assert_eq!(
+            ws.files,
+            vec![root.join("a.md"), root.join("node_modules/ignored.md")]
+        );
         assert!(ws.selected.is_some() && ws.issue.is_none());
 
         let gone = root.join("gone.md");
@@ -331,7 +335,10 @@ mod tests {
         }
         let ws = Workspace::open_folder(root.clone(), None, &ScanRules::default()).unwrap();
         assert_eq!(ws.unreadable, vec![locked]);
-        assert_eq!(ws.files, vec![root.join("a.md")]);
+        assert_eq!(
+            ws.files,
+            vec![root.join("a.md"), root.join("node_modules/ignored.md")]
+        );
     }
 
     #[test]
@@ -341,7 +348,10 @@ mod tests {
         let folder = OpenRequest::folder(root.clone(), None);
         assert_eq!(folder.label(), root.file_name().unwrap().to_string_lossy());
         let ws = folder.run(&rules).unwrap();
-        assert_eq!(ws.files, vec![root.join("a.md")]);
+        assert_eq!(
+            ws.files,
+            vec![root.join("a.md"), root.join("node_modules/ignored.md")]
+        );
         let file = OpenRequest::file(&root.join("a.md"));
         assert_eq!(file.label(), "a.md");
         let ws = file.run(&rules).unwrap();

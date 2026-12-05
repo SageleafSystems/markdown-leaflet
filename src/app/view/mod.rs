@@ -3,7 +3,6 @@
 
 use crate::app::view::toolbar::tip;
 use crate::app::{Dialog, Message, Mode, State, chrome_size};
-use crate::domain::folder::matching_files;
 use crate::domain::workspace::OpenRequest;
 use crate::layout::spacing;
 use crate::ui::icons::{self, svg_icon};
@@ -18,6 +17,7 @@ use iced::{Alignment, Element, Fill};
 mod context_menu;
 mod dialog;
 mod document;
+mod exclude_dialog;
 mod external_link;
 mod folder_panes;
 mod gutters;
@@ -159,7 +159,7 @@ impl State {
                 } else {
                     format!(
                         "{} of {} files",
-                        matching_files(root, files, query).len(),
+                        self.visible_matches(root, files, query).len(),
                         files.len()
                     )
                 };

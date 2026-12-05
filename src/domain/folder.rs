@@ -2,10 +2,59 @@
 //! Folder browsing rules shared by the sidebar and keyboard navigation.
 
 use crate::domain::document::DocumentKind;
+use crate::domain::find::find_ascii_case_insensitive;
 use fuzzy_matcher::FuzzyMatcher;
 use fuzzy_matcher::skim::SkimMatcherV2;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+
+/// Whether the search bar's query matches a file by its name, its text, or either (task #33).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum SearchScope {
+    /// Fuzzy-match the file name and path, as `matching_files` always did.
+    #[default]
+    Titles,
+    /// Substring-match the file's text, read from disk.
+    Content,
+    /// Either: a title fuzzy-match, a content match, or both.
+    Both,
+}
+
+impl SearchScope {
+    /// Cycles Titles -> Content -> Both -> Titles.
+    #[must_use]
+    pub(crate) fn toggled(self) -> Self {
+        match self {
+            Self::Titles => Self::Content,
+            Self::Content => Self::Both,
+            Self::Both => Self::Titles,
+        }
+    }
+
+    /// Whether this scope needs the background content scan (`Content` and `Both` do).
+    pub(crate) fn needs_content_scan(self) -> bool {
+        matches!(self, Self::Content | Self::Both)
+    }
+}
+
+/// Which of `files` contain `query`, read from disk (task #33). Run off the UI thread: reading
+/// every file on every keystroke would stall it on a large folder, which is why the caller
+/// debounces and discards a stale scan by generation rather than calling this from a view.
+pub(crate) fn scan_content_matches(files: &[PathBuf], query: &str) -> Vec<PathBuf> {
+    if query.trim().is_empty() {
+        return files.to_vec();
+    }
+    let mut matches: Vec<PathBuf> = files
+        .iter()
+        .filter(|path| {
+            std::fs::read_to_string(path)
+                .is_ok_and(|text| find_ascii_case_insensitive(&text, query).is_some())
+        })
+        .cloned()
+        .collect();
+    matches.sort();
+    matches
+}
 
 /// How the Files nav lists documents (issue #123).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -226,11 +275,53 @@ pub(crate) fn is_highlighted(cursor: Option<&Path>, open: Option<&Path>, path: &
 #[cfg(test)]
 mod tests {
     use super::{
-        FolderNode, FolderStats, NavEntry, expand_file_ancestors, is_highlighted, matching_files,
-        selection_target,
+        FolderNode, FolderStats, NavEntry, SearchScope, expand_file_ancestors, is_highlighted,
+        matching_files, scan_content_matches, selection_target,
     };
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn search_scope_cycles_titles_content_both_and_back() {
+        assert_eq!(SearchScope::Titles.toggled(), SearchScope::Content);
+        assert_eq!(SearchScope::Content.toggled(), SearchScope::Both);
+        assert_eq!(SearchScope::Both.toggled(), SearchScope::Titles);
+        assert_eq!(SearchScope::default(), SearchScope::Titles);
+    }
+
+    #[test]
+    fn only_content_and_both_need_the_background_scan() {
+        assert!(!SearchScope::Titles.needs_content_scan());
+        assert!(SearchScope::Content.needs_content_scan());
+        assert!(SearchScope::Both.needs_content_scan());
+    }
+
+    #[test]
+    fn content_search_matches_files_by_text_not_name() {
+        let root = crate::testutil::scratch_dir("folder-content-search");
+        let needle = root.join("needle.md");
+        let haystack = root.join("haystack.md");
+        std::fs::write(&needle, "# Title\nthe secret word is zephyr here").unwrap();
+        std::fs::write(&haystack, "# zephyr\nnothing interesting").unwrap();
+        let files = vec![needle.clone(), haystack.clone()];
+        let matches = scan_content_matches(&files, "zephyr");
+        assert_eq!(matches, {
+            let mut expected = vec![needle, haystack];
+            expected.sort();
+            expected
+        });
+        assert!(scan_content_matches(&files, "nope").is_empty());
+    }
+
+    #[test]
+    fn content_search_is_case_insensitive_and_an_empty_query_matches_every_file() {
+        let root = crate::testutil::scratch_dir("folder-content-search-empty");
+        let file = root.join("doc.md");
+        std::fs::write(&file, "ZEPHYR").unwrap();
+        let files = vec![file.clone()];
+        assert_eq!(scan_content_matches(&files, "zephyr"), vec![file.clone()]);
+        assert_eq!(scan_content_matches(&files, ""), vec![file]);
+    }
 
     #[test]
     fn the_nav_is_flat_in_list_layout_or_while_searching() {

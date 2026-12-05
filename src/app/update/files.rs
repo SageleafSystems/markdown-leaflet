@@ -274,7 +274,7 @@ impl State {
     }
 
     /// Starts a background rescan of the open folder unless one is already running.
-    fn folder_poll(&mut self) -> Task<Message> {
+    pub(crate) fn folder_poll(&mut self) -> Task<Message> {
         if self.nav.scan_in_flight {
             return Task::none();
         }
