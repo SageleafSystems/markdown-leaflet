@@ -3,11 +3,11 @@ id: TASK-006
 title: >-
   feat(ui:toasts): the notification toast needs to contrast the current theme
   (gitea #126)
-status: In Progress
+status: Done
 assignee:
   - sean@gravener.net
 created_date: '2026-12-02T12:31:45Z'
-updated_date: '2026-12-03T20:27:47Z'
+updated_date: '2026-12-05T10:16:53Z'
 labels: []
 dependencies: []
 type: enhancement
@@ -42,3 +42,9 @@ Migrated from git.sageleafsystems.com/SageleafSystems/markdown-leaflet#126.
 <!-- SECTION:NOTES:BEGIN -->
 toast_background now steps off surface (what the preview pane is actually painted with) by a larger, fixed amount, and toast_ring's accent mix increased from 0.4 to 0.55 with a slightly deeper shadow. Added 2 unit tests across all 5 appearances verifying the fill stands out from surface and the ring leans toward accent. cargo fmt/clippy(-D warnings)/test all pass (602 tests).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Toast background/ring strengthened against surface + accent across all 5 appearances, with unit tests. Already merged to main (8289235). cargo fmt/clippy/test clean.
+<!-- SECTION:FINAL_SUMMARY:END -->
