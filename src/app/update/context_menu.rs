@@ -127,6 +127,10 @@ impl State {
                 self.menus.context = Some(dropdown(bounds, editor_entries()));
                 Task::none()
             }
+            Message::OpenGitMenu(bounds) => {
+                self.menus.context = Some(dropdown(bounds, git_menu_entries()));
+                Task::none()
+            }
             Message::OpenMetricsFormatDropdown(bounds) => {
                 self.menus.context = Some(dropdown(
                     bounds,
@@ -540,6 +544,37 @@ fn metrics_format_entries(current: StatsFormat) -> Vec<ContextEntry> {
             info: None,
         })
         .collect()
+}
+
+/// The git footer's chevron menu (issue #77): no checked rows, no per-status conditionals — V1
+/// is read-only, so every action is always offered regardless of the current status.
+fn git_menu_entries() -> Vec<ContextEntry> {
+    vec![
+        item(
+            "Refresh Status",
+            icons::REFRESH,
+            None,
+            Some(Message::RefreshGitStatus),
+        ),
+        item(
+            "Copy Branch Name",
+            icons::COPY,
+            None,
+            Some(Message::CopyGitBranchName),
+        ),
+        item(
+            "View Changed Files",
+            icons::FILE,
+            None,
+            Some(Message::ShowGitChangedFiles),
+        ),
+        item(
+            "Open in Terminal",
+            icons::CODE,
+            None,
+            Some(Message::OpenGitTerminal),
+        ),
+    ]
 }
 
 /// The menu for a right-clicked image: a local image keeps its file actions, a remote one gets
@@ -1075,5 +1110,55 @@ mod tests {
                 ..
             }
         )));
+    }
+
+    #[test]
+    fn git_menu_offers_the_v1_read_only_actions_in_order() {
+        let entries = git_menu_entries();
+        assert_eq!(
+            labels(&entries),
+            vec![
+                ("Refresh Status", true),
+                ("Copy Branch Name", true),
+                ("View Changed Files", true),
+                ("Open in Terminal", true),
+            ]
+        );
+        assert!(matches!(
+            entries[0],
+            ContextEntry::Item {
+                message: Some(Message::RefreshGitStatus),
+                ..
+            }
+        ));
+        assert!(matches!(
+            entries[1],
+            ContextEntry::Item {
+                message: Some(Message::CopyGitBranchName),
+                ..
+            }
+        ));
+        assert!(matches!(
+            entries[2],
+            ContextEntry::Item {
+                message: Some(Message::ShowGitChangedFiles),
+                ..
+            }
+        ));
+        assert!(matches!(
+            entries[3],
+            ContextEntry::Item {
+                message: Some(Message::OpenGitTerminal),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn the_git_footers_chevron_opens_its_menu() {
+        let mut state = State::blank();
+        let _ = state.update(Message::OpenGitMenu(iced::Rectangle::default()));
+        let menu = state.menus.context.take().expect("menu opens");
+        assert_eq!(labels(&menu.entries)[0], ("Refresh Status", true));
     }
 }

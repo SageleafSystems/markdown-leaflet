@@ -20,6 +20,7 @@ mod document;
 mod exclude_dialog;
 mod external_link;
 mod folder_panes;
+mod git_footer;
 mod gutters;
 #[cfg(not(target_os = "macos"))]
 mod menu;

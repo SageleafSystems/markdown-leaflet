@@ -78,9 +78,6 @@ pub(crate) enum OpenerCall {
     Reveal(PathBuf),
     Trash(PathBuf),
     NewWindow(PathBuf),
-    /// Not asserted on anywhere yet: nothing calls `open_in_terminal` until TASK-014.03's footer
-    /// menu exists.
-    #[allow(dead_code)]
     Terminal(PathBuf),
 }
 

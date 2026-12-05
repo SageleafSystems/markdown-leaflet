@@ -394,6 +394,22 @@ pub(crate) enum Message {
     WindowCloseRequested,
     #[cfg(target_os = "macos")]
     NativeMenuTick,
+
+    /// The git footer's ellipsis/chevron was pressed; the rectangle is its bounds.
+    OpenGitMenu(iced::Rectangle),
+    /// Re-queries `domain::git::status` for the open workspace, off the UI thread.
+    RefreshGitStatus,
+    /// `domain::git::status`'s result for the workspace root it was asked about — discarded by
+    /// the handler if that root is no longer the open workspace's (issue #77 §5).
+    GitStatusLoaded(
+        PathBuf,
+        Result<Option<Box<crate::domain::git::GitWorkspaceStatus>>, String>,
+    ),
+    CopyGitBranchName,
+    /// Opens the workspace root in a terminal (`Opener::open_in_terminal`).
+    OpenGitTerminal,
+    /// Opens the read-only dialog listing every changed file and its status.
+    ShowGitChangedFiles,
 }
 
 impl From<markdown::Uri> for Message {

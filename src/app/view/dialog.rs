@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::app::{Dialog, Message, State, chrome_size};
+use crate::domain::git::ChangeState;
 use crate::domain::keymap;
 use crate::layout::spacing;
 use crate::ui::theme;
@@ -14,7 +15,7 @@ impl State {
             Dialog::ExternalLink => return self.external_link_dialog(),
             Dialog::DiscardEditChanges => return self.discard_edit_dialog(),
             Dialog::ExcludePatterns => return self.exclude_patterns_dialog(),
-            Dialog::About | Dialog::Shortcuts => {}
+            Dialog::About | Dialog::Shortcuts | Dialog::GitChangedFiles => {}
         }
         let appearance = self.appearance;
         let mac = cfg!(target_os = "macos");
@@ -31,6 +32,7 @@ impl State {
         let (title, width): (&str, f32) = match dialog {
             Dialog::About => ("About Markdown Leaflet", 390.0),
             Dialog::Shortcuts => ("Keyboard Shortcuts", 460.0),
+            Dialog::GitChangedFiles => ("Changed Files", 420.0),
             Dialog::NewItem
             | Dialog::ConfirmDelete
             | Dialog::ExternalLink
@@ -63,6 +65,32 @@ impl State {
             | Dialog::ExcludePatterns => {
                 unreachable!("drawn above")
             }
+            Dialog::GitChangedFiles => {
+                // Renders directly from `State::git`, live, never a snapshot taken when the
+                // dialog opened — and it never re-runs `git` itself (TASK-014.04).
+                let mut body = column![].spacing(spacing::units(0.5));
+                let files = self.git.as_ref().map_or(&[][..], |s| &s.changed_files[..]);
+                if files.is_empty() {
+                    body = body.push(text("No changes.").size(chrome_size(13.0)));
+                } else {
+                    for file in files {
+                        body = body.push(
+                            text(format!(
+                                "{} {}",
+                                changed_file_letter(file.state),
+                                file.path.display()
+                            ))
+                            .size(chrome_size(13.0)),
+                        );
+                    }
+                }
+                content = content.push(
+                    container(scrollable(body).height(iced::Length::Fixed(320.0)))
+                        .width(iced::Length::Fill)
+                        .padding(spacing::units(1.5))
+                        .style(move |_| theme::dialog_well(appearance)),
+                );
+            }
             Dialog::Shortcuts => {
                 let mut body = column![].spacing(spacing::units(1.0));
                 for (group, lines) in keymap::help_sections(mac) {
@@ -90,5 +118,16 @@ impl State {
             .padding(spacing::units(3.0))
             .style(move |_| theme::dialog_panel(appearance))
             .into()
+    }
+}
+
+/// A one-character marker for the changed-files dialog, matching `git status --short`'s own
+/// letters so anyone used to the CLI reads them the same way.
+fn changed_file_letter(state: ChangeState) -> &'static str {
+    match state {
+        ChangeState::Staged => "M",
+        ChangeState::Unstaged => "m",
+        ChangeState::Untracked => "?",
+        ChangeState::Conflicted => "U",
     }
 }

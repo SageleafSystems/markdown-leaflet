@@ -27,7 +27,9 @@ impl State {
     /// its buttons `self.menus.dialog_highlight` currently names.
     pub(crate) fn dialog_default_action(&mut self) -> Task<Message> {
         match self.menus.dialog {
-            Some(Dialog::About | Dialog::Shortcuts) => self.update(Message::DismissDialog),
+            Some(Dialog::About | Dialog::Shortcuts | Dialog::GitChangedFiles) => {
+                self.update(Message::DismissDialog)
+            }
             Some(Dialog::ConfirmDelete) => match self.menus.dialog_highlight {
                 crate::app::CONFIRM_DELETE_TRASH => self.update(Message::ConfirmDelete),
                 _ => self.update(Message::CancelDelete),

@@ -119,3 +119,15 @@ pub const TRASH: &str = r#"<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14
 
 /// A funnel, for the excluded file/folder patterns dialog (issue #125).
 pub const FILTER: &str = r#"<path d="M4 5h16l-6 7.5V18l-4 2v-7.5Z"/>"#;
+
+/// A branch glyph for the git status footer (issue #77): a trunk node, a branch node, and the
+/// curve joining them, echoing the familiar VCS branch-and-fork icon.
+pub const GIT_BRANCH: &str = r#"<circle cx="6.5" cy="6" r="2.2"/><circle cx="6.5" cy="18" r="2.2"/><circle cx="17" cy="11" r="2.2"/><line x1="6.5" y1="8.2" x2="6.5" y2="15.8"/><path d="M6.5 8.2a6 6 0 0 0 6 5.8h2.3"/>"#;
+
+/// A thin upward arrow, for the git footer's "commits ahead of upstream" count.
+pub const ARROW_UP: &str =
+    r#"<line x1="12" y1="19" x2="12" y2="5"/><polyline points="6 11 12 5 18 11"/>"#;
+
+/// A thin downward arrow, for the git footer's "commits behind upstream" count.
+pub const ARROW_DOWN: &str =
+    r#"<line x1="12" y1="5" x2="12" y2="19"/><polyline points="6 13 12 19 18 13"/>"#;

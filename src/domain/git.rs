@@ -5,10 +5,6 @@
 //! dependency — every fact here is one cheap one-shot invocation. Nothing here touches `iced`
 //! widgets; the caller runs [`status`] off the UI thread.
 
-// Not wired into the UI yet: `GitHead::label` and `GitWorkspaceStatus`'s fields are consumed by
-// the sidebar footer (TASK-014.03), still to come.
-#![allow(dead_code)]
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -65,8 +61,14 @@ pub struct ChangedFile {
 #[derive(Debug, Clone)]
 pub struct GitWorkspaceStatus {
     pub repo_root: PathBuf,
+    /// Not read anywhere yet: the single-row V1 footer (TASK-014.03) shows the repo-relative
+    /// branch/status only, not which workspace folder opened it; kept for a fuller footer later.
+    #[allow(dead_code)]
     pub workspace_path: PathBuf,
     pub branch: GitHead,
+    /// Not read anywhere yet: V1's row shows ahead/behind counts but not the upstream's name
+    /// itself; a tooltip or a fuller footer could use it later.
+    #[allow(dead_code)]
     pub upstream: Option<String>,
     pub ahead: Option<usize>,
     pub behind: Option<usize>,

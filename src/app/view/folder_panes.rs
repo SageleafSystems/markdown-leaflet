@@ -502,13 +502,19 @@ impl State {
         let left: Element<'a, Message> = if self.gutters.left_tab == LeftTab::Recent {
             self.recent_panel()
         } else {
-            column![
+            let mut left = column![
                 self.nav_new_item_field(),
                 self.file_list(root, files, query, selected),
             ]
             .spacing(spacing::GAP)
-            .height(Fill)
-            .into()
+            .height(Fill);
+            // Only the Files tab carries the git footer — the Recent tab's entries are external
+            // documents outside the open workspace, so a repo status there would be either
+            // wrong (another repo) or meaningless (no repo).
+            if let Some(footer) = self.git_footer() {
+                left = left.push(footer);
+            }
+            left.into()
         };
         let right: Element<'_, Message> = if self.gutters.right_tab == RightTab::Outline {
             selected.map_or_else(

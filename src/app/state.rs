@@ -54,6 +54,9 @@ pub(crate) enum Dialog {
     /// Views and edits `Config::exclude`, the folder scan's excluded file/folder patterns
     /// (issue #125).
     ExcludePatterns,
+    /// Lists every changed file and its status from the git footer's menu (issue #77). Read-only:
+    /// renders directly from `State::git`, never a snapshot, and never re-runs `git`.
+    GitChangedFiles,
 }
 
 /// `Dialog::DiscardEditChanges`'s buttons, in display order.
@@ -87,7 +90,8 @@ impl Dialog {
             | Self::Shortcuts
             | Self::NewItem
             | Self::ExternalLink
-            | Self::ExcludePatterns => None,
+            | Self::ExcludePatterns
+            | Self::GitChangedFiles => None,
         }
     }
 
@@ -116,6 +120,13 @@ pub(crate) struct State {
     pub(crate) error: Option<ErrorNotice>,
     pub(crate) config: Config,
     pub(crate) opener: Box<dyn Opener>,
+    /// The open workspace's Git status (issue #77), or `None` outside a repository or before the
+    /// first refresh finishes. Always for `Mode::Folder`'s root, never for whichever document or
+    /// Recent-tab file happens to be selected.
+    pub(crate) git: Option<crate::domain::git::GitWorkspaceStatus>,
+    /// A `RefreshGitStatus` query is in flight; `git` still shows the last known status (if any)
+    /// until it resolves (issue #77 §5).
+    pub(crate) git_loading: bool,
     pub(crate) appearance: Appearance,
     pub(crate) gutters: GutterState,
     /// Whether the toolbar search field has keyboard focus, as last reported by `FocusWatch`.
@@ -534,6 +545,8 @@ impl State {
             }),
             config,
             opener: Box::new(SystemOpener),
+            git: None,
+            git_loading: false,
             appearance,
             gutters: GutterState::default(),
             search_focused: false,
@@ -667,6 +680,8 @@ impl State {
             error: None,
             config: Config::default(),
             opener: Box::new(crate::testutil::RecordingOpener::default()),
+            git: None,
+            git_loading: false,
             appearance: Appearance::SLATE,
             gutters: GutterState::default(),
             search_focused: false,

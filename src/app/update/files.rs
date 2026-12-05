@@ -477,7 +477,7 @@ impl State {
 
 impl State {
     /// Surfaces a failed OS hand-off as the error banner, with a retry.
-    fn report_failure(
+    pub(crate) fn report_failure(
         &mut self,
         result: std::io::Result<()>,
         verb: &str,

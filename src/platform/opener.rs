@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Hands links and files to the operating system or another program.
 
-// `open_in_terminal` (and its Linux fallback chain) aren't called anywhere yet: the footer menu
-// that calls it is still to come (TASK-014.03).
-#![allow(dead_code)]
-
 use std::path::Path;
 
 pub trait Opener {
