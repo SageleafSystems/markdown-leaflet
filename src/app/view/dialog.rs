@@ -76,8 +76,8 @@ impl State {
                     for file in files {
                         body = body.push(
                             text(format!(
-                                "{} {}",
-                                changed_file_letter(file.state),
+                                "{}  {}",
+                                changed_file_status_label(file.state),
                                 file.path.display()
                             ))
                             .size(chrome_size(13.0)),
@@ -121,13 +121,30 @@ impl State {
     }
 }
 
-/// A one-character marker for the changed-files dialog, matching `git status --short`'s own
-/// letters so anyone used to the CLI reads them the same way.
-fn changed_file_letter(state: ChangeState) -> &'static str {
+/// A plain-language label for the changed-files dialog — spelled out rather than `git status
+/// --short`'s terse XY letters, since this dialog is read by anyone, not just git users.
+fn changed_file_status_label(state: ChangeState) -> &'static str {
     match state {
-        ChangeState::Staged => "M",
-        ChangeState::Unstaged => "m",
-        ChangeState::Untracked => "?",
-        ChangeState::Conflicted => "U",
+        ChangeState::Staged => "Staged",
+        ChangeState::Unstaged => "Unstaged",
+        ChangeState::Untracked => "Untracked",
+        ChangeState::Conflicted => "Conflicted",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_change_state_gets_its_own_plain_language_label() {
+        let labels = [
+            ChangeState::Staged,
+            ChangeState::Unstaged,
+            ChangeState::Untracked,
+            ChangeState::Conflicted,
+        ]
+        .map(changed_file_status_label);
+        assert_eq!(labels, ["Staged", "Unstaged", "Untracked", "Conflicted"]);
     }
 }
