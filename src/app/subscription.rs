@@ -114,6 +114,14 @@ impl State {
             _ => None,
         });
 
+        // Window focus regain is one of the footer's three refresh triggers (TASK-014.05; the
+        // others are opening/changing the workspace and the manual Refresh Status action) — the
+        // working tree is the one thing that can change behind the app's back without it.
+        let git_focus_refresh = iced::event::listen_with(|event, _status, _window| match event {
+            iced::Event::Window(iced::window::Event::Focused) => Some(Message::RefreshGitStatus),
+            _ => None,
+        });
+
         let subscriptions = [
             window_resize,
             reload_poll,
@@ -126,6 +134,7 @@ impl State {
             autoscroll,
             file_dropped,
             close_requested,
+            git_focus_refresh,
         ];
         #[cfg(target_os = "macos")]
         return iced::Subscription::batch([

@@ -810,7 +810,7 @@ impl State {
         &mut self,
         request: OpenRequest,
         result: Result<Workspace, OpenError>,
-    ) {
+    ) -> Task<Message> {
         self.nav.opening = None;
         match result {
             Ok(workspace) => {
@@ -825,10 +825,11 @@ impl State {
                         .filter(|doc| doc.path == *path)
                         .map(|doc| doc.path.clone()),
                 };
-                self.show_workspace(workspace);
+                let task = self.show_workspace(workspace);
                 if let Some(opened) = opened {
                     self.remember(RecentKind::File, opened, None);
                 }
+                task
             }
             Err(err) => {
                 tracing::warn!(context = "fs", error = %err, "failed to open");
@@ -842,6 +843,7 @@ impl State {
                     OpenRequest::Dropped(path) => Message::FileDropped(path),
                 };
                 self.error = Some(ErrorNotice::new(err.to_string(), Some(retry)));
+                Task::none()
             }
         }
     }
@@ -859,7 +861,10 @@ impl State {
         ));
     }
 
-    pub(crate) fn show_workspace(&mut self, workspace: Workspace) {
+    /// Shows a newly opened or changed workspace, and starts a fresh git-status query for its
+    /// root — the open/change trigger of the footer's three refresh triggers (TASK-014.05; the
+    /// other two are the manual Refresh Status action and window focus regain).
+    pub(crate) fn show_workspace(&mut self, workspace: Workspace) -> Task<Message> {
         let Workspace {
             root,
             files,
@@ -911,6 +916,11 @@ impl State {
         self.nav.last_scan = std::time::Duration::ZERO;
         self.error = restore_error;
         self.refresh_selection();
+        // Drop the previous workspace's status before querying the new root, so the footer
+        // shows "Checking…" during the switch rather than the old repo's branch/counts under
+        // the new workspace's name.
+        self.git = None;
+        self.refresh_git_status()
     }
 
     /// Where each panel sits at the current window width.
@@ -1163,13 +1173,39 @@ mod tests {
         let mut state = State::blank();
         let mut ws = crate::domain::workspace::Workspace::new(PathBuf::from("/notes"), vec![]);
         ws.unreadable = vec![PathBuf::from("/notes/private")];
-        state.show_workspace(ws);
+        let _ = state.show_workspace(ws);
         assert!(state.error.as_ref().unwrap().message.contains("“private”"));
-        state.show_workspace(crate::domain::workspace::Workspace::new(
+        let _ = state.show_workspace(crate::domain::workspace::Workspace::new(
             PathBuf::from("/notes"),
             vec![],
         ));
         assert!(state.error.is_none());
+    }
+
+    #[test]
+    fn showing_a_workspace_starts_a_fresh_git_status_query() {
+        let mut state = State::blank();
+        state.git = Some(crate::domain::git::GitWorkspaceStatus {
+            repo_root: PathBuf::from("/old"),
+            workspace_path: PathBuf::from("/old"),
+            branch: crate::domain::git::GitHead::Branch("main".into()),
+            upstream: None,
+            ahead: None,
+            behind: None,
+            staged: 0,
+            unstaged: 0,
+            untracked: 0,
+            conflicted: 0,
+            changed_files: Vec::new(),
+        });
+        let _ = state.show_workspace(crate::domain::workspace::Workspace::new(
+            PathBuf::from("/new"),
+            vec![],
+        ));
+        // The old root's status is dropped immediately, not shown under the new workspace's
+        // name while a fresh query for it is in flight.
+        assert!(state.git.is_none());
+        assert!(state.git_loading);
     }
 
     /// `show_workspace` (reached from `OpenRecent`/`FolderOpened`/`FileDropped`/
@@ -1188,7 +1224,7 @@ mod tests {
         state.edit = Some(edit);
         state.editing = true;
         assert!(state.edit.as_ref().unwrap().is_dirty());
-        state.show_workspace(crate::domain::workspace::Workspace::new(
+        let _ = state.show_workspace(crate::domain::workspace::Workspace::new(
             PathBuf::from("/other"),
             vec![],
         ));

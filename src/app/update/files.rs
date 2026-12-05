@@ -329,7 +329,7 @@ impl State {
                 if generation == self.nav.open_generation
                     && let Some(result) = loaded.take()
                 {
-                    self.finish_open(request, result);
+                    return self.finish_open(request, result);
                 }
                 Task::none()
             }
@@ -341,8 +341,7 @@ impl State {
             Message::FileDropped(path) => self.request_open(OpenRequest::dropped(path)),
             Message::FileOpened(None) | Message::FolderOpened(None) => Task::none(),
             Message::FolderOpened(Some((root, scan))) => {
-                self.show_workspace(Workspace::from_scan(root, scan));
-                Task::none()
+                self.show_workspace(Workspace::from_scan(root, scan))
             }
             Message::FolderPoll => self.folder_poll(),
             Message::ToggleShowTextFiles => {
