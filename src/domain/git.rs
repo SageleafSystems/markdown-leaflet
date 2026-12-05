@@ -1,0 +1,496 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The open workspace's Git status, for the sidebar footer (TASK-014): branch, upstream
+//! divergence, and change counts. Shells out to the `git` binary (`std::process::Command`, same
+//! convention as `platform::opener` and `process::launcher`) rather than adding a `git2`
+//! dependency — every fact here is one cheap one-shot invocation. Nothing here touches `iced`
+//! widgets; the caller runs [`status`] off the UI thread.
+
+// Not wired into the UI yet: `GitHead::label` and `GitWorkspaceStatus`'s fields are consumed by
+// the sidebar footer (TASK-014.03), still to come.
+#![allow(dead_code)]
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+#[derive(Debug, thiserror::Error)]
+pub enum GitError {
+    #[error("couldn't run git: {0}")]
+    Spawn(std::io::Error),
+    #[error("git {command} failed: {detail}")]
+    CommandFailed {
+        command: &'static str,
+        detail: String,
+    },
+    #[error("git reported a status this app doesn't understand: {0:?}")]
+    UnrecognizedStatus(String),
+}
+
+/// What `HEAD` names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GitHead {
+    /// An ordinary checked-out branch with at least one commit.
+    Branch(String),
+    /// `HEAD` does not point at a branch; carries its short commit hash.
+    Detached(String),
+    /// A checked-out branch with no commits yet.
+    Unborn(String),
+}
+
+impl GitHead {
+    /// The name to show in the footer: the branch name, or the detached SHA.
+    pub fn label(&self) -> &str {
+        match self {
+            Self::Branch(name) | Self::Unborn(name) => name,
+            Self::Detached(sha) => sha,
+        }
+    }
+}
+
+/// How one changed path is categorized, from `git status --porcelain=v1`'s two-letter code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeState {
+    Staged,
+    Unstaged,
+    Untracked,
+    Conflicted,
+}
+
+#[derive(Debug, Clone)]
+pub struct ChangedFile {
+    pub path: PathBuf,
+    pub state: ChangeState,
+}
+
+/// The open workspace's Git status, or `None` when it isn't inside a repository.
+#[derive(Debug, Clone)]
+pub struct GitWorkspaceStatus {
+    pub repo_root: PathBuf,
+    pub workspace_path: PathBuf,
+    pub branch: GitHead,
+    pub upstream: Option<String>,
+    pub ahead: Option<usize>,
+    pub behind: Option<usize>,
+    /// File counts, not changed-line counts. A file with both staged and unstaged hunks is
+    /// counted in both `staged` and `unstaged`.
+    pub staged: usize,
+    pub unstaged: usize,
+    pub untracked: usize,
+    pub conflicted: usize,
+    pub changed_files: Vec<ChangedFile>,
+}
+
+/// The open workspace's Git status, or `Ok(None)` when `workspace_root` isn't inside a Git
+/// repository (worktrees included — `git rev-parse --show-toplevel` resolves a worktree's own
+/// toplevel, not its main checkout's).
+pub fn status(workspace_root: &Path) -> Result<Option<GitWorkspaceStatus>, GitError> {
+    let Some(repo_root) = toplevel(workspace_root)? else {
+        return Ok(None);
+    };
+    let branch = head(&repo_root)?;
+    let Divergence {
+        upstream,
+        ahead,
+        behind,
+    } = match &branch {
+        GitHead::Branch(_) => divergence(&repo_root)?,
+        GitHead::Detached(_) | GitHead::Unborn(_) => Divergence {
+            upstream: None,
+            ahead: None,
+            behind: None,
+        },
+    };
+    let changed_files = porcelain_status(&repo_root)?;
+    let mut staged = 0;
+    let mut unstaged = 0;
+    let mut untracked = 0;
+    let mut conflicted = 0;
+    for file in &changed_files {
+        match file.state {
+            ChangeState::Staged => staged += 1,
+            ChangeState::Unstaged => unstaged += 1,
+            ChangeState::Untracked => untracked += 1,
+            ChangeState::Conflicted => conflicted += 1,
+        }
+    }
+    Ok(Some(GitWorkspaceStatus {
+        repo_root,
+        workspace_path: workspace_root.to_path_buf(),
+        branch,
+        upstream,
+        ahead,
+        behind,
+        staged,
+        unstaged,
+        untracked,
+        conflicted,
+        changed_files,
+    }))
+}
+
+/// Runs `git` with `args` in `root`, returning its raw output.
+fn run(root: &Path, args: &[&str]) -> Result<Output, GitError> {
+    Command::new("git")
+        .current_dir(root)
+        .args(args)
+        .output()
+        .map_err(GitError::Spawn)
+}
+
+fn stdout_trimmed(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+/// `git rev-parse --show-toplevel`: `Ok(None)` outside any repository.
+fn toplevel(workspace_root: &Path) -> Result<Option<PathBuf>, GitError> {
+    let output = run(workspace_root, &["rev-parse", "--show-toplevel"])?;
+    if !output.status.success() {
+        return Ok(None);
+    }
+    Ok(Some(PathBuf::from(stdout_trimmed(&output))))
+}
+
+/// What `HEAD` names: a branch (`Branch`/`Unborn`) or a detached commit.
+fn head(repo_root: &Path) -> Result<GitHead, GitError> {
+    let symbolic = run(repo_root, &["symbolic-ref", "--short", "-q", "HEAD"])?;
+    if symbolic.status.success() {
+        let name = stdout_trimmed(&symbolic);
+        let has_commit = run(repo_root, &["rev-parse", "--verify", "-q", "HEAD"])?
+            .status
+            .success();
+        return Ok(if has_commit {
+            GitHead::Branch(name)
+        } else {
+            GitHead::Unborn(name)
+        });
+    }
+    let sha = run(repo_root, &["rev-parse", "--short", "HEAD"])?;
+    if !sha.status.success() {
+        return Err(GitError::CommandFailed {
+            command: "rev-parse --short HEAD",
+            detail: String::from_utf8_lossy(&sha.stderr).trim().to_string(),
+        });
+    }
+    Ok(GitHead::Detached(stdout_trimmed(&sha)))
+}
+
+/// Upstream name and ahead/behind counts against it; all `None` when there is no upstream.
+/// `divergence`'s result: no upstream (every field `None`), or an upstream with its ahead/behind
+/// counts against `HEAD`.
+struct Divergence {
+    upstream: Option<String>,
+    ahead: Option<usize>,
+    behind: Option<usize>,
+}
+
+fn divergence(repo_root: &Path) -> Result<Divergence, GitError> {
+    let upstream = run(
+        repo_root,
+        &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+    )?;
+    if !upstream.status.success() {
+        return Ok(Divergence {
+            upstream: None,
+            ahead: None,
+            behind: None,
+        });
+    }
+    let upstream_name = stdout_trimmed(&upstream);
+    let counts = run(
+        repo_root,
+        &["rev-list", "--left-right", "--count", "@{u}...HEAD"],
+    )?;
+    if !counts.status.success() {
+        return Err(GitError::CommandFailed {
+            command: "rev-list --left-right --count",
+            detail: String::from_utf8_lossy(&counts.stderr).trim().to_string(),
+        });
+    }
+    let text = stdout_trimmed(&counts);
+    let mut parts = text.split_whitespace();
+    let behind = parts.next().and_then(|n| n.parse().ok());
+    let ahead = parts.next().and_then(|n| n.parse().ok());
+    Ok(Divergence {
+        upstream: Some(upstream_name),
+        ahead,
+        behind,
+    })
+}
+
+/// `git status --porcelain=v1 -z --untracked-files=all`, parsed into one `ChangedFile` per
+/// entry. `-z` NUL-terminates records and leaves paths unquoted/unescaped, so a path with spaces
+/// or unusual bytes round-trips exactly instead of depending on `core.quotePath` string escaping.
+fn porcelain_status(repo_root: &Path) -> Result<Vec<ChangedFile>, GitError> {
+    let output = run(
+        repo_root,
+        &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
+    )?;
+    if !output.status.success() {
+        return Err(GitError::CommandFailed {
+            command: "status --porcelain=v1",
+            detail: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+        });
+    }
+    let raw = String::from_utf8_lossy(&output.stdout);
+    let mut fields = raw.split('\0').filter(|field| !field.is_empty());
+    let mut files = Vec::new();
+    while let Some(entry) = fields.next() {
+        let Some(code) = entry.get(..2) else {
+            return Err(GitError::UnrecognizedStatus(entry.to_string()));
+        };
+        let Some(path) = entry.get(3..) else {
+            return Err(GitError::UnrecognizedStatus(entry.to_string()));
+        };
+        let mut chars = code.chars();
+        let (Some(x), Some(y)) = (chars.next(), chars.next()) else {
+            return Err(GitError::UnrecognizedStatus(entry.to_string()));
+        };
+        // A rename/copy entry carries a second NUL-terminated field, the path it was renamed or
+        // copied from; this app only tracks the current path, so that field is skipped.
+        if x == 'R' || x == 'C' {
+            fields.next();
+        }
+        for state in classify(x, y) {
+            files.push(ChangedFile {
+                path: PathBuf::from(path),
+                state,
+            });
+        }
+    }
+    Ok(files)
+}
+
+/// Which `ChangeState`s a porcelain `XY` code maps to — usually one, but a partially staged
+/// file (e.g. `MM`) is both `Staged` and `Unstaged` at once (counts are per file, not exclusive
+/// categories; see `GitWorkspaceStatus::staged`'s doc).
+fn classify(x: char, y: char) -> Vec<ChangeState> {
+    const CONFLICT_PAIRS: [(char, char); 7] = [
+        ('D', 'D'),
+        ('A', 'A'),
+        ('U', 'U'),
+        ('A', 'U'),
+        ('U', 'A'),
+        ('D', 'U'),
+        ('U', 'D'),
+    ];
+    if x == '?' && y == '?' {
+        return vec![ChangeState::Untracked];
+    }
+    if CONFLICT_PAIRS.contains(&(x, y)) {
+        return vec![ChangeState::Conflicted];
+    }
+    let mut states = Vec::with_capacity(2);
+    if x != ' ' && x != '?' {
+        states.push(ChangeState::Staged);
+    }
+    if y != ' ' && y != '?' {
+        states.push(ChangeState::Unstaged);
+    }
+    states
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// A unique scratch directory, deleted on drop. No `tempfile`/`tempdir` dependency: a
+    /// counter plus the process id keeps parallel test runs from colliding.
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            static COUNTER: AtomicU64 = AtomicU64::new(0);
+            let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!(
+                "markdown-leaflet-git-test-{}-{n}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A throwaway repo under a fresh [`TempDir`], with `git`'s author identity set so commands
+    /// that need one (commit) don't fail in a CI sandbox with no global config.
+    struct Repo {
+        dir: TempDir,
+    }
+
+    impl Repo {
+        fn init() -> Self {
+            let dir = TempDir::new();
+            run_ok(dir.path(), &["init", "-q", "-b", "main"]);
+            run_ok(dir.path(), &["config", "user.email", "test@example.com"]);
+            run_ok(dir.path(), &["config", "user.name", "Test"]);
+            Self { dir }
+        }
+
+        fn path(&self) -> &Path {
+            self.dir.path()
+        }
+
+        fn commit(&self, name: &str, contents: &str) {
+            fs::write(self.path().join(name), contents).unwrap();
+            run_ok(self.path(), &["add", name]);
+            run_ok(self.path(), &["commit", "-q", "-m", "msg"]);
+        }
+    }
+
+    fn run_ok(dir: &Path, args: &[&str]) {
+        let output = Command::new("git")
+            .current_dir(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn a_folder_outside_any_repo_has_no_status() {
+        let dir = TempDir::new();
+        assert!(status(dir.path()).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_fresh_repo_before_the_first_commit_is_unborn() {
+        let repo = Repo::init();
+        let status = status(repo.path()).unwrap().unwrap();
+        assert_eq!(status.branch, GitHead::Unborn("main".into()));
+        assert_eq!(status.upstream, None);
+        assert_eq!(status.ahead, None);
+        assert_eq!(status.behind, None);
+    }
+
+    #[test]
+    fn a_committed_branch_with_no_upstream_reports_none_not_an_error() {
+        let repo = Repo::init();
+        repo.commit("a.md", "hello");
+        let status = status(repo.path()).unwrap().unwrap();
+        assert_eq!(status.branch, GitHead::Branch("main".into()));
+        assert_eq!(status.upstream, None);
+        assert_eq!(status.ahead, None);
+        assert_eq!(status.behind, None);
+    }
+
+    #[test]
+    fn ahead_and_behind_are_counted_against_the_upstream() {
+        let upstream = Repo::init();
+        upstream.commit("a.md", "hello");
+        let local = Repo::init();
+        run_ok(
+            local.path(),
+            &["remote", "add", "origin", upstream.path().to_str().unwrap()],
+        );
+        run_ok(local.path(), &["fetch", "-q", "origin"]);
+        run_ok(
+            local.path(),
+            &["checkout", "-q", "-b", "main", "origin/main"],
+        );
+        run_ok(
+            local.path(),
+            &["branch", "-q", "--set-upstream-to=origin/main", "main"],
+        );
+        local.commit("b.md", "local change");
+        upstream.commit("c.md", "upstream change");
+        run_ok(local.path(), &["fetch", "-q", "origin"]);
+
+        let status = status(local.path()).unwrap().unwrap();
+        assert_eq!(status.upstream.as_deref(), Some("origin/main"));
+        assert_eq!(status.ahead, Some(1));
+        assert_eq!(status.behind, Some(1));
+    }
+
+    #[test]
+    fn a_detached_checkout_carries_no_upstream_and_a_short_sha() {
+        let repo = Repo::init();
+        repo.commit("a.md", "hello");
+        let head = run(repo.path(), &["rev-parse", "HEAD"]).unwrap();
+        let sha = stdout_trimmed(&head);
+        run_ok(repo.path(), &["checkout", "-q", &sha]);
+
+        let status = status(repo.path()).unwrap().unwrap();
+        assert!(matches!(status.branch, GitHead::Detached(_)));
+        assert_eq!(status.upstream, None);
+    }
+
+    #[test]
+    fn a_worktree_resolves_its_own_toplevel_not_the_main_checkouts() {
+        let repo = Repo::init();
+        repo.commit("a.md", "hello");
+        run_ok(repo.path(), &["branch", "-q", "feature"]);
+        let worktree_dir = TempDir::new();
+        // `git worktree add` refuses a target that already exists, even empty; use a path under
+        // it instead of the directory `TempDir` already created.
+        let target = worktree_dir.path().join("wt");
+        run_ok(
+            repo.path(),
+            &["worktree", "add", "-q", target.to_str().unwrap(), "feature"],
+        );
+        fs::write(target.join("b.md"), "untracked in the worktree").unwrap();
+
+        let status = status(&target).unwrap().unwrap();
+        assert_eq!(status.repo_root, target);
+        assert_eq!(status.branch, GitHead::Branch("feature".into()));
+        assert_eq!(status.untracked, 1);
+    }
+
+    #[test]
+    fn porcelain_categories_are_counted_as_file_counts() {
+        let repo = Repo::init();
+        repo.commit("staged_and_unstaged.md", "v1");
+        fs::write(repo.path().join("staged_and_unstaged.md"), "v2").unwrap();
+        run_ok(repo.path(), &["add", "staged_and_unstaged.md"]);
+        fs::write(repo.path().join("staged_and_unstaged.md"), "v3").unwrap();
+        fs::write(repo.path().join("untracked.md"), "new").unwrap();
+
+        let status = status(repo.path()).unwrap().unwrap();
+        assert_eq!(status.staged, 1);
+        assert_eq!(status.unstaged, 1);
+        assert_eq!(status.untracked, 1);
+        assert_eq!(status.conflicted, 0);
+        let states: Vec<ChangeState> = status
+            .changed_files
+            .iter()
+            .filter(|f| f.path == Path::new("staged_and_unstaged.md"))
+            .map(|f| f.state)
+            .collect();
+        assert_eq!(states, vec![ChangeState::Staged, ChangeState::Unstaged]);
+    }
+
+    #[test]
+    fn a_merge_conflict_is_reported_once_as_conflicted() {
+        let repo = Repo::init();
+        repo.commit("f.md", "base");
+        run_ok(repo.path(), &["checkout", "-q", "-b", "feature"]);
+        fs::write(repo.path().join("f.md"), "feature change").unwrap();
+        run_ok(repo.path(), &["commit", "-qam", "feature"]);
+        run_ok(repo.path(), &["checkout", "-q", "main"]);
+        fs::write(repo.path().join("f.md"), "main change").unwrap();
+        run_ok(repo.path(), &["commit", "-qam", "main"]);
+        // A real merge conflict; its nonzero exit is expected here, not an assertion target.
+        let _ = Command::new("git")
+            .current_dir(repo.path())
+            .args(["merge", "-q", "--no-ff", "--no-edit", "feature"])
+            .output();
+
+        let status = status(repo.path()).unwrap().unwrap();
+        assert_eq!(status.conflicted, 1);
+        assert_eq!(status.staged, 0);
+        assert_eq!(status.unstaged, 0);
+    }
+}

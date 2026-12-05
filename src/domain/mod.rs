@@ -12,6 +12,7 @@ pub mod find;
 pub mod focus;
 pub mod folder;
 pub mod frontmatter;
+pub mod git;
 pub mod history;
 pub mod images;
 pub mod keymap;
