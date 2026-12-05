@@ -78,6 +78,10 @@ pub(crate) enum OpenerCall {
     Reveal(PathBuf),
     Trash(PathBuf),
     NewWindow(PathBuf),
+    /// Not asserted on anywhere yet: nothing calls `open_in_terminal` until TASK-014.03's footer
+    /// menu exists.
+    #[allow(dead_code)]
+    Terminal(PathBuf),
 }
 
 /// An [`Opener`] for tests: it records every request and never reaches the operating system, so a
@@ -149,5 +153,9 @@ impl Opener for RecordingOpener {
 
     fn open_new_window(&self, path: &Path) -> std::io::Result<()> {
         self.record(OpenerCall::NewWindow(path.to_path_buf()))
+    }
+
+    fn open_in_terminal(&self, dir: &Path) -> std::io::Result<()> {
+        self.record(OpenerCall::Terminal(dir.to_path_buf()))
     }
 }
