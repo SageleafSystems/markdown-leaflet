@@ -411,6 +411,9 @@ pub(crate) enum Message {
     /// Opens the read-only dialog listing every changed file and its status.
     ShowGitChangedFiles,
     /// Opens `Dialog::GitCommit`, resetting its draft message and any previous inline error.
+    /// Hidden from the git footer's menu for now (TASK-037) — not ready to ship — so this is
+    /// only reachable from tests until it's wired back in.
+    #[allow(dead_code)]
     ShowGitCommit,
     /// The commit message field changed.
     GitCommitMessageChanged(String),
@@ -429,9 +432,12 @@ pub(crate) enum Message {
     GitPush,
     GitPushFinished(PathBuf, Result<(), String>),
     /// Runs `domain::git::stage_all` synchronously (a local op) and applies its returned status
-    /// directly, no refresh round trip.
+    /// directly, no refresh round trip. Hidden from the git footer's menu for now (TASK-037).
+    #[allow(dead_code)]
     GitStageAll,
-    /// Runs `domain::git::unstage_all` synchronously, same as `GitStageAll`.
+    /// Runs `domain::git::unstage_all` synchronously, same as `GitStageAll`. Hidden from the git
+    /// footer's menu for now (TASK-037).
+    #[allow(dead_code)]
     GitUnstageAll,
     /// Opens the workspace root in the configured Git client (`Opener::open_in_git_client`).
     OpenGitClient,

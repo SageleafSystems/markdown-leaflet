@@ -564,11 +564,12 @@ fn item_with_reason(
     }
 }
 
-/// The git footer's chevron menu (issue #77, TASK-014.09): four groups, separated by dividers —
+/// The git footer's chevron menu (issue #77, TASK-014.09): three groups, separated by dividers —
 /// Refresh Status/Copy Branch Name (always on); Fetch/Pull (rebase)/Push (disabled with a reason
-/// when there's no upstream, or another one of the three is already running); Stage All/Unstage
-/// All/Commit... (always on — both are safe no-ops with nothing to stage/unstage); View Changed
+/// when there's no upstream, or another one of the three is already running); View Changed
 /// Files/Open in Terminal/Open in Git Client... (the last disabled when no client is configured).
+/// Stage All/Unstage All/Commit... are implemented (`GitStageAll`/`GitUnstageAll`/
+/// `ShowGitCommit`) but hidden from this menu — not ready to ship yet (TASK-037).
 fn git_menu_entries(state: &State) -> Vec<ContextEntry> {
     let network_reason = match &state.git {
         None => Some("Not inside a Git repository"),
@@ -620,15 +621,6 @@ fn git_menu_entries(state: &State) -> Vec<ContextEntry> {
             Message::GitPush,
             network_reason,
         ),
-        ContextEntry::Divider,
-        item("Stage All", icons::ADD, None, Some(Message::GitStageAll)),
-        item(
-            "Unstage All",
-            icons::UNDO,
-            None,
-            Some(Message::GitUnstageAll),
-        ),
-        item("Commit...", icons::SAVE, None, Some(Message::ShowGitCommit)),
         ContextEntry::Divider,
         item(
             "View Changed Files",
@@ -1232,10 +1224,6 @@ mod tests {
                 ("Pull (rebase)", true),
                 ("Push", true),
                 ("—", false),
-                ("Stage All", true),
-                ("Unstage All", true),
-                ("Commit...", true),
-                ("—", false),
                 ("View Changed Files", true),
                 ("Open in Terminal", true),
                 ("Open in Git Client...", false),
@@ -1282,7 +1270,7 @@ mod tests {
         let mut state = folder_state_with_git(git_status_with_upstream(0, 0));
         state.config.git.client = Some("gitkraken".to_string());
         let entries = git_menu_entries(&state);
-        assert_eq!(labels(&entries)[13], ("Open in Git Client...", true));
+        assert_eq!(labels(&entries)[9], ("Open in Git Client...", true));
     }
 
     #[test]

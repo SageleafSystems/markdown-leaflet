@@ -10,11 +10,10 @@ use crate::layout::spacing;
 use crate::ui::anchor_area::AnchorArea;
 use crate::ui::icons::{self, svg_icon};
 use crate::ui::theme::{self, Appearance};
-use iced::widget::{column, container, row, text};
-use iced::{Alignment, Background, Color, Element, Length};
+use iced::widget::{Space, column, container, row, text};
+use iced::{Alignment, Element, Fill, Length};
 
 const ICON_SIZE: f32 = 14.0;
-const DIVIDER_HEIGHT: f32 = 14.0;
 
 impl State {
     /// The footer, or `None` when there is nothing to show yet — outside a Git repository, or
@@ -81,30 +80,34 @@ fn git_rows(
 }
 
 /// The main row: branch, ahead/behind, changed-files dot, untracked count, and the dropdown
-/// chevron, with a thin vertical rule between the branch/ahead-behind/changed-count segments
-/// (the reference mock's subtle dividers). Every piece of state is text-and-icon, never color
-/// alone.
+/// chevron, as a handful of tight icon+label groups spread across the card's full width — the
+/// branch pinned to the left edge, the chevron to the right, and whichever of the
+/// ahead/behind and changed-count groups are present distributed evenly between them. The
+/// equal-width gaps this produces replace the old fixed-width divider rules as the thing that
+/// separates one group from the next, so the row reads as one balanced strip instead of a
+/// left-packed cluster with empty space left over on the right.
 fn git_row(
     status: &crate::domain::git::GitWorkspaceStatus,
     changed: usize,
     appearance: Appearance,
 ) -> Element<'_, Message> {
     let colors = theme::colors(appearance);
-    let mut items: Vec<Element<'_, Message>> = vec![
-        svg_icon(icons::GIT_BRANCH, colors.utility_icon, ICON_SIZE),
-        text(branch_label(&status.branch))
-            .size(13.0)
-            .color(colors.text)
-            .into(),
+    let mut groups: Vec<Element<'_, Message>> = vec![
+        row![
+            svg_icon(icons::GIT_BRANCH, colors.utility_icon, ICON_SIZE),
+            text(branch_label(&status.branch))
+                .size(13.0)
+                .color(colors.text),
+        ]
+        .spacing(spacing::GAP_TIGHT)
+        .align_y(Alignment::Center)
+        .into(),
     ];
-    let has_divergence =
-        status.ahead.is_some_and(|n| n > 0) || status.behind.is_some_and(|n| n > 0);
-    if has_divergence {
-        items.push(divider(colors.border));
-    }
+
+    let mut divergence: Vec<Element<'_, Message>> = Vec::new();
     if let Some(ahead) = status.ahead.filter(|n| *n > 0) {
-        items.push(svg_icon(icons::ARROW_UP, colors.text_muted, 12.0));
-        items.push(
+        divergence.push(svg_icon(icons::ARROW_UP, colors.text_muted, 12.0));
+        divergence.push(
             text(ahead.to_string())
                 .size(12.0)
                 .color(colors.text_muted)
@@ -112,20 +115,27 @@ fn git_row(
         );
     }
     if let Some(behind) = status.behind.filter(|n| *n > 0) {
-        items.push(svg_icon(icons::ARROW_DOWN, colors.text_muted, 12.0));
-        items.push(
+        divergence.push(svg_icon(icons::ARROW_DOWN, colors.text_muted, 12.0));
+        divergence.push(
             text(behind.to_string())
                 .size(12.0)
                 .color(colors.text_muted)
                 .into(),
         );
     }
-    if changed > 0 || status.untracked > 0 {
-        items.push(divider(colors.border));
+    if !divergence.is_empty() {
+        groups.push(
+            row(divergence)
+                .spacing(spacing::GAP_TIGHT)
+                .align_y(Alignment::Center)
+                .into(),
+        );
     }
+
+    let mut changes: Vec<Element<'_, Message>> = Vec::new();
     if changed > 0 {
-        items.push(changed_dot(colors.warning));
-        items.push(
+        changes.push(changed_dot(colors.warning));
+        changes.push(
             text(changed.to_string())
                 .size(12.0)
                 .color(colors.text)
@@ -133,18 +143,35 @@ fn git_row(
         );
     }
     if status.untracked > 0 {
-        items.push(
+        changes.push(
             text(format!("+{}", status.untracked))
                 .size(12.0)
                 .color(colors.accent)
                 .into(),
         );
     }
-    items.push(svg_icon(icons::CHEVRON_DOWN, colors.text_muted, 12.0));
-    row(items)
-        .spacing(spacing::GAP_TIGHT)
-        .align_y(Alignment::Center)
-        .into()
+    if !changes.is_empty() {
+        groups.push(
+            row(changes)
+                .spacing(spacing::GAP_TIGHT)
+                .align_y(Alignment::Center)
+                .into(),
+        );
+    }
+
+    let chevron = svg_icon(icons::CHEVRON_DOWN, colors.text_muted, 12.0);
+    let group_count = groups.len();
+    let mut items: Vec<Element<'_, Message>> = Vec::with_capacity(group_count * 2);
+    for (i, group) in groups.into_iter().enumerate() {
+        if i > 0 {
+            items.push(Space::new().width(Fill).into());
+        }
+        items.push(group);
+    }
+    items.push(Space::new().width(Fill).into());
+    items.push(chevron);
+
+    row(items).align_y(Alignment::Center).into()
 }
 
 /// A small filled circle, for the combined staged/unstaged/conflicted indicator (the yellow dot
@@ -155,20 +182,6 @@ fn changed_dot(color: iced::Color) -> Element<'static, Message> {
         color,
         10.0,
     )
-}
-
-/// A thin vertical rule between the row's segments (the reference mock's subtle borders) — a
-/// 1px-wide filled container, not a full-height border, so it reads as a divider rather than a
-/// layout seam.
-fn divider(color: iced::Color) -> Element<'static, Message> {
-    container(text(""))
-        .width(1.0)
-        .height(DIVIDER_HEIGHT)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(Color { a: 0.5, ..color })),
-            ..container::Style::default()
-        })
-        .into()
 }
 
 fn branch_label(head: &GitHead) -> String {
