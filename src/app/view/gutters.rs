@@ -231,15 +231,25 @@ pub(crate) struct CardMetrics {
     pub content_pad: f32,
 }
 
-/// One bordered, accent-ringed box at `metrics.width`: a gutter card's own content area, with an
-/// optional header zone sitting above the content with no divider between them. `fill_height`
-/// is `true` for a box that should absorb the slot's remaining height (the nav card) and `false`
-/// for one that should size to its content (a footer card stacked below it).
+/// How a [`ring_card`] paints itself: the decorative, user-configurable accent ring every gutter
+/// card used before this (the file nav, the outline/details panel, …), or a state-reactive
+/// [`theme::status_card`] wash for a card whose color is signal, not decoration (the git status
+/// card) — see [`theme::CardTint`].
+enum CardSkin {
+    Accent,
+    Status(theme::CardTint),
+}
+
+/// One bordered box at `metrics.width`: a gutter card's own content area, with an optional
+/// header zone sitting above the content with no divider between them. `fill_height` is `true`
+/// for a box that should absorb the slot's remaining height (the nav card) and `false` for one
+/// that should size to its content (a footer card stacked below it).
 fn ring_card<'a>(
     content: impl Into<Element<'a, Message>>,
     header: Option<Element<'a, Message>>,
     metrics: CardMetrics,
     fill_height: bool,
+    skin: CardSkin,
 ) -> Element<'a, Message> {
     let CardMetrics {
         appearance,
@@ -268,19 +278,28 @@ fn ring_card<'a>(
             .padding(content_pad)
             .into(),
     };
-    // Both cards carry the accent gradient, which is a ring: an outer container that paints it,
-    // padded by the ring's thickness, around the flat-filled card.
-    container(
-        container(inner)
-            .width(Fill)
+    match skin {
+        // The accent gradient is a ring: an outer container that paints it, padded by the
+        // ring's thickness, around the flat-filled card.
+        CardSkin::Accent => container(
+            container(inner)
+                .width(Fill)
+                .height(content_height)
+                .style(move |_| theme::accent_card_inner(appearance)),
+        )
+        .width(width)
+        .height(content_height)
+        .padding(theme::accent_card_ring(appearance))
+        .style(move |_| theme::accent_card(appearance))
+        .into(),
+        // A status card paints its border, fill and glow together in one container — there is
+        // no separate ring to inset from, since its color is not the decorative accent.
+        CardSkin::Status(tint) => container(inner)
+            .width(width)
             .height(content_height)
-            .style(move |_| theme::accent_card_inner(appearance)),
-    )
-    .width(width)
-    .height(content_height)
-    .padding(theme::accent_card_ring(appearance))
-    .style(move |_| theme::accent_card(appearance))
-    .into()
+            .style(move |_| theme::status_card(appearance, tint))
+            .into(),
+    }
 }
 
 /// A gutter's floating card (rounded, bordered, `surface`-filled, at the
@@ -294,22 +313,24 @@ fn ring_card<'a>(
 /// content from the card's edge: [`spacing::CARD_PAD`] for text panels, [`spacing::list::CARD_PAD`]
 /// for lists whose rows carry their own padding.
 ///
-/// `footer` is a second, independent ringed box stacked below the main card with a gap — not
-/// nested inside it — for content that belongs to the gutter slot but not to the main card (the
-/// git status row below the file nav). It shares the main card's width, radius and border, has
-/// no header, and sizes to its own content rather than filling the slot.
+/// `footer` is a second, independent box stacked below the main card with a gap — not nested
+/// inside it — for content that belongs to the gutter slot but not to the main card (the git
+/// status row below the file nav). It shares the main card's width, radius and border width,
+/// has no header, sizes to its own content rather than filling the slot, and paints with the
+/// state-reactive [`theme::status_card`] wash (its [`theme::CardTint`]) rather than the main
+/// card's decorative accent ring, so it reads as its own thing next to the nav card.
 pub(crate) fn gutter_card<'a>(
     content: impl Into<Element<'a, Message>>,
     header: Option<Element<'a, Message>>,
-    footer: Option<Element<'a, Message>>,
+    footer: Option<(Element<'a, Message>, theme::CardTint)>,
     metrics: CardMetrics,
     margin: Padding,
 ) -> Element<'a, Message> {
     let appearance = metrics.appearance;
-    let main = ring_card(content, header, metrics, true);
+    let main = ring_card(content, header, metrics, true, CardSkin::Accent);
     let stacked: Element<'a, Message> = match footer {
-        Some(footer) => {
-            let footer_card = ring_card(footer, None, metrics, false);
+        Some((footer, tint)) => {
+            let footer_card = ring_card(footer, None, metrics, false, CardSkin::Status(tint));
             column![main, footer_card]
                 .spacing(spacing::GAP)
                 .height(Fill)

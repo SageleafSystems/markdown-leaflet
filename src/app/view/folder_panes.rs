@@ -42,6 +42,10 @@ pub(crate) struct PanelBody<'a> {
     pub right_overlay: Option<Element<'a, Message>>,
 }
 
+/// The left gutter's git status card, when there is one: its content and the color it should
+/// lean toward (see `theme::CardTint`) for the current git state.
+type GitFooter<'a> = (Element<'a, Message>, theme::CardTint);
+
 /// How a gutter card is drawn this frame: where, and at what width.
 #[derive(Clone, Copy)]
 pub(crate) struct CardSlot {
@@ -501,9 +505,9 @@ impl State {
     ) -> (
         Element<'a, Message>,
         Element<'a, Message>,
-        Option<Element<'a, Message>>,
+        Option<GitFooter<'a>>,
     ) {
-        let (left, left_footer): (Element<'a, Message>, Option<Element<'a, Message>>) =
+        let (left, left_footer): (Element<'a, Message>, Option<GitFooter<'a>>) =
             if self.gutters.left_tab == LeftTab::Recent {
                 (self.recent_panel(), None)
             } else {
@@ -753,7 +757,7 @@ impl State {
         &'a self,
         plan: &LayoutPlan,
         left: Element<'a, Message>,
-        left_footer: Option<Element<'a, Message>>,
+        left_footer: Option<GitFooter<'a>>,
         right: Element<'a, Message>,
     ) -> FolderOverlays<'a> {
         let left_slot = self.card_slot(plan, GutterSide::Left);
