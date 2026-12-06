@@ -151,6 +151,10 @@ pub(crate) struct State {
     /// A fetch/pull/push is in flight; the git menu disables all three while this is set and
     /// labels the running one "...ing" (TASK-014.09).
     pub(crate) git_op_in_flight: Option<GitOp>,
+    /// Set from the hidden `--__ml-mock-git-status` flag: `refresh_git_status` applies this
+    /// canned status instead of querying real `git`, for visually exercising the footer/menu
+    /// across every state without a real repository in each one (`domain::git_mock`).
+    pub(crate) mock_git_status: Option<crate::domain::git_mock::GitStatusPreset>,
     pub(crate) appearance: Appearance,
     pub(crate) gutters: GutterState,
     /// Whether the toolbar search field has keyboard focus, as last reported by `FocusWatch`.
@@ -574,6 +578,7 @@ impl State {
             git_commit_message: String::new(),
             git_commit_error: None,
             git_op_in_flight: None,
+            mock_git_status: Self::launch().mock_git_status,
             appearance,
             gutters: GutterState::default(),
             search_focused: false,
@@ -712,6 +717,7 @@ impl State {
             git_commit_message: String::new(),
             git_commit_error: None,
             git_op_in_flight: None,
+            mock_git_status: None,
             appearance: Appearance::SLATE,
             gutters: GutterState::default(),
             search_focused: false,

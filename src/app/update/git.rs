@@ -141,6 +141,11 @@ impl State {
             self.git_loading = false;
             return Task::none();
         };
+        if let Some(preset) = self.mock_git_status {
+            self.git = Some(preset.status(&root));
+            self.git_loading = false;
+            return Task::none();
+        }
         self.git_loading = true;
         Task::perform(
             {
