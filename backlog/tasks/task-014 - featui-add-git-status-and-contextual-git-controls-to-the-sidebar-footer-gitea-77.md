@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-02T12:31:51Z'
-updated_date: '2026-12-05T23:29:12Z'
+updated_date: '2026-12-06T00:48:54Z'
 labels: []
 dependencies: []
 type: feature
@@ -23,14 +23,15 @@ Migrated from git.sageleafsystems.com/SageleafSystems/markdown-leaflet#77. Origi
 <!-- AC:BEGIN -->
 - [x] #1 Footer shows one compact row: branch icon, branch name, dropdown chevron, ahead/behind arrows, a combined changed-files count (yellow dot), and an untracked count (green +N)
 - [x] #2 Row appears only for a workspace inside a Git repository; nothing is shown (or a neutral placeholder) outside one
-- [x] #3 Chevron opens a menu offering Refresh Status, Copy Branch Name, View Changed Files, and Open in Terminal
+- [x] #3 Chevron opens a menu offering Refresh Status, Copy Branch Name, View Changed Files, Open in Terminal (V1), plus Fetch/Pull (rebase)/Push, Stage All/Unstage All/Commit..., and Open in Git Client... (V2)
 - [x] #4 Detached HEAD, unborn branch, missing upstream, and git errors each degrade to a clear state, never a panic or stale wrong data
 - [x] #5 Status reflects the open workspace root, not whichever external/Recent document is selected
-- [x] #6 All five subtasks are Done
+- [x] #6 Footer shows separate staged/unstaged counts alongside the combined changed-files count (V2)
+- [x] #7 All ten subtasks are Done
 <!-- AC:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-All five subtasks Done: the git status domain model (.01, shells out to git, no git2 dependency), cross-platform terminal opener (.02), the single-row footer + actions menu (.03, reusing the app's existing dropdown/ContextMenu plumbing), the read-only Changed Files dialog (.04), and the three refresh triggers (open/change, manual Refresh Status, window focus regain) + docs/MANUAL_TEST.md (.05). AC2/AC5 (row appears only inside a repo, never stale after switching workspaces) hold because show_workspace clears git status and re-queries on every open/change, before any of this was wired the row would have shown the previous workspace's data — fixed as part of .05. AC2's focus-regain half and some UI layout can't be confirmed by cargo test in this headless sandbox; docs/MANUAL_TEST.md's 8 steps are the record of what still needs a manual run on a real display. 644 tests, clippy -D warnings, cargo fmt all clean across every subtask's commits.
+V1 (domain status model .01, terminal opener .02, single-row footer + read-only menu .03, Changed Files dialog .04, refresh triggers + manual-test docs .05) plus V2 (write operations .06, commit dialog .07, external Git client opener .08, the sectioned write-actions menu + staged/unstaged counts .09, V2 manual-test docs .10) are all Done -- all ten subtasks. The chevron menu now offers Refresh Status/Copy Branch Name, Fetch/Pull (rebase)/Push, Stage All/Unstage All/Commit..., and View Changed Files/Open in Terminal/Open in Git Client..., and the footer shows staged/unstaged counts alongside the combined changed-files dot. Fetch/Pull/Push run off the UI thread one at a time with disabled-with-reason rows (no upstream, outside a repo, already running); failures surface through the existing error banner; nothing that can't be unit-tested (network/external-process/window-focus behavior) ships without a docs/MANUAL_TEST.md step describing how to verify it by hand. 677 tests, clippy -D warnings, cargo fmt all clean across every subtask's commits.
 <!-- SECTION:FINAL_SUMMARY:END -->
