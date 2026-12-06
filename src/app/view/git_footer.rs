@@ -29,14 +29,13 @@ impl State {
                 .into(),
             None => return None,
         };
-        // The row is static content, not a button: it sits in its own bordered card (below), so
-        // it should read like the file nav card beside it, not like a pressable control.
-        // `AnchorArea` alone opens the menu on a press.
+        // The row is static content, not a button: `gutter_card` gives it its own bordered card
+        // (as its `footer`, a sibling of the nav card, not nested inside it), the same way it
+        // already gives the nav's content its border — this just needs to fill that card's
+        // width. `AnchorArea` alone opens the menu on a press.
         Some(
             container(AnchorArea::new(content, Message::OpenGitMenu))
                 .width(Length::Fill)
-                .padding(spacing::list::CARD_PAD)
-                .style(move |_| theme::sidebar_card(appearance))
                 .into(),
         )
     }
