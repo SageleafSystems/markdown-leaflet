@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@sean@gravener.net'
 created_date: '2026-12-05T10:29:46Z'
-updated_date: '2026-12-05T10:54:21Z'
+updated_date: '2026-12-05T23:57:01Z'
 labels: []
 dependencies:
   - TASK-014.01
@@ -17,6 +17,23 @@ ordinal: 35000
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
 Renders the read-only row from the reference screenshot (git icon, branch name, dropdown chevron, ahead/behind arrows, a yellow changed-files dot, a green +N untracked count) under the left sidebar's file list, and the chevron's actions menu. Depends on TASK-014.01 for the status data. Follows the app's existing dropdown pattern (AnchorArea + the shared ContextMenu/dropdown() builder in app/update/context_menu.rs) so the menu gets Escape-to-dismiss and upward-flip-when-near-the-window-edge for free, same as every other dropdown in the app.
+
+ASCII prototype (footer row, collapsed). Thin vertical rules divide branch / ahead-behind / changed-counts segments; the trailing [...] is its own ellipsis button (the menu trigger, not a chevron on the branch name):
+
+  +--------------------------------------------------+
+  |  (git) main v  |  ^2 v1  |  *3  +2        [...]   |
+  +--------------------------------------------------+
+                                                 ^
+                                      ellipsis button opens menu
+
+Chevron menu (read-only, V1), opened from [...]:
+
+  +---------------------------+
+  | Refresh Status             |
+  | Copy Branch Name           |
+  | View Changed Files         |
+  | Open in Terminal           |
+  +---------------------------+
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria

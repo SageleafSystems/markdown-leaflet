@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@sean@gravener.net'
 created_date: '2026-12-05T10:29:47Z'
-updated_date: '2026-12-05T23:25:17Z'
+updated_date: '2026-12-05T23:53:26Z'
 labels: []
 dependencies:
   - TASK-014.01
@@ -17,6 +17,19 @@ ordinal: 36000
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
 The footer row only shows aggregate counts; the menu's 'View Changed Files' action needs somewhere to show the actual list of changed paths with their status, using TASK-014.01's per-file data. A small, Close-only, read-only list dialog, matching the chrome other simple dialogs in the app already use (see Dialog::ExcludePatterns/ExternalLink for the pattern).
+
+ASCII prototype:
+
+  +-------------------------------------------+
+  |  Changed Files                        [x]  |
+  +-------------------------------------------+
+  |  M  README.md                              |
+  |  M  architecture.md                        |
+  |  A  roadmap.md                             |
+  |                                             |
+  +-------------------------------------------+
+  |                                   [Close]  |
+  +-------------------------------------------+
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
