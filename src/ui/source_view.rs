@@ -55,6 +55,9 @@ pub(crate) fn render_source<'a>(
     raw: &'a str,
     appearance: Appearance,
     find: &'a FindState,
+    // What to highlight when the Find bar itself isn't open (task #38): the folder search
+    // bar's own content-search query, via `State::content_highlight` — empty otherwise.
+    highlight: &'a str,
     selection: Option<Selection>,
     drag: Drag,
     setting: SourceSetting,
@@ -98,7 +101,7 @@ pub(crate) fn render_source<'a>(
         let spans = syntax::slice(
             styled,
             line,
-            if find.visible { &find.query } else { "" },
+            if find.visible { &find.query } else { highlight },
             active,
             &mut count,
             selected,

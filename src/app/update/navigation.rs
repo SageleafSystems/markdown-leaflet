@@ -342,6 +342,57 @@ mod tests {
     }
 
     #[test]
+    fn content_highlight_marks_the_query_in_a_file_the_content_scan_matched() {
+        let mut state = folder_state();
+        let readme = PathBuf::from("/notes/readme.md");
+        state.nav.search_scope = SearchScope::Content;
+        state.nav.content_query = "zephyr".to_string();
+        state.nav.content_matches = vec![readme.clone()];
+        assert_eq!(state.content_highlight(&readme, "zephyr"), "zephyr");
+    }
+
+    #[test]
+    fn content_highlight_is_empty_for_a_file_the_content_scan_did_not_match() {
+        let mut state = folder_state();
+        let other = PathBuf::from("/notes/other.md");
+        state.nav.search_scope = SearchScope::Content;
+        state.nav.content_query = "zephyr".to_string();
+        state.nav.content_matches = vec![PathBuf::from("/notes/readme.md")];
+        assert_eq!(state.content_highlight(&other, "zephyr"), "");
+    }
+
+    #[test]
+    fn content_highlight_is_empty_while_the_scan_for_a_later_keystroke_is_still_in_flight() {
+        let mut state = folder_state();
+        let readme = PathBuf::from("/notes/readme.md");
+        state.nav.search_scope = SearchScope::Content;
+        // The cache still answers the previous query; a newer keystroke must not borrow it.
+        state.nav.content_query = "zeph".to_string();
+        state.nav.content_matches = vec![readme.clone()];
+        assert_eq!(state.content_highlight(&readme, "zephyr"), "");
+    }
+
+    #[test]
+    fn content_highlight_defers_to_the_open_find_bar_when_it_is_visible() {
+        let mut state = folder_state();
+        let readme = PathBuf::from("/notes/readme.md");
+        state.nav.search_scope = SearchScope::Content;
+        state.nav.content_query = "zephyr".to_string();
+        state.nav.content_matches = vec![readme.clone()];
+        state.find.visible = true;
+        assert_eq!(state.content_highlight(&readme, "zephyr"), "");
+    }
+
+    #[test]
+    fn content_highlight_is_empty_in_title_only_scope() {
+        let mut state = folder_state();
+        let readme = PathBuf::from("/notes/readme.md");
+        state.nav.content_query = "zephyr".to_string();
+        state.nav.content_matches = vec![readme.clone()];
+        assert_eq!(state.content_highlight(&readme, "zephyr"), "");
+    }
+
+    #[test]
     fn both_scope_unions_title_and_content_matches_without_duplicates() {
         let mut state = folder_state();
         let by_title = PathBuf::from("/notes/zephyr.md");

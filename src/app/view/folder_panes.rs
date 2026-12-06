@@ -587,6 +587,7 @@ impl State {
                 // runs under the toolbar and to the window's bottom, so it is cut off cleanly
                 // instead of leaving a gap. The text inset lives in the scrolled content (see
                 // `render_markdown`).
+                let highlight = self.content_highlight(&doc.path, query);
                 preview = preview.push(if self.editing && self.edit.is_some() {
                     self.source_editor()
                 } else {
@@ -612,7 +613,7 @@ impl State {
                             let scroller = render_markdown(
                                 (items, raw),
                                 self.appearance,
-                                &self.find,
+                                (&self.find, highlight),
                                 self.selection,
                                 drag,
                                 TextSetting {
@@ -639,6 +640,7 @@ impl State {
                             &doc.raw,
                             self.appearance,
                             &self.find,
+                            highlight,
                             self.selection,
                             drag,
                             crate::ui::source_view::SourceSetting {

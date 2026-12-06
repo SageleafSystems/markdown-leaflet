@@ -41,7 +41,10 @@ pub(crate) struct TextSetting {
 pub(crate) fn render_markdown<'a>(
     (items, raw): (&'a [markdown::Item], &'a str),
     appearance: Appearance,
-    find: &'a FindState,
+    // The in-document Find bar's state, plus what to highlight when it isn't open (task #38):
+    // the folder search bar's own content-search query, via `State::content_highlight` —
+    // empty otherwise.
+    (find, highlight): (&'a FindState, &'a str),
     selection: Option<Selection>,
     drag: Drag,
     text: TextSetting,
@@ -110,7 +113,7 @@ pub(crate) fn render_markdown<'a>(
                 })
             });
             let viewer = FindViewer::new(
-                if find.visible { &find.query } else { "" },
+                if find.visible { &find.query } else { highlight },
                 active,
                 appearance,
                 item_index,
