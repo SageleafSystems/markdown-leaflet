@@ -410,6 +410,14 @@ pub(crate) enum Message {
     OpenGitTerminal,
     /// Opens the read-only dialog listing every changed file and its status.
     ShowGitChangedFiles,
+    /// Opens `Dialog::GitCommit`, resetting its draft message and any previous inline error.
+    #[allow(dead_code)] // not wired into any menu yet (TASK-014.09)
+    ShowGitCommit,
+    /// The commit message field changed.
+    GitCommitMessageChanged(String),
+    /// Runs `domain::git::commit` with the dialog's current message. A local op (no network), run
+    /// synchronously like `stage_all`/`unstage_all` would be.
+    CommitGit,
 }
 
 impl From<markdown::Uri> for Message {

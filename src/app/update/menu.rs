@@ -39,9 +39,13 @@ impl State {
                 crate::app::DISCARD_DIALOG_DISCARD => self.update(Message::ConfirmDiscardEdit),
                 _ => self.update(Message::CancelDiscardEdit),
             },
-            Some(Dialog::NewItem | Dialog::ExternalLink | Dialog::ExcludePatterns) | None => {
-                Task::none()
-            }
+            Some(
+                Dialog::NewItem
+                | Dialog::ExternalLink
+                | Dialog::ExcludePatterns
+                | Dialog::GitCommit,
+            )
+            | None => Task::none(),
         }
     }
 

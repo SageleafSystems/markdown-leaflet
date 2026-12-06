@@ -186,7 +186,10 @@ impl State {
             | Message::GitStatusLoaded(..)
             | Message::CopyGitBranchName
             | Message::OpenGitTerminal
-            | Message::ShowGitChangedFiles => self.update_git(message),
+            | Message::ShowGitChangedFiles
+            | Message::ShowGitCommit
+            | Message::GitCommitMessageChanged(..)
+            | Message::CommitGit => self.update_git(message),
         }
     }
 }

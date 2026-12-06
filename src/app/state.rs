@@ -57,6 +57,10 @@ pub(crate) enum Dialog {
     /// Lists every changed file and its status from the git footer's menu (issue #77). Read-only:
     /// renders directly from `State::git`, never a snapshot, and never re-runs `git`.
     GitChangedFiles,
+    /// Collects a commit message for the git footer menu's "Commit..." action (TASK-014.07). Its
+    /// draft text lives in `State::git_commit_message`, not in this variant, same as `NewItem`'s
+    /// draft lives in `NavState::draft`.
+    GitCommit,
 }
 
 /// `Dialog::DiscardEditChanges`'s buttons, in display order.
@@ -91,7 +95,8 @@ impl Dialog {
             | Self::NewItem
             | Self::ExternalLink
             | Self::ExcludePatterns
-            | Self::GitChangedFiles => None,
+            | Self::GitChangedFiles
+            | Self::GitCommit => None,
         }
     }
 
@@ -127,6 +132,12 @@ pub(crate) struct State {
     /// A `RefreshGitStatus` query is in flight; `git` still shows the last known status (if any)
     /// until it resolves (issue #77 §5).
     pub(crate) git_loading: bool,
+    /// `Dialog::GitCommit`'s draft message, reset to empty each time the dialog opens.
+    pub(crate) git_commit_message: String,
+    /// `Dialog::GitCommit`'s inline error from the last failed commit, if any — shown in the
+    /// dialog itself, not the app-wide error banner, so it sits next to the message that caused
+    /// it.
+    pub(crate) git_commit_error: Option<String>,
     pub(crate) appearance: Appearance,
     pub(crate) gutters: GutterState,
     /// Whether the toolbar search field has keyboard focus, as last reported by `FocusWatch`.
@@ -547,6 +558,8 @@ impl State {
             opener: Box::new(SystemOpener),
             git: None,
             git_loading: false,
+            git_commit_message: String::new(),
+            git_commit_error: None,
             appearance,
             gutters: GutterState::default(),
             search_focused: false,
@@ -682,6 +695,8 @@ impl State {
             opener: Box::new(crate::testutil::RecordingOpener::default()),
             git: None,
             git_loading: false,
+            git_commit_message: String::new(),
+            git_commit_error: None,
             appearance: Appearance::SLATE,
             gutters: GutterState::default(),
             search_focused: false,

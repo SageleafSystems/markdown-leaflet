@@ -44,6 +44,33 @@ impl State {
                 self.menus.dialog = Some(crate::app::Dialog::GitChangedFiles);
                 Task::none()
             }
+            Message::ShowGitCommit => {
+                self.git_commit_message.clear();
+                self.git_commit_error = None;
+                self.menus.dialog = Some(crate::app::Dialog::GitCommit);
+                Task::none()
+            }
+            Message::GitCommitMessageChanged(text) => {
+                self.git_commit_message = text;
+                Task::none()
+            }
+            Message::CommitGit => {
+                let Some(status) = &self.git else {
+                    return Task::none();
+                };
+                match git::commit(&status.repo_root, &self.git_commit_message) {
+                    Ok(_) => {
+                        self.menus.dialog = None;
+                        self.git_commit_message.clear();
+                        self.git_commit_error = None;
+                        self.refresh_git_status()
+                    }
+                    Err(error) => {
+                        self.git_commit_error = Some(error.to_string());
+                        Task::none()
+                    }
+                }
+            }
             _ => unreachable!("git messages are routed by State::update"),
         }
     }
@@ -80,6 +107,8 @@ mod tests {
     use crate::app::{Dialog, Mode, State};
     use crate::domain::git::{GitHead, GitWorkspaceStatus};
     use crate::testutil::{OpenerCall, RecordingOpener};
+    use std::fs;
+    use std::process::Command;
 
     fn status_at(repo_root: &str) -> GitWorkspaceStatus {
         GitWorkspaceStatus {
@@ -211,5 +240,110 @@ mod tests {
         let mut state = open_folder("/a");
         let _ = state.update(Message::ShowGitChangedFiles);
         assert_eq!(state.menus.dialog, Some(Dialog::GitChangedFiles));
+    }
+
+    #[test]
+    fn showing_the_commit_dialog_resets_its_draft_and_error() {
+        let mut state = open_folder("/a");
+        state.git_commit_message = "leftover from a previous open".to_string();
+        state.git_commit_error = Some("leftover error".to_string());
+        let _ = state.update(Message::ShowGitCommit);
+        assert_eq!(state.menus.dialog, Some(Dialog::GitCommit));
+        assert!(state.git_commit_message.is_empty());
+        assert!(state.git_commit_error.is_none());
+    }
+
+    #[test]
+    fn typing_a_commit_message_updates_the_draft() {
+        let mut state = open_folder("/a");
+        let _ = state.update(Message::GitCommitMessageChanged(
+            "fix the thing".to_string(),
+        ));
+        assert_eq!(state.git_commit_message, "fix the thing");
+    }
+
+    /// A throwaway repo with one staged file, for commit tests that need `CommitGit` to run a
+    /// real `git commit` against `State::git.repo_root`.
+    fn repo_with_a_staged_file(name: &str) -> crate::testutil::ScratchDir {
+        let dir = crate::testutil::scratch_dir(name);
+        let run = |args: &[&str]| {
+            let output = Command::new("git")
+                .current_dir(&*dir)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "git {args:?} failed");
+        };
+        run(&["init", "-q", "-b", "main"]);
+        run(&["config", "user.email", "test@example.com"]);
+        run(&["config", "user.name", "Test"]);
+        fs::write(dir.join("a.md"), "hello").unwrap();
+        run(&["add", "a.md"]);
+        dir
+    }
+
+    #[test]
+    fn committing_with_a_message_closes_the_dialog_and_refreshes_status() {
+        let repo = repo_with_a_staged_file("commit-success");
+        let mut state = open_folder(repo.path().to_str().unwrap());
+        state.menus.dialog = Some(Dialog::GitCommit);
+        state.git = Some(GitWorkspaceStatus {
+            staged: 1,
+            ..status_at(repo.path().to_str().unwrap())
+        });
+        state.git_commit_message = "a real commit message".to_string();
+
+        let _ = state.update(Message::CommitGit);
+
+        assert_eq!(state.menus.dialog, None);
+        assert!(state.git_commit_message.is_empty());
+        assert!(state.git_commit_error.is_none());
+        let log = Command::new("git")
+            .current_dir(repo.path())
+            .args(["log", "-1", "--format=%s"])
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&log.stdout).trim(),
+            "a real commit message"
+        );
+    }
+
+    #[test]
+    fn committing_with_nothing_staged_keeps_the_dialog_open_with_an_inline_error() {
+        let dir = crate::testutil::scratch_dir("commit-nothing-staged");
+        let run = |args: &[&str]| {
+            let output = Command::new("git")
+                .current_dir(&*dir)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "git {args:?} failed");
+        };
+        run(&["init", "-q", "-b", "main"]);
+        run(&["config", "user.email", "test@example.com"]);
+        run(&["config", "user.name", "Test"]);
+        fs::write(dir.join("a.md"), "hello").unwrap();
+        run(&["add", "a.md"]);
+        run(&["commit", "-q", "-m", "initial"]);
+
+        let mut state = open_folder(dir.path().to_str().unwrap());
+        state.menus.dialog = Some(Dialog::GitCommit);
+        state.git = Some(status_at(dir.path().to_str().unwrap()));
+        state.git_commit_message = "nothing to commit".to_string();
+
+        let _ = state.update(Message::CommitGit);
+
+        assert_eq!(state.menus.dialog, Some(Dialog::GitCommit));
+        assert!(state.git_commit_error.is_some());
+    }
+
+    #[test]
+    fn committing_without_a_git_status_does_nothing() {
+        let mut state = open_folder("/a");
+        state.menus.dialog = Some(Dialog::GitCommit);
+        state.git_commit_message = "message".to_string();
+        let _ = state.update(Message::CommitGit);
+        assert_eq!(state.menus.dialog, Some(Dialog::GitCommit));
     }
 }

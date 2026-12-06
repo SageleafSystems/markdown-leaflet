@@ -228,6 +228,33 @@ pub fn unstage_all(repo_root: &Path) -> Result<GitWorkspaceStatus, GitError> {
     run_local(repo_root, "reset", &["reset"])
 }
 
+/// `git commit -m message`, then the resulting [`status`]. `message` is passed as `git`'s own
+/// `-m` argument, never shell-interpolated, so it can contain anything (quotes, newlines) without
+/// special handling. Fails (via `status --porcelain`'s exit code, surfaced as
+/// `GitError::CommandFailed`) the same way it would from the command line: nothing staged, an
+/// empty message, or a rejecting commit hook.
+#[allow(dead_code)] // not wired into any UI yet (TASK-014.09)
+pub fn commit(repo_root: &Path, message: &str) -> Result<GitWorkspaceStatus, GitError> {
+    let output = run(repo_root, &["commit", "-m", message])?;
+    if !output.status.success() {
+        // `git commit` prints "nothing to commit" to stdout, not stderr, unlike most failures.
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let detail = if stderr.is_empty() {
+            String::from_utf8_lossy(&output.stdout).trim().to_string()
+        } else {
+            stderr
+        };
+        return Err(GitError::CommandFailed {
+            command: "commit",
+            detail,
+        });
+    }
+    status(repo_root)?.ok_or_else(|| GitError::CommandFailed {
+        command: "commit",
+        detail: "workspace is no longer a Git repository".to_string(),
+    })
+}
+
 /// Runs a network write operation (fetch/pull/push): success is `Ok(())`, failure is classified
 /// from `git`'s output via [`GitWriteError::classify`].
 fn run_write(repo_root: &Path, command: &'static str, args: &[&str]) -> Result<(), GitWriteError> {
@@ -807,6 +834,30 @@ mod tests {
         let dir = TempDir::new();
         assert!(matches!(
             unstage_all(dir.path()),
+            Err(GitError::CommandFailed { .. })
+        ));
+    }
+
+    #[test]
+    fn commit_commits_every_staged_file_and_reports_the_resulting_status() {
+        let repo = Repo::init();
+        fs::write(repo.path().join("a.md"), "hello").unwrap();
+        run_ok(repo.path(), &["add", "a.md"]);
+
+        let status = commit(repo.path(), "first commit").unwrap();
+
+        assert_eq!(status.staged, 0);
+        assert_eq!(status.unstaged, 0);
+        let log = run(repo.path(), &["log", "-1", "--format=%s"]).unwrap();
+        assert_eq!(stdout_trimmed(&log), "first commit");
+    }
+
+    #[test]
+    fn commit_with_nothing_staged_fails() {
+        let repo = Repo::init();
+        repo.commit("a.md", "hello");
+        assert!(matches!(
+            commit(repo.path(), "nothing to commit"),
             Err(GitError::CommandFailed { .. })
         ));
     }
