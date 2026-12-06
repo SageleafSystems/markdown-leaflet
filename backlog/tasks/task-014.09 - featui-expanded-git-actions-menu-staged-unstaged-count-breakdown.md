@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@sean@gravener.net'
 created_date: '2026-12-05T23:51:31Z'
-updated_date: '2026-12-06T00:25:50Z'
+updated_date: '2026-12-06T00:52:35Z'
 labels: []
 dependencies:
   - TASK-014.06
@@ -92,6 +92,8 @@ Implementation Notes:
 - domain::git::GitWorkspaceStatus.upstream and the five write-op functions' #[allow(dead_code)] markers (from TASK-014.06/.08, written for this task to consume) are removed now that they're genuinely read/called.
 - AC1 wording fix: the task's own AC1 said 'View Status' where the description and ASCII prototype both say 'View Changed Files' (TASK-014.03's existing V1 action, carried into this group) -- reworded via --acceptance-criteria to match, not a behavior change.
 - Tests: git_menu_entries() tested for the full 4-group order+labels, the no-upstream disabled case, the in-flight-relabeling case, and the client-configured-enables-the-item case; update_git.rs tests cover stage_all/unstage_all applying the returned status directly, OpenGitClient success/no-client-configured, and start/finish of the async write-op lifecycle (in-flight set, second start ignored, success clears + refreshes, failure clears + error banner, stale-root reply ignored).
+
+Spec-conformance fix (flagged by user after review): the first implementation crammed staged/unstaged counts inline into the single main row, and never added the reference mock's vertical-rule dividers. Corrected to match the mock exactly: git_row() now inserts a thin divider() between the branch/ahead-behind segment and the ahead-behind/changed-count segment (only when there's something to divide, so a clean repo with no divergence/changes shows no stray dividers); git_rows() adds a second row below the main one, shown only when changed > 0, with '{changed} changed', '{staged} staged', '{unstaged} unstaged' -- matching the mock's two-row layout instead of cramming everything into one line. 677 tests still passing, fmt/clippy clean.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
