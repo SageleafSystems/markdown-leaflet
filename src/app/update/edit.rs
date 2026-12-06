@@ -183,6 +183,7 @@ impl State {
             return Task::none();
         }
         self.nav.write_in_flight = false;
+        let mut refresh_git = false;
         let retry = match result {
             Ok(mtime) => {
                 doc.note_written(mtime);
@@ -207,6 +208,9 @@ impl State {
                         }
                     }
                     self.save_status = Some(SaveStatus::Saved(filename(&doc.path)));
+                    // The write that actually landed (TASK-041), not one a pending edit is about
+                    // to replace -- see `tasks.rs::document_saved`'s identical reasoning.
+                    refresh_git = true;
                     None
                 }
             }
@@ -242,11 +246,16 @@ impl State {
             }
             None => Task::none(),
         };
-        match retry {
+        let retry_task = match retry {
             Some((path, text, mtime)) => {
                 Task::batch([self.spawn_edit_save(path, text, mtime), after_save])
             }
             None => after_save,
+        };
+        if refresh_git {
+            Task::batch([retry_task, self.maybe_refresh_git_status()])
+        } else {
+            retry_task
         }
     }
 
@@ -350,6 +359,8 @@ mod tests {
         assert!(!state.nav.write_in_flight);
         assert!(!state.edit.as_ref().unwrap().is_dirty());
         assert_eq!(state.save_status, Some(SaveStatus::Saved("a.md".into())));
+        // TASK-041: a save that actually landed refreshes the git status footer.
+        assert!(state.git_loading);
     }
 
     #[test]

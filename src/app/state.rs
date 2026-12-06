@@ -142,6 +142,11 @@ pub(crate) struct State {
     /// A `RefreshGitStatus` query is in flight; `git` still shows the last known status (if any)
     /// until it resolves (issue #77 §5).
     pub(crate) git_loading: bool,
+    /// Something changed again while a `RefreshGitStatus` query was already in flight (TASK-041):
+    /// `maybe_refresh_git_status` set this instead of starting a second query, so a burst of
+    /// save/reload/scan events collapses to the in-flight query plus at most one trailing one,
+    /// started once `GitStatusLoaded` sees this set.
+    pub(crate) git_refresh_pending: bool,
     /// `Dialog::GitCommit`'s draft message, reset to empty each time the dialog opens.
     pub(crate) git_commit_message: String,
     /// `Dialog::GitCommit`'s inline error from the last failed commit, if any — shown in the
@@ -575,6 +580,7 @@ impl State {
             opener: Box::new(SystemOpener),
             git: None,
             git_loading: false,
+            git_refresh_pending: false,
             git_commit_message: String::new(),
             git_commit_error: None,
             git_op_in_flight: None,
@@ -714,6 +720,7 @@ impl State {
             opener: Box::new(crate::testutil::RecordingOpener::default()),
             git: None,
             git_loading: false,
+            git_refresh_pending: false,
             git_commit_message: String::new(),
             git_commit_error: None,
             git_op_in_flight: None,
@@ -959,6 +966,7 @@ impl State {
         // disabled forever waiting for it).
         self.git = None;
         self.git_op_in_flight = None;
+        self.git_refresh_pending = false;
         self.refresh_git_status()
     }
 

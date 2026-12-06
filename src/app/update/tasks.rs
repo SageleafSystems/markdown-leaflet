@@ -113,6 +113,7 @@ impl State {
             return Task::none();
         }
         self.nav.write_in_flight = false;
+        let mut refresh_git = false;
         let retry = match result {
             Ok(mtime) => {
                 doc.note_written(mtime);
@@ -121,6 +122,10 @@ impl State {
                     Some((doc.path.clone(), doc.raw.clone(), doc.mtime()))
                 } else {
                     self.save_status = Some(SaveStatus::Saved(filename(&doc.path)));
+                    // The write that actually landed (TASK-041), not one a pending edit is about
+                    // to replace -- a save changes the working tree, so the footer's counts are
+                    // stale the moment it completes.
+                    refresh_git = true;
                     None
                 }
             }
@@ -144,9 +149,14 @@ impl State {
                 None
             }
         };
-        match retry {
+        let retry_task = match retry {
             Some((path, raw, mtime)) => self.spawn_save(path, raw, mtime),
             None => Task::none(),
+        };
+        if refresh_git {
+            Task::batch([retry_task, self.maybe_refresh_git_status()])
+        } else {
+            retry_task
         }
     }
 }
@@ -207,6 +217,8 @@ mod tests {
         // never run in a unit test (see `docs/ARCHITECTURE.md`), so here it's the in-memory
         // toggle and the `DocumentSaved` orchestration above that matter.
         assert!(doc_raw(&state).contains("[x]"));
+        // TASK-041: a save that actually landed refreshes the git status footer.
+        assert!(state.git_loading);
     }
 
     #[test]
@@ -254,6 +266,9 @@ mod tests {
             "the dirty toggle fires a follow-up write"
         );
         assert!(!state.nav.write_dirty);
+        // TASK-041: this write is being superseded by the dirty toggle's follow-up write, not
+        // the one that actually landed -- no refresh yet, only once the follow-up lands.
+        assert!(!state.git_loading);
     }
 
     #[test]

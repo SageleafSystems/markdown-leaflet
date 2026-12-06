@@ -3,9 +3,11 @@ id: TASK-041
 title: >-
   feat(ui): auto-refresh git status on save, external reload and folder-scan
   changes
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - sean
 created_date: '2026-12-06T14:21:34Z'
+updated_date: '2026-12-06T14:25:22Z'
 labels: []
 dependencies:
   - TASK-040
@@ -47,10 +49,22 @@ loose, folder-less document have no git status to refresh.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Saving a document (normal editor save, and edit-mode save) while a git repo workspace is open refreshes the git status footer without a manual Refresh Status click or window-focus toggle
-- [ ] #2 The open document changing on disk externally (caught by the existing ReloadPoll -> DocumentReloaded path) refreshes the git status footer
-- [ ] #3 The workspace's file list changing externally (caught by the existing FolderPoll -> FolderScanned path reporting an actual change) refreshes the git status footer; a FolderScanned result identical to the previous scan does not trigger a refresh
-- [ ] #4 A burst of save/reload/scan events in quick succession coalesces into a single in-flight git status query rather than stacking one per event
-- [ ] #5 The three existing triggers (workspace open/change, window focus regain, manual Refresh Status) are unchanged
-- [ ] #6 cargo build, cargo test, cargo clippy --all-targets -- -D warnings and cargo fmt -- --check all pass
+- [x] #1 Saving a document (normal editor save, and edit-mode save) while a git repo workspace is open refreshes the git status footer without a manual Refresh Status click or window-focus toggle
+- [x] #2 The open document changing on disk externally (caught by the existing ReloadPoll -> DocumentReloaded path) refreshes the git status footer
+- [x] #3 The workspace's file list changing externally (caught by the existing FolderPoll -> FolderScanned path reporting an actual change) refreshes the git status footer; a FolderScanned result identical to the previous scan does not trigger a refresh
+- [x] #4 A burst of save/reload/scan events in quick succession coalesces into a single in-flight git status query rather than stacking one per event
+- [x] #5 The three existing triggers (workspace open/change, window focus regain, manual Refresh Status) are unchanged
+- [x] #6 cargo build, cargo test, cargo clippy --all-targets -- -D warnings and cargo fmt -- --check all pass
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Added State::maybe_refresh_git_status (coalescing wrapper around refresh_git_status, using a new git_refresh_pending flag consumed by GitStatusLoaded to start one trailing query if something changed again mid-query) and wired it into: tasks.rs::document_saved and edit.rs::edit_saved (only on the write that actually landed, not one a dirty-toggle/dirty-edit follow-up is about to replace), files.rs::folder_scanned (only when the scan's file list differs from the previous one), and files.rs::document_reloaded (only when the reload replaced the currently-selected document). The three TASK-014.05 triggers (workspace open/change, window focus, manual Refresh Status) are untouched. 8 new unit tests cover coalescing, the trailing-refresh handoff, each new trigger firing, and each trigger's negative case (write not yet landed, scan unchanged, stale reload, outside a workspace).
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Git status now refreshes automatically on document save (both the normal editor and edit-mode paths), when the open document changes on disk externally (caught by the existing reload-poll path), and when the workspace's file list changes externally (caught by the existing folder-poll path) -- without adding any new polling, per TASK-040's spec. A new git_refresh_pending flag + maybe_refresh_git_status coalesces bursts of these events into one in-flight query plus at most one trailing query. cargo build/test(692 passed, +8)/clippy(-D warnings)/fmt all clean, fixtures untouched.
+<!-- SECTION:FINAL_SUMMARY:END -->

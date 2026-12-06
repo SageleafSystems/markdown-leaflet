@@ -113,7 +113,8 @@ impl State {
                 None,
             ));
         }
-        if *files != scanned_files {
+        let files_changed = *files != scanned_files;
+        if files_changed {
             *files = scanned_files;
         }
         if self
@@ -128,7 +129,14 @@ impl State {
         if removed_selection {
             self.remember(RecentKind::Folder, scanned_root, None);
         }
-        Task::none()
+        // The scan actually found something different, not just the same tree reported again on
+        // this poll tick (TASK-041) -- e.g. another process committed, stashed, or switched
+        // branches while this folder was open.
+        if files_changed {
+            self.maybe_refresh_git_status()
+        } else {
+            Task::none()
+        }
     }
 
     /// A document finished loading: show it, unless a newer open has superseded it.
@@ -308,6 +316,7 @@ impl State {
         let Some(Ok(reloaded)) = loaded else {
             return Task::none();
         };
+        let mut reloaded_current = false;
         if let Mode::Folder {
             selected: Some(doc),
             ..
@@ -317,8 +326,16 @@ impl State {
             *doc = reloaded;
             self.refresh_find();
             self.refresh_selection();
+            reloaded_current = true;
         }
-        Task::batch([self.load_images(), self.measure_preview_soon()])
+        // The open document changed on disk out from under the app (TASK-041) -- e.g. the user
+        // ran `git checkout`/`stash`/`pull` in a terminal while it was open.
+        let git_refresh = if reloaded_current {
+            self.maybe_refresh_git_status()
+        } else {
+            Task::none()
+        };
+        Task::batch([self.load_images(), self.measure_preview_soon(), git_refresh])
     }
 
     pub(crate) fn update_files(&mut self, message: Message) -> Task<Message> {
@@ -652,6 +669,33 @@ mod tests {
     }
 
     #[test]
+    fn a_rescan_that_changes_the_file_list_refreshes_git_status() {
+        let (mut state, dir) = open_folder_state("scanned-changed");
+        std::fs::write(dir.join("c.md"), "# c").unwrap();
+        let files = vec![dir.join("a.md"), dir.join("b.md"), dir.join("c.md")];
+        let _ = state.update(Message::FolderScanned(
+            dir.to_path_buf(),
+            files,
+            Duration::ZERO,
+        ));
+        // TASK-041: the scan found something different (another process committed, stashed, or
+        // switched branches), so the git status footer is stale and needs refreshing.
+        assert!(state.git_loading);
+    }
+
+    #[test]
+    fn a_rescan_that_finds_the_same_files_does_not_refresh_git_status() {
+        let (mut state, dir) = open_folder_state("scanned-unchanged");
+        let files = files_of(&state);
+        let _ = state.update(Message::FolderScanned(
+            dir.to_path_buf(),
+            files,
+            Duration::ZERO,
+        ));
+        assert!(!state.git_loading);
+    }
+
+    #[test]
     fn a_rescan_that_drops_the_open_file_clears_it_and_says_so() {
         let (mut state, dir) = open_folder_state("removed");
         std::fs::remove_file(dir.join("a.md")).unwrap();
@@ -784,5 +828,26 @@ mod tests {
         ));
         assert!(!state.nav.edit_after_load);
         assert!(!state.editing);
+    }
+
+    #[test]
+    fn the_open_document_changing_on_disk_externally_refreshes_git_status() {
+        let (mut state, dir) = open_folder_state("reload-external-change");
+        std::fs::write(dir.join("a.md"), "# a changed externally").unwrap();
+        let reloaded = Document::open(dir.join("a.md")).unwrap();
+        // TASK-041: the external edit (e.g. a `git checkout`/`stash`/`pull` run in a terminal)
+        // reached the app via the reload poll's `DocumentReloaded`, same as it would in the app.
+        let _ = state.update(Message::DocumentReloaded(LoadedDocument::ready(Ok(
+            reloaded,
+        ))));
+        assert!(state.git_loading);
+    }
+
+    #[test]
+    fn a_reload_reply_for_a_document_that_is_no_longer_open_does_not_refresh_git_status() {
+        let (mut state, dir) = open_folder_state("reload-stale");
+        let other = Document::open(dir.join("b.md")).unwrap();
+        let _ = state.update(Message::DocumentReloaded(LoadedDocument::ready(Ok(other))));
+        assert!(!state.git_loading);
     }
 }

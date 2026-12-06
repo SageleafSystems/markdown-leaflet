@@ -27,6 +27,11 @@ impl State {
                         ));
                     }
                 }
+                // Something changed again while this query was in flight (TASK-041) -- start the
+                // trailing refresh `maybe_refresh_git_status` deferred instead of stacking.
+                if std::mem::take(&mut self.git_refresh_pending) {
+                    return self.refresh_git_status();
+                }
                 Task::none()
             }
             Message::CopyGitBranchName => self.git.as_ref().map_or_else(Task::none, |status| {
@@ -130,6 +135,22 @@ impl State {
             }
             _ => unreachable!("git messages are routed by State::update"),
         }
+    }
+
+    /// Like [`Self::refresh_git_status`], for the event-driven triggers added in TASK-041 (a
+    /// save, an externally-reloaded document, an externally-changed folder scan): asks for a
+    /// fresh status, but coalesces with any query already in flight instead of starting a second
+    /// one, so a burst of these events in quick succession collapses to one query plus at most
+    /// one trailing query queued by `Message::GitStatusLoaded`. A no-op outside `Mode::Folder`.
+    pub(crate) fn maybe_refresh_git_status(&mut self) -> Task<Message> {
+        if self.root().is_none() {
+            return Task::none();
+        }
+        if self.git_loading {
+            self.git_refresh_pending = true;
+            return Task::none();
+        }
+        self.refresh_git_status()
     }
 
     /// Starts a `domain::git::status` query for the open workspace, off the UI thread; its result
@@ -319,6 +340,46 @@ mod tests {
         let mut state = open_folder("/a");
         let _ = state.refresh_git_status();
         assert!(state.git_loading);
+    }
+
+    #[test]
+    fn maybe_refresh_starts_a_query_when_none_is_in_flight() {
+        let mut state = open_folder("/a");
+        let _ = state.maybe_refresh_git_status();
+        assert!(state.git_loading);
+        assert!(!state.git_refresh_pending);
+    }
+
+    #[test]
+    fn maybe_refresh_coalesces_with_a_query_already_in_flight() {
+        let mut state = open_folder("/a");
+        state.git_loading = true;
+        let _ = state.maybe_refresh_git_status();
+        // Still just the one query: a second was not started, only queued.
+        assert!(state.git_loading);
+        assert!(state.git_refresh_pending);
+    }
+
+    #[test]
+    fn a_pending_refresh_starts_a_trailing_query_once_the_in_flight_one_lands() {
+        let mut state = open_folder("/a");
+        state.git_loading = true;
+        state.git_refresh_pending = true;
+        let _ = state.update(Message::GitStatusLoaded(
+            PathBuf::from("/a"),
+            Ok(Some(Box::new(status_at("/a")))),
+        ));
+        // The trailing refresh started a fresh query rather than leaving the pending flag set.
+        assert!(state.git_loading);
+        assert!(!state.git_refresh_pending);
+    }
+
+    #[test]
+    fn maybe_refresh_outside_a_workspace_does_nothing() {
+        let mut state = State::blank();
+        let _ = state.maybe_refresh_git_status();
+        assert!(!state.git_loading);
+        assert!(!state.git_refresh_pending);
     }
 
     #[test]
