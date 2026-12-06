@@ -2,6 +2,19 @@
 
 Thanks for helping improve Markdown Leaflet. For a bug or feature request, open a GitHub issue with the operating system, the behavior you saw, and a small Markdown example when relevant. Remove private content from examples and screenshots.
 
+## Task tracking
+
+Work in this repo is tracked with [Backlog.md](https://github.com/MrLesk/Backlog.md), not Gitea issues — Gitea is legacy; its still-open issues are migrated to a Backlog task before being worked. Tasks live under `backlog/tasks/`, one per file, managed through the `backlog` CLI (install with `npm i -g backlog.md`, or see the project for other install options):
+
+```sh
+backlog task list              # what's open, by status
+backlog task view TASK-123      # one task's description, AC, and notes
+backlog task create "..." --ac "..." --ac "..."
+backlog task edit TASK-123 -s "In Progress" -a @you
+```
+
+Don't hand-edit a task's Markdown file — metadata (status, ordinal, dependency links) is derived and goes stale if edited directly. A task typically moves through: `To Do` → `In Progress` (with an implementation plan recorded) → each acceptance criterion checked off with evidence → `Done` (with a final summary). GitHub issues stay the right place for an external bug/feature report (see above); Backlog tasks are for breaking that work down and tracking it through to done.
+
 ## Development
 
 Install Rust and Cargo. From the repository root:

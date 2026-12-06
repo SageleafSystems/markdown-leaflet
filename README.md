@@ -46,7 +46,7 @@ See [Installing](docs/INSTALLING.md) for command-line options, the `install.sh` 
 - [Usage](docs/USAGE.md) — keyboard shortcuts, text selection, and other behavior.
 - [Configuration](docs/CONFIGURATION.md) — `config.toml`, themes, and folder scan rules.
 - [Architecture](docs/ARCHITECTURE.md) — how the code is put together.
-- [Contributing](CONTRIBUTING.md) — development workflow and checks.
+- [Contributing](CONTRIBUTING.md) — development workflow, checks, and how tasks are tracked (Backlog.md).
 - [Security](SECURITY.md) — how to report a vulnerability.
 
 ## Project status
