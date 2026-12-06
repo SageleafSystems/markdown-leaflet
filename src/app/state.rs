@@ -1054,6 +1054,25 @@ impl State {
         }
     }
 
+    /// The substring the open document's body should highlight on top of whatever the
+    /// in-document Find bar already highlights (task #38): the folder search bar's own `query`,
+    /// when it is matching file contents and `path` is one of the files it matched. Without
+    /// this, `query` only ever decided which files were *listed* in the nav — never what was
+    /// highlighted once one of them was opened. Empty whenever the Find bar already owns the
+    /// highlight, the search bar isn't searching content, the query is blank, or `content_query`
+    /// is stale (a scan for a later keystroke is still in flight).
+    pub(crate) fn content_highlight<'a>(&'a self, path: &std::path::Path, query: &str) -> &'a str {
+        if self.find.visible
+            || query.trim().is_empty()
+            || !self.nav.search_scope.needs_content_scan()
+            || self.nav.content_query != query
+            || !self.nav.content_matches.iter().any(|m| m == path)
+        {
+            return "";
+        }
+        &self.nav.content_query
+    }
+
     /// The active input surfaces, innermost first, for `keymap::resolve`.
     /// Mirrors today's Escape precedence: a context/app menu closes before
     /// a dialog would, and either closes before the Find bar or a leftover
