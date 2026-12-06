@@ -3,7 +3,7 @@
 //! divergence, and change counts. Shells out to the `git` binary (`std::process::Command`, same
 //! convention as `platform::opener` and `process::launcher`) rather than adding a `git2`
 //! dependency — every fact here is one cheap one-shot invocation. Nothing here touches `iced`
-//! widgets; the caller runs [`status`] off the UI thread.
+//! widgets; the caller runs [`status`] (and the write operations below) off the UI thread.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -19,6 +19,66 @@ pub enum GitError {
     },
     #[error("git reported a status this app doesn't understand: {0:?}")]
     UnrecognizedStatus(String),
+}
+
+/// A failed `fetch`/`pull_rebase`/`push`, classified from `git`'s stderr text so the UI
+/// (TASK-014.09) can show a message that fits the actual cause instead of a raw git error dump.
+/// Classification is a best-effort substring match against git's (unstable, locale-dependent)
+/// messages, not a stable API `git` promises — `Other` is always a safe fallback.
+// Not wired into any UI yet (TASK-014.09 consumes the write operations below) — same
+// not-yet-consumed convention as `GitWorkspaceStatus`'s unused fields above.
+#[allow(dead_code)]
+#[derive(Debug, thiserror::Error)]
+pub enum GitWriteError {
+    #[error("couldn't run git: {0}")]
+    Spawn(std::io::Error),
+    #[error("authentication failed: {0}")]
+    AuthenticationFailed(String),
+    /// A `pull --rebase` stopped on a conflict; the rebase has already been aborted, so the
+    /// workspace is back to its pre-pull state, never left mid-rebase.
+    #[error("pull stopped on a conflict (aborted, workspace unchanged): {0}")]
+    Conflict(String),
+    /// A `push` was rejected (usually non-fast-forward: the remote has commits this branch
+    /// doesn't).
+    #[error("push rejected: {0}")]
+    Rejected(String),
+    #[error("network error: {0}")]
+    Network(String),
+    #[error("git {command} failed: {detail}")]
+    Other {
+        command: &'static str,
+        detail: String,
+    },
+}
+
+impl GitWriteError {
+    fn classify(command: &'static str, output: &Output) -> Self {
+        let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let detail = if detail.is_empty() {
+            String::from_utf8_lossy(&output.stdout).trim().to_string()
+        } else {
+            detail
+        };
+        let lower = detail.to_ascii_lowercase();
+        if lower.contains("authentication failed")
+            || lower.contains("could not read username")
+            || lower.contains("permission denied (publickey)")
+        {
+            Self::AuthenticationFailed(detail)
+        } else if lower.contains("conflict") {
+            Self::Conflict(detail)
+        } else if lower.contains("[rejected]") || lower.contains("non-fast-forward") {
+            Self::Rejected(detail)
+        } else if lower.contains("could not resolve host")
+            || lower.contains("connection timed out")
+            || lower.contains("could not connect")
+            || lower.contains("network is unreachable")
+        {
+            Self::Network(detail)
+        } else {
+            Self::Other { command, detail }
+        }
+    }
 }
 
 /// What `HEAD` names.
@@ -127,6 +187,82 @@ pub fn status(workspace_root: &Path) -> Result<Option<GitWorkspaceStatus>, GitEr
         conflicted,
         changed_files,
     }))
+}
+
+/// `git fetch`, for the open workspace's remote. No output is parsed; a caller refreshes
+/// [`status`] afterward to see any new ahead/behind counts.
+#[allow(dead_code)] // not wired into any UI yet (TASK-014.09)
+pub fn fetch(repo_root: &Path) -> Result<(), GitWriteError> {
+    run_write(repo_root, "fetch", &["fetch"])
+}
+
+/// `git pull --rebase`. On a conflict, aborts the rebase before returning
+/// [`GitWriteError::Conflict`], so the workspace is left exactly as it was, never mid-rebase.
+#[allow(dead_code)] // not wired into any UI yet (TASK-014.09)
+pub fn pull_rebase(repo_root: &Path) -> Result<(), GitWriteError> {
+    match run_write(repo_root, "pull --rebase", &["pull", "--rebase"]) {
+        Err(GitWriteError::Conflict(detail)) => {
+            let _ = run(repo_root, &["rebase", "--abort"]);
+            Err(GitWriteError::Conflict(detail))
+        }
+        other => other,
+    }
+}
+
+/// `git push`, to the current branch's configured upstream.
+#[allow(dead_code)] // not wired into any UI yet (TASK-014.09)
+pub fn push(repo_root: &Path) -> Result<(), GitWriteError> {
+    run_write(repo_root, "push", &["push"])
+}
+
+/// `git add -A`, then the resulting [`status`] so the caller sees the new staged/unstaged/changed
+/// counts without a second round trip.
+#[allow(dead_code)] // not wired into any UI yet (TASK-014.09)
+pub fn stage_all(repo_root: &Path) -> Result<GitWorkspaceStatus, GitError> {
+    run_local(repo_root, "add -A", &["add", "-A"])
+}
+
+/// `git reset` (unstages everything, keeps working-tree changes), then the resulting [`status`].
+#[allow(dead_code)] // not wired into any UI yet (TASK-014.09)
+pub fn unstage_all(repo_root: &Path) -> Result<GitWorkspaceStatus, GitError> {
+    run_local(repo_root, "reset", &["reset"])
+}
+
+/// Runs a network write operation (fetch/pull/push): success is `Ok(())`, failure is classified
+/// from `git`'s output via [`GitWriteError::classify`].
+fn run_write(repo_root: &Path, command: &'static str, args: &[&str]) -> Result<(), GitWriteError> {
+    let output = Command::new("git")
+        .current_dir(repo_root)
+        .args(args)
+        .output()
+        .map_err(GitWriteError::Spawn)?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(GitWriteError::classify(command, &output))
+    }
+}
+
+/// Runs a local (no-network) write operation, then re-reads [`status`] for the caller.
+fn run_local(
+    repo_root: &Path,
+    command: &'static str,
+    args: &[&str],
+) -> Result<GitWorkspaceStatus, GitError> {
+    let output = run(repo_root, args)?;
+    if !output.status.success() {
+        return Err(GitError::CommandFailed {
+            command,
+            detail: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+        });
+    }
+    // `status` re-resolves the toplevel itself; `repo_root` is already a resolved repo root, so
+    // `Ok(None)` here would mean the repo vanished mid-operation, not a normal outcome, but is
+    // still reported as `None` rather than panicking.
+    status(repo_root)?.ok_or_else(|| GitError::CommandFailed {
+        command,
+        detail: "workspace is no longer a Git repository".to_string(),
+    })
 }
 
 /// Runs `git` with `args` in `root`, returning its raw output.
@@ -494,5 +630,184 @@ mod tests {
         assert_eq!(status.conflicted, 1);
         assert_eq!(status.staged, 0);
         assert_eq!(status.unstaged, 0);
+    }
+
+    /// `upstream`/`local` pair wired the same way as `ahead_and_behind_are_counted_against_the_
+    /// upstream`: `local` tracks `origin/main` in `upstream`, over a `file://`-style local path
+    /// (no real network), so fetch/pull/push exercise the real transport without ever leaving
+    /// the machine.
+    fn upstream_and_tracking_local() -> (Repo, Repo) {
+        let upstream = Repo::init();
+        upstream.commit("a.md", "hello");
+        let local = Repo::init();
+        run_ok(
+            local.path(),
+            &["remote", "add", "origin", upstream.path().to_str().unwrap()],
+        );
+        run_ok(local.path(), &["fetch", "-q", "origin"]);
+        run_ok(
+            local.path(),
+            &["checkout", "-q", "-b", "main", "origin/main"],
+        );
+        run_ok(
+            local.path(),
+            &["branch", "-q", "--set-upstream-to=origin/main", "main"],
+        );
+        (upstream, local)
+    }
+
+    #[test]
+    fn fetch_succeeds_and_updates_the_remote_tracking_branch() {
+        let (upstream, local) = upstream_and_tracking_local();
+        upstream.commit("b.md", "new upstream commit");
+        fetch(local.path()).unwrap();
+        let tracking = run(local.path(), &["rev-parse", "origin/main"]).unwrap();
+        let head = run(upstream.path(), &["rev-parse", "HEAD"]).unwrap();
+        assert_eq!(stdout_trimmed(&tracking), stdout_trimmed(&head));
+    }
+
+    #[test]
+    fn fetch_from_a_nonexistent_remote_path_fails() {
+        let repo = Repo::init();
+        repo.commit("a.md", "hello");
+        run_ok(
+            repo.path(),
+            &["remote", "add", "origin", "/nonexistent/path/to/a/repo"],
+        );
+        let error = fetch(repo.path()).unwrap_err();
+        assert!(matches!(error, GitWriteError::Other { .. }));
+    }
+
+    #[test]
+    fn pull_rebase_fast_forwards_cleanly() {
+        let (upstream, local) = upstream_and_tracking_local();
+        upstream.commit("b.md", "new upstream commit");
+        pull_rebase(local.path()).unwrap();
+        let head = run(local.path(), &["rev-parse", "HEAD"]).unwrap();
+        let upstream_head = run(upstream.path(), &["rev-parse", "HEAD"]).unwrap();
+        assert_eq!(stdout_trimmed(&head), stdout_trimmed(&upstream_head));
+    }
+
+    #[test]
+    fn pull_rebase_on_a_conflict_aborts_and_leaves_the_workspace_unchanged() {
+        let (upstream, local) = upstream_and_tracking_local();
+        upstream.commit("shared.md", "upstream change");
+        local.commit("shared.md", "conflicting local change");
+        let local_head_before = stdout_trimmed(&run(local.path(), &["rev-parse", "HEAD"]).unwrap());
+
+        let error = pull_rebase(local.path()).unwrap_err();
+
+        assert!(matches!(error, GitWriteError::Conflict(_)));
+        assert!(
+            !local.path().join(".git/rebase-merge").exists()
+                && !local.path().join(".git/rebase-apply").exists(),
+            "a failed pull must leave no rebase in progress"
+        );
+        let local_head_after = stdout_trimmed(&run(local.path(), &["rev-parse", "HEAD"]).unwrap());
+        assert_eq!(
+            local_head_before, local_head_after,
+            "an aborted rebase must restore the original HEAD"
+        );
+    }
+
+    /// Configures `main` to push/pull `origin/main` without requiring that ref to already exist
+    /// locally — unlike `branch --set-upstream-to`, which refuses when the remote-tracking ref
+    /// hasn't been fetched yet.
+    fn configure_upstream_to_origin_main(repo: &Path) {
+        run_ok(repo, &["config", "branch.main.remote", "origin"]);
+        run_ok(repo, &["config", "branch.main.merge", "refs/heads/main"]);
+    }
+
+    #[test]
+    fn push_succeeds_against_a_bare_remote() {
+        let bare = TempDir::new();
+        run_ok(bare.path(), &["init", "-q", "--bare", "-b", "main"]);
+        let local = Repo::init();
+        local.commit("a.md", "hello");
+        run_ok(
+            local.path(),
+            &["remote", "add", "origin", bare.path().to_str().unwrap()],
+        );
+        configure_upstream_to_origin_main(local.path());
+
+        push(local.path()).unwrap();
+
+        let bare_head = run(bare.path(), &["rev-parse", "main"]).unwrap();
+        let local_head = run(local.path(), &["rev-parse", "HEAD"]).unwrap();
+        assert_eq!(stdout_trimmed(&bare_head), stdout_trimmed(&local_head));
+    }
+
+    #[test]
+    fn push_rejected_by_a_diverged_remote_is_classified_as_rejected() {
+        let bare = TempDir::new();
+        run_ok(bare.path(), &["init", "-q", "--bare", "-b", "main"]);
+        let other = Repo::init();
+        run_ok(
+            other.path(),
+            &["remote", "add", "origin", bare.path().to_str().unwrap()],
+        );
+        other.commit("a.md", "from another clone");
+        run_ok(other.path(), &["push", "-q", "origin", "main"]);
+
+        let local = Repo::init();
+        run_ok(
+            local.path(),
+            &["remote", "add", "origin", bare.path().to_str().unwrap()],
+        );
+        local.commit("b.md", "diverged local commit");
+        configure_upstream_to_origin_main(local.path());
+
+        let error = push(local.path()).unwrap_err();
+        assert!(matches!(error, GitWriteError::Rejected(_)));
+    }
+
+    #[test]
+    fn stage_all_stages_every_untracked_and_modified_file() {
+        let repo = Repo::init();
+        repo.commit("tracked.md", "v1");
+        fs::write(repo.path().join("tracked.md"), "v2").unwrap();
+        fs::write(repo.path().join("untracked.md"), "new").unwrap();
+
+        let status = stage_all(repo.path()).unwrap();
+
+        assert_eq!(status.staged, 2);
+        assert_eq!(status.unstaged, 0);
+        assert_eq!(status.untracked, 0);
+    }
+
+    #[test]
+    fn stage_all_outside_a_repository_fails() {
+        let dir = TempDir::new();
+        assert!(matches!(
+            stage_all(dir.path()),
+            Err(GitError::CommandFailed { .. })
+        ));
+    }
+
+    #[test]
+    fn unstage_all_unstages_every_staged_file_without_discarding_changes() {
+        let repo = Repo::init();
+        repo.commit("tracked.md", "v1");
+        fs::write(repo.path().join("tracked.md"), "v2").unwrap();
+        run_ok(repo.path(), &["add", "tracked.md"]);
+
+        let status = unstage_all(repo.path()).unwrap();
+
+        assert_eq!(status.staged, 0);
+        assert_eq!(status.unstaged, 1);
+        assert_eq!(
+            fs::read_to_string(repo.path().join("tracked.md")).unwrap(),
+            "v2",
+            "unstaging must keep the working-tree edit, not discard it"
+        );
+    }
+
+    #[test]
+    fn unstage_all_outside_a_repository_fails() {
+        let dir = TempDir::new();
+        assert!(matches!(
+            unstage_all(dir.path()),
+            Err(GitError::CommandFailed { .. })
+        ));
     }
 }
