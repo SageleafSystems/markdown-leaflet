@@ -25,9 +25,6 @@ pub enum GitError {
 /// (TASK-014.09) can show a message that fits the actual cause instead of a raw git error dump.
 /// Classification is a best-effort substring match against git's (unstable, locale-dependent)
 /// messages, not a stable API `git` promises — `Other` is always a safe fallback.
-// Not wired into any UI yet (TASK-014.09 consumes the write operations below) — same
-// not-yet-consumed convention as `GitWorkspaceStatus`'s unused fields above.
-#[allow(dead_code)]
 #[derive(Debug, thiserror::Error)]
 pub enum GitWriteError {
     #[error("couldn't run git: {0}")]
@@ -126,9 +123,8 @@ pub struct GitWorkspaceStatus {
     #[allow(dead_code)]
     pub workspace_path: PathBuf,
     pub branch: GitHead,
-    /// Not read anywhere yet: V1's row shows ahead/behind counts but not the upstream's name
-    /// itself; a tooltip or a fuller footer could use it later.
-    #[allow(dead_code)]
+    /// `None` means no upstream is configured — used by the git menu (TASK-014.09) to disable
+    /// Fetch/Pull/Push, since the name itself isn't shown anywhere yet.
     pub upstream: Option<String>,
     pub ahead: Option<usize>,
     pub behind: Option<usize>,
@@ -191,14 +187,12 @@ pub fn status(workspace_root: &Path) -> Result<Option<GitWorkspaceStatus>, GitEr
 
 /// `git fetch`, for the open workspace's remote. No output is parsed; a caller refreshes
 /// [`status`] afterward to see any new ahead/behind counts.
-#[allow(dead_code)] // not wired into any UI yet (TASK-014.09)
 pub fn fetch(repo_root: &Path) -> Result<(), GitWriteError> {
     run_write(repo_root, "fetch", &["fetch"])
 }
 
 /// `git pull --rebase`. On a conflict, aborts the rebase before returning
 /// [`GitWriteError::Conflict`], so the workspace is left exactly as it was, never mid-rebase.
-#[allow(dead_code)] // not wired into any UI yet (TASK-014.09)
 pub fn pull_rebase(repo_root: &Path) -> Result<(), GitWriteError> {
     match run_write(repo_root, "pull --rebase", &["pull", "--rebase"]) {
         Err(GitWriteError::Conflict(detail)) => {
@@ -210,20 +204,17 @@ pub fn pull_rebase(repo_root: &Path) -> Result<(), GitWriteError> {
 }
 
 /// `git push`, to the current branch's configured upstream.
-#[allow(dead_code)] // not wired into any UI yet (TASK-014.09)
 pub fn push(repo_root: &Path) -> Result<(), GitWriteError> {
     run_write(repo_root, "push", &["push"])
 }
 
 /// `git add -A`, then the resulting [`status`] so the caller sees the new staged/unstaged/changed
 /// counts without a second round trip.
-#[allow(dead_code)] // not wired into any UI yet (TASK-014.09)
 pub fn stage_all(repo_root: &Path) -> Result<GitWorkspaceStatus, GitError> {
     run_local(repo_root, "add -A", &["add", "-A"])
 }
 
 /// `git reset` (unstages everything, keeps working-tree changes), then the resulting [`status`].
-#[allow(dead_code)] // not wired into any UI yet (TASK-014.09)
 pub fn unstage_all(repo_root: &Path) -> Result<GitWorkspaceStatus, GitError> {
     run_local(repo_root, "reset", &["reset"])
 }
@@ -233,7 +224,6 @@ pub fn unstage_all(repo_root: &Path) -> Result<GitWorkspaceStatus, GitError> {
 /// special handling. Fails (via `status --porcelain`'s exit code, surfaced as
 /// `GitError::CommandFailed`) the same way it would from the command line: nothing staged, an
 /// empty message, or a rejecting commit hook.
-#[allow(dead_code)] // not wired into any UI yet (TASK-014.09)
 pub fn commit(repo_root: &Path, message: &str) -> Result<GitWorkspaceStatus, GitError> {
     let output = run(repo_root, &["commit", "-m", message])?;
     if !output.status.success() {

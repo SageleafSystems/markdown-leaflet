@@ -397,8 +397,6 @@ pub struct Config {
     #[serde(default)]
     pub(crate) editing: EditingConfig,
     #[serde(default)]
-    #[allow(dead_code)]
-    // not read anywhere yet (TASK-014.09 consumes it via git_client_choice())
     pub(crate) git: GitConfig,
     #[serde(default)]
     pub(crate) logging: LoggingConfig,
@@ -535,7 +533,6 @@ impl Config {
 
     /// Which `domain::git_clients::GIT_CLIENTS` entry "Open in Git Client..." launches, or
     /// `None` if `git.client` is unset or names something that isn't on the list.
-    #[allow(dead_code)] // not wired into any UI yet (TASK-014.09)
     pub fn git_client_choice(
         &self,
     ) -> Option<&'static crate::domain::git_clients::GitClientOption> {

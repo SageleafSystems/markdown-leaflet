@@ -63,6 +63,16 @@ pub(crate) enum Dialog {
     GitCommit,
 }
 
+/// Which network write operation (TASK-014.06's `fetch`/`pull_rebase`/`push`) is currently running, if
+/// any — `State::git_op_in_flight`. `stage_all`/`unstage_all`/`commit` are local and synchronous,
+/// so they never set this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GitOp {
+    Fetch,
+    PullRebase,
+    Push,
+}
+
 /// `Dialog::DiscardEditChanges`'s buttons, in display order.
 pub(crate) const DISCARD_DIALOG_SAVE: usize = 0;
 pub(crate) const DISCARD_DIALOG_DISCARD: usize = 1;
@@ -138,6 +148,9 @@ pub(crate) struct State {
     /// dialog itself, not the app-wide error banner, so it sits next to the message that caused
     /// it.
     pub(crate) git_commit_error: Option<String>,
+    /// A fetch/pull/push is in flight; the git menu disables all three while this is set and
+    /// labels the running one "...ing" (TASK-014.09).
+    pub(crate) git_op_in_flight: Option<GitOp>,
     pub(crate) appearance: Appearance,
     pub(crate) gutters: GutterState,
     /// Whether the toolbar search field has keyboard focus, as last reported by `FocusWatch`.
@@ -560,6 +573,7 @@ impl State {
             git_loading: false,
             git_commit_message: String::new(),
             git_commit_error: None,
+            git_op_in_flight: None,
             appearance,
             gutters: GutterState::default(),
             search_focused: false,
@@ -697,6 +711,7 @@ impl State {
             git_loading: false,
             git_commit_message: String::new(),
             git_commit_error: None,
+            git_op_in_flight: None,
             appearance: Appearance::SLATE,
             gutters: GutterState::default(),
             search_focused: false,
@@ -933,8 +948,11 @@ impl State {
         self.refresh_selection();
         // Drop the previous workspace's status before querying the new root, so the footer
         // shows "Checking…" during the switch rather than the old repo's branch/counts under
-        // the new workspace's name.
+        // the new workspace's name. Any fetch/pull/push from the old workspace is now stale too
+        // (its reply will be discarded by the repo-root check, but the menu must not stay
+        // disabled forever waiting for it).
         self.git = None;
+        self.git_op_in_flight = None;
         self.refresh_git_status()
     }
 

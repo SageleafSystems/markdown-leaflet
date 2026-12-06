@@ -128,7 +128,7 @@ impl State {
                 Task::none()
             }
             Message::OpenGitMenu(bounds) => {
-                self.menus.context = Some(dropdown(bounds, git_menu_entries()));
+                self.menus.context = Some(dropdown(bounds, git_menu_entries(self)));
                 Task::none()
             }
             Message::OpenMetricsFormatDropdown(bounds) => {
@@ -546,9 +546,48 @@ fn metrics_format_entries(current: StatsFormat) -> Vec<ContextEntry> {
         .collect()
 }
 
-/// The git footer's chevron menu (issue #77): no checked rows, no per-status conditionals — V1
-/// is read-only, so every action is always offered regardless of the current status.
-fn git_menu_entries() -> Vec<ContextEntry> {
+/// An entry that is disabled, with an explanation, when `reason` holds one — same shape as
+/// `change_item`'s blocker, generalized for the git menu's state-dependent rows.
+fn item_with_reason(
+    label: &'static str,
+    icon: &'static str,
+    message: Message,
+    reason: Option<&'static str>,
+) -> ContextEntry {
+    ContextEntry::Item {
+        label: label.into(),
+        icon: Some(icon),
+        shortcut: None,
+        checked: false,
+        message: reason.is_none().then_some(message),
+        info: reason.map(Into::into),
+    }
+}
+
+/// The git footer's chevron menu (issue #77, TASK-014.09): four groups, separated by dividers —
+/// Refresh Status/Copy Branch Name (always on); Fetch/Pull (rebase)/Push (disabled with a reason
+/// when there's no upstream, or another one of the three is already running); Stage All/Unstage
+/// All/Commit... (always on — both are safe no-ops with nothing to stage/unstage); View Changed
+/// Files/Open in Terminal/Open in Git Client... (the last disabled when no client is configured).
+fn git_menu_entries(state: &State) -> Vec<ContextEntry> {
+    let network_reason = match &state.git {
+        None => Some("Not inside a Git repository"),
+        Some(status) if status.upstream.is_none() => Some("No upstream configured"),
+        Some(_) if state.git_op_in_flight.is_some() => Some("Another operation is running"),
+        Some(_) => None,
+    };
+    let label_for = |idle: &'static str, op: crate::app::GitOp, running: &'static str| {
+        if state.git_op_in_flight == Some(op) {
+            running
+        } else {
+            idle
+        }
+    };
+    let client_reason = state
+        .config
+        .git_client_choice()
+        .is_none()
+        .then_some("No Git client configured");
     vec![
         item(
             "Refresh Status",
@@ -562,6 +601,35 @@ fn git_menu_entries() -> Vec<ContextEntry> {
             None,
             Some(Message::CopyGitBranchName),
         ),
+        ContextEntry::Divider,
+        item_with_reason(
+            label_for("Fetch", crate::app::GitOp::Fetch, "Fetching…"),
+            icons::ARROW_DOWN,
+            Message::GitFetch,
+            network_reason,
+        ),
+        item_with_reason(
+            label_for("Pull (rebase)", crate::app::GitOp::PullRebase, "Pulling…"),
+            icons::ARROW_DOWN,
+            Message::GitPullRebase,
+            network_reason,
+        ),
+        item_with_reason(
+            label_for("Push", crate::app::GitOp::Push, "Pushing…"),
+            icons::ARROW_UP,
+            Message::GitPush,
+            network_reason,
+        ),
+        ContextEntry::Divider,
+        item("Stage All", icons::ADD, None, Some(Message::GitStageAll)),
+        item(
+            "Unstage All",
+            icons::UNDO,
+            None,
+            Some(Message::GitUnstageAll),
+        ),
+        item("Commit...", icons::SAVE, None, Some(Message::ShowGitCommit)),
+        ContextEntry::Divider,
         item(
             "View Changed Files",
             icons::FILE,
@@ -573,6 +641,12 @@ fn git_menu_entries() -> Vec<ContextEntry> {
             icons::CODE,
             None,
             Some(Message::OpenGitTerminal),
+        ),
+        item_with_reason(
+            "Open in Git Client...",
+            icons::EXTERNAL,
+            Message::OpenGitClient,
+            client_reason,
         ),
     ]
 }
@@ -1112,46 +1186,103 @@ mod tests {
         )));
     }
 
+    fn folder_state_with_git(status: crate::domain::git::GitWorkspaceStatus) -> State {
+        let mut state = State::blank();
+        state.mode = crate::app::Mode::Folder {
+            root: status.repo_root.clone(),
+            files: Vec::new(),
+            query: String::new(),
+            selected: None,
+        };
+        state.git = Some(status);
+        state
+    }
+
+    fn git_status_with_upstream(
+        staged: usize,
+        unstaged: usize,
+    ) -> crate::domain::git::GitWorkspaceStatus {
+        use crate::domain::git::{GitHead, GitWorkspaceStatus};
+        GitWorkspaceStatus {
+            repo_root: PathBuf::from("/repo"),
+            workspace_path: PathBuf::from("/repo"),
+            branch: GitHead::Branch("main".into()),
+            upstream: Some("origin/main".into()),
+            ahead: None,
+            behind: None,
+            staged,
+            unstaged,
+            untracked: 0,
+            conflicted: 0,
+            changed_files: Vec::new(),
+        }
+    }
+
     #[test]
-    fn git_menu_offers_the_v1_read_only_actions_in_order() {
-        let entries = git_menu_entries();
+    fn git_menu_offers_the_v2_sectioned_actions_in_order() {
+        let state = folder_state_with_git(git_status_with_upstream(1, 0));
+        let entries = git_menu_entries(&state);
         assert_eq!(
             labels(&entries),
             vec![
                 ("Refresh Status", true),
                 ("Copy Branch Name", true),
+                ("—", false),
+                ("Fetch", true),
+                ("Pull (rebase)", true),
+                ("Push", true),
+                ("—", false),
+                ("Stage All", true),
+                ("Unstage All", true),
+                ("Commit...", true),
+                ("—", false),
                 ("View Changed Files", true),
                 ("Open in Terminal", true),
+                ("Open in Git Client...", false),
             ]
         );
-        assert!(matches!(
-            entries[0],
-            ContextEntry::Item {
-                message: Some(Message::RefreshGitStatus),
-                ..
-            }
-        ));
-        assert!(matches!(
-            entries[1],
-            ContextEntry::Item {
-                message: Some(Message::CopyGitBranchName),
-                ..
-            }
-        ));
-        assert!(matches!(
-            entries[2],
-            ContextEntry::Item {
-                message: Some(Message::ShowGitChangedFiles),
-                ..
-            }
-        ));
-        assert!(matches!(
-            entries[3],
-            ContextEntry::Item {
-                message: Some(Message::OpenGitTerminal),
-                ..
-            }
-        ));
+    }
+
+    #[test]
+    fn fetch_pull_push_are_disabled_without_an_upstream() {
+        use crate::domain::git::{GitHead, GitWorkspaceStatus};
+        let state = folder_state_with_git(GitWorkspaceStatus {
+            repo_root: PathBuf::from("/repo"),
+            workspace_path: PathBuf::from("/repo"),
+            branch: GitHead::Branch("main".into()),
+            upstream: None,
+            ahead: None,
+            behind: None,
+            staged: 0,
+            unstaged: 0,
+            untracked: 0,
+            conflicted: 0,
+            changed_files: Vec::new(),
+        });
+        let entries = git_menu_entries(&state);
+        let labels = labels(&entries);
+        assert_eq!(labels[3], ("Fetch", false));
+        assert_eq!(labels[4], ("Pull (rebase)", false));
+        assert_eq!(labels[5], ("Push", false));
+    }
+
+    #[test]
+    fn fetch_pull_push_are_disabled_and_relabeled_while_one_is_in_flight() {
+        let mut state = folder_state_with_git(git_status_with_upstream(0, 0));
+        state.git_op_in_flight = Some(crate::app::GitOp::Push);
+        let entries = git_menu_entries(&state);
+        let labels = labels(&entries);
+        assert_eq!(labels[3], ("Fetch", false));
+        assert_eq!(labels[4], ("Pull (rebase)", false));
+        assert_eq!(labels[5], ("Pushing…", false));
+    }
+
+    #[test]
+    fn open_in_git_client_is_enabled_once_a_client_is_configured() {
+        let mut state = folder_state_with_git(git_status_with_upstream(0, 0));
+        state.config.git.client = Some("gitkraken".to_string());
+        let entries = git_menu_entries(&state);
+        assert_eq!(labels(&entries)[13], ("Open in Git Client...", true));
     }
 
     #[test]

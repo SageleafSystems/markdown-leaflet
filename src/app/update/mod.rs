@@ -189,7 +189,16 @@ impl State {
             | Message::ShowGitChangedFiles
             | Message::ShowGitCommit
             | Message::GitCommitMessageChanged(..)
-            | Message::CommitGit => self.update_git(message),
+            | Message::CommitGit
+            | Message::GitFetch
+            | Message::GitFetchFinished(..)
+            | Message::GitPullRebase
+            | Message::GitPullRebaseFinished(..)
+            | Message::GitPush
+            | Message::GitPushFinished(..)
+            | Message::GitStageAll
+            | Message::GitUnstageAll
+            | Message::OpenGitClient => self.update_git(message),
         }
     }
 }

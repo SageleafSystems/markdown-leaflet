@@ -411,13 +411,30 @@ pub(crate) enum Message {
     /// Opens the read-only dialog listing every changed file and its status.
     ShowGitChangedFiles,
     /// Opens `Dialog::GitCommit`, resetting its draft message and any previous inline error.
-    #[allow(dead_code)] // not wired into any menu yet (TASK-014.09)
     ShowGitCommit,
     /// The commit message field changed.
     GitCommitMessageChanged(String),
     /// Runs `domain::git::commit` with the dialog's current message. A local op (no network), run
-    /// synchronously like `stage_all`/`unstage_all` would be.
+    /// synchronously like `stage_all`/`unstage_all`.
     CommitGit,
+    /// Starts `domain::git::fetch`, off the UI thread.
+    GitFetch,
+    /// `fetch`'s result for the repo root it was asked about — discarded if that root is no
+    /// longer the open workspace's, same staleness rule as `GitStatusLoaded`.
+    GitFetchFinished(PathBuf, Result<(), String>),
+    /// Starts `domain::git::pull_rebase`, off the UI thread.
+    GitPullRebase,
+    GitPullRebaseFinished(PathBuf, Result<(), String>),
+    /// Starts `domain::git::push`, off the UI thread.
+    GitPush,
+    GitPushFinished(PathBuf, Result<(), String>),
+    /// Runs `domain::git::stage_all` synchronously (a local op) and applies its returned status
+    /// directly, no refresh round trip.
+    GitStageAll,
+    /// Runs `domain::git::unstage_all` synchronously, same as `GitStageAll`.
+    GitUnstageAll,
+    /// Opens the workspace root in the configured Git client (`Opener::open_in_git_client`).
+    OpenGitClient,
 }
 
 impl From<markdown::Uri> for Message {

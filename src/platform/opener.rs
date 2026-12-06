@@ -18,7 +18,6 @@ pub trait Opener {
     fn open_in_terminal(&self, dir: &Path) -> std::io::Result<()>;
     /// Launches `command` (one of `domain::git_clients::GIT_CLIENTS`) with `dir` as its working
     /// directory (TASK-014.08's "Open in Git Client...").
-    #[allow(dead_code)] // not wired into any UI yet (TASK-014.09)
     fn open_in_git_client(&self, dir: &Path, command: &str) -> std::io::Result<()>;
 }
 

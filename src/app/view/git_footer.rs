@@ -82,6 +82,22 @@ fn git_row(
                 .into(),
         );
     }
+    if status.staged > 0 {
+        items.push(
+            text(format!("{} staged", status.staged))
+                .size(12.0)
+                .color(colors.text_muted)
+                .into(),
+        );
+    }
+    if status.unstaged > 0 {
+        items.push(
+            text(format!("{} unstaged", status.unstaged))
+                .size(12.0)
+                .color(colors.text_muted)
+                .into(),
+        );
+    }
     if status.untracked > 0 {
         items.push(
             text(format!("+{}", status.untracked))

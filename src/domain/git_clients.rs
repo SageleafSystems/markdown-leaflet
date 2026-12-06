@@ -2,7 +2,6 @@
 //! Git GUI clients offered by the footer menu's "Open in Git Client..." action (TASK-014.08).
 
 /// A common Git GUI client to offer as a choice in settings.
-#[allow(dead_code)] // not wired into any UI yet (TASK-014.09)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitClientOption {
     pub name: &'static str,
@@ -18,7 +17,6 @@ impl std::fmt::Display for GitClientOption {
 /// The only commands the app will run for "Open in Git Client...". They are fixed here, never
 /// read from configuration, so `config.toml` cannot make the app run an arbitrary program — same
 /// convention and same reason as `domain::editors::EDITORS`.
-#[allow(dead_code)] // not wired into any UI yet (TASK-014.09)
 pub const GIT_CLIENTS: &[GitClientOption] = &[
     GitClientOption {
         name: "GitHub Desktop",
