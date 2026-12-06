@@ -78,6 +78,8 @@ pub(crate) enum OpenerCall {
     Reveal(PathBuf),
     Trash(PathBuf),
     NewWindow(PathBuf),
+    Terminal(PathBuf),
+    GitClient(PathBuf, String),
 }
 
 /// An [`Opener`] for tests: it records every request and never reaches the operating system, so a
@@ -149,5 +151,16 @@ impl Opener for RecordingOpener {
 
     fn open_new_window(&self, path: &Path) -> std::io::Result<()> {
         self.record(OpenerCall::NewWindow(path.to_path_buf()))
+    }
+
+    fn open_in_terminal(&self, dir: &Path) -> std::io::Result<()> {
+        self.record(OpenerCall::Terminal(dir.to_path_buf()))
+    }
+
+    fn open_in_git_client(&self, dir: &Path, command: &str) -> std::io::Result<()> {
+        self.record(OpenerCall::GitClient(
+            dir.to_path_buf(),
+            command.to_string(),
+        ))
     }
 }

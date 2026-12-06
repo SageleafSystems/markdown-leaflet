@@ -54,6 +54,23 @@ pub(crate) enum Dialog {
     /// Views and edits `Config::exclude`, the folder scan's excluded file/folder patterns
     /// (issue #125).
     ExcludePatterns,
+    /// Lists every changed file and its status from the git footer's menu (issue #77). Read-only:
+    /// renders directly from `State::git`, never a snapshot, and never re-runs `git`.
+    GitChangedFiles,
+    /// Collects a commit message for the git footer menu's "Commit..." action (TASK-014.07). Its
+    /// draft text lives in `State::git_commit_message`, not in this variant, same as `NewItem`'s
+    /// draft lives in `NavState::draft`.
+    GitCommit,
+}
+
+/// Which network write operation (TASK-014.06's `fetch`/`pull_rebase`/`push`) is currently running, if
+/// any — `State::git_op_in_flight`. `stage_all`/`unstage_all`/`commit` are local and synchronous,
+/// so they never set this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GitOp {
+    Fetch,
+    PullRebase,
+    Push,
 }
 
 /// `Dialog::DiscardEditChanges`'s buttons, in display order.
@@ -87,7 +104,9 @@ impl Dialog {
             | Self::Shortcuts
             | Self::NewItem
             | Self::ExternalLink
-            | Self::ExcludePatterns => None,
+            | Self::ExcludePatterns
+            | Self::GitChangedFiles
+            | Self::GitCommit => None,
         }
     }
 
@@ -116,6 +135,31 @@ pub(crate) struct State {
     pub(crate) error: Option<ErrorNotice>,
     pub(crate) config: Config,
     pub(crate) opener: Box<dyn Opener>,
+    /// The open workspace's Git status (issue #77), or `None` outside a repository or before the
+    /// first refresh finishes. Always for `Mode::Folder`'s root, never for whichever document or
+    /// Recent-tab file happens to be selected.
+    pub(crate) git: Option<crate::domain::git::GitWorkspaceStatus>,
+    /// A `RefreshGitStatus` query is in flight; `git` still shows the last known status (if any)
+    /// until it resolves (issue #77 §5).
+    pub(crate) git_loading: bool,
+    /// Something changed again while a `RefreshGitStatus` query was already in flight (TASK-041):
+    /// `maybe_refresh_git_status` set this instead of starting a second query, so a burst of
+    /// save/reload/scan events collapses to the in-flight query plus at most one trailing one,
+    /// started once `GitStatusLoaded` sees this set.
+    pub(crate) git_refresh_pending: bool,
+    /// `Dialog::GitCommit`'s draft message, reset to empty each time the dialog opens.
+    pub(crate) git_commit_message: String,
+    /// `Dialog::GitCommit`'s inline error from the last failed commit, if any — shown in the
+    /// dialog itself, not the app-wide error banner, so it sits next to the message that caused
+    /// it.
+    pub(crate) git_commit_error: Option<String>,
+    /// A fetch/pull/push is in flight; the git menu disables all three while this is set and
+    /// labels the running one "...ing" (TASK-014.09).
+    pub(crate) git_op_in_flight: Option<GitOp>,
+    /// Set from the hidden `--__ml-mock-git-status` flag: `refresh_git_status` applies this
+    /// canned status instead of querying real `git`, for visually exercising the footer/menu
+    /// across every state without a real repository in each one (`domain::git_mock`).
+    pub(crate) mock_git_status: Option<crate::domain::git_mock::GitStatusPreset>,
     pub(crate) appearance: Appearance,
     pub(crate) gutters: GutterState,
     /// Whether the toolbar search field has keyboard focus, as last reported by `FocusWatch`.
@@ -534,6 +578,13 @@ impl State {
             }),
             config,
             opener: Box::new(SystemOpener),
+            git: None,
+            git_loading: false,
+            git_refresh_pending: false,
+            git_commit_message: String::new(),
+            git_commit_error: None,
+            git_op_in_flight: None,
+            mock_git_status: Self::launch().mock_git_status,
             appearance,
             gutters: GutterState::default(),
             search_focused: false,
@@ -667,6 +718,13 @@ impl State {
             error: None,
             config: Config::default(),
             opener: Box::new(crate::testutil::RecordingOpener::default()),
+            git: None,
+            git_loading: false,
+            git_refresh_pending: false,
+            git_commit_message: String::new(),
+            git_commit_error: None,
+            git_op_in_flight: None,
+            mock_git_status: None,
             appearance: Appearance::SLATE,
             gutters: GutterState::default(),
             search_focused: false,
@@ -795,7 +853,7 @@ impl State {
         &mut self,
         request: OpenRequest,
         result: Result<Workspace, OpenError>,
-    ) {
+    ) -> Task<Message> {
         self.nav.opening = None;
         match result {
             Ok(workspace) => {
@@ -810,10 +868,11 @@ impl State {
                         .filter(|doc| doc.path == *path)
                         .map(|doc| doc.path.clone()),
                 };
-                self.show_workspace(workspace);
+                let task = self.show_workspace(workspace);
                 if let Some(opened) = opened {
                     self.remember(RecentKind::File, opened, None);
                 }
+                task
             }
             Err(err) => {
                 tracing::warn!(context = "fs", error = %err, "failed to open");
@@ -827,6 +886,7 @@ impl State {
                     OpenRequest::Dropped(path) => Message::FileDropped(path),
                 };
                 self.error = Some(ErrorNotice::new(err.to_string(), Some(retry)));
+                Task::none()
             }
         }
     }
@@ -844,7 +904,10 @@ impl State {
         ));
     }
 
-    pub(crate) fn show_workspace(&mut self, workspace: Workspace) {
+    /// Shows a newly opened or changed workspace, and starts a fresh git-status query for its
+    /// root — the open/change trigger of the footer's three refresh triggers (TASK-014.05; the
+    /// other two are the manual Refresh Status action and window focus regain).
+    pub(crate) fn show_workspace(&mut self, workspace: Workspace) -> Task<Message> {
         let Workspace {
             root,
             files,
@@ -896,6 +959,15 @@ impl State {
         self.nav.last_scan = std::time::Duration::ZERO;
         self.error = restore_error;
         self.refresh_selection();
+        // Drop the previous workspace's status before querying the new root, so the footer
+        // shows "Checking…" during the switch rather than the old repo's branch/counts under
+        // the new workspace's name. Any fetch/pull/push from the old workspace is now stale too
+        // (its reply will be discarded by the repo-root check, but the menu must not stay
+        // disabled forever waiting for it).
+        self.git = None;
+        self.git_op_in_flight = None;
+        self.git_refresh_pending = false;
+        self.refresh_git_status()
     }
 
     /// Where each panel sits at the current window width.
@@ -1148,13 +1220,39 @@ mod tests {
         let mut state = State::blank();
         let mut ws = crate::domain::workspace::Workspace::new(PathBuf::from("/notes"), vec![]);
         ws.unreadable = vec![PathBuf::from("/notes/private")];
-        state.show_workspace(ws);
+        let _ = state.show_workspace(ws);
         assert!(state.error.as_ref().unwrap().message.contains("“private”"));
-        state.show_workspace(crate::domain::workspace::Workspace::new(
+        let _ = state.show_workspace(crate::domain::workspace::Workspace::new(
             PathBuf::from("/notes"),
             vec![],
         ));
         assert!(state.error.is_none());
+    }
+
+    #[test]
+    fn showing_a_workspace_starts_a_fresh_git_status_query() {
+        let mut state = State::blank();
+        state.git = Some(crate::domain::git::GitWorkspaceStatus {
+            repo_root: PathBuf::from("/old"),
+            workspace_path: PathBuf::from("/old"),
+            branch: crate::domain::git::GitHead::Branch("main".into()),
+            upstream: None,
+            ahead: None,
+            behind: None,
+            staged: 0,
+            unstaged: 0,
+            untracked: 0,
+            conflicted: 0,
+            changed_files: Vec::new(),
+        });
+        let _ = state.show_workspace(crate::domain::workspace::Workspace::new(
+            PathBuf::from("/new"),
+            vec![],
+        ));
+        // The old root's status is dropped immediately, not shown under the new workspace's
+        // name while a fresh query for it is in flight.
+        assert!(state.git.is_none());
+        assert!(state.git_loading);
     }
 
     /// `show_workspace` (reached from `OpenRecent`/`FolderOpened`/`FileDropped`/
@@ -1173,7 +1271,7 @@ mod tests {
         state.edit = Some(edit);
         state.editing = true;
         assert!(state.edit.as_ref().unwrap().is_dirty());
-        state.show_workspace(crate::domain::workspace::Workspace::new(
+        let _ = state.show_workspace(crate::domain::workspace::Workspace::new(
             PathBuf::from("/other"),
             vec![],
         ));

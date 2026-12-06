@@ -169,6 +169,17 @@ pub struct EditingConfig {
     pub default_editor: Option<String>,
 }
 
+/// The `[git]` table (TASK-014.08).
+#[derive(Default, Clone, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GitConfig {
+    /// Which program the footer menu's "Open in Git Client..." launches. Unset (the default)
+    /// means no client is configured; otherwise it must name one of
+    /// `domain::git_clients::GIT_CLIENTS`' `command` strings. An unrecognized value falls back to
+    /// "no client configured" — same not-fail-the-whole-file policy as `editing.default_editor`.
+    pub client: Option<String>,
+}
+
 /// What to do when a link points at a Markdown file outside the open folder.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -386,6 +397,8 @@ pub struct Config {
     #[serde(default)]
     pub(crate) editing: EditingConfig,
     #[serde(default)]
+    pub(crate) git: GitConfig,
+    #[serde(default)]
     pub(crate) logging: LoggingConfig,
 }
 
@@ -410,6 +423,7 @@ impl Default for Config {
             links: LinksConfig::default(),
             files: FilesConfig::default(),
             editing: EditingConfig::default(),
+            git: GitConfig::default(),
             logging: LoggingConfig::default(),
         }
     }
@@ -515,6 +529,17 @@ impl Config {
 
     pub fn save_default_editor(command: Option<&str>) -> Result<(), ConfigError> {
         Self::save_with(|raw| update_default_editor(raw, command))
+    }
+
+    /// Which `domain::git_clients::GIT_CLIENTS` entry "Open in Git Client..." launches, or
+    /// `None` if `git.client` is unset or names something that isn't on the list.
+    pub fn git_client_choice(
+        &self,
+    ) -> Option<&'static crate::domain::git_clients::GitClientOption> {
+        let command = self.git.client.as_deref()?;
+        crate::domain::git_clients::GIT_CLIENTS
+            .iter()
+            .find(|client| client.command == command)
     }
 }
 
@@ -946,5 +971,26 @@ mod tests {
     fn an_unrecognized_default_editor_command_falls_back_to_the_built_in_editor() {
         let config: Config = toml::from_str("[editing]\ndefault_editor = 'nonexistent'\n").unwrap();
         assert!(config.default_editor_choice().is_none());
+    }
+
+    #[test]
+    fn a_recognized_git_client_command_resolves_to_its_option() {
+        let config: Config = toml::from_str("[git]\nclient = 'gitkraken'\n").unwrap();
+        assert_eq!(
+            config.git_client_choice().map(|client| client.name),
+            Some("GitKraken")
+        );
+    }
+
+    #[test]
+    fn no_git_client_configured_resolves_to_none() {
+        let config = Config::default();
+        assert!(config.git_client_choice().is_none());
+    }
+
+    #[test]
+    fn an_unrecognized_git_client_command_resolves_to_none() {
+        let config: Config = toml::from_str("[git]\nclient = 'nonexistent'\n").unwrap();
+        assert!(config.git_client_choice().is_none());
     }
 }

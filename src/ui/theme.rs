@@ -383,6 +383,64 @@ pub fn accent_card_inner(appearance: Appearance) -> container::Style {
     }
 }
 
+/// How far a status card's border and fill lean toward its tint at full `strength`, and the
+/// peak alpha/spread of its glow. Kept well under `accent_card`'s own numbers: this is a state
+/// signal, not decoration, and several states can be true at once in the same session, so none
+/// of them should shout.
+const STATUS_BORDER_MIX: f32 = 0.85;
+const STATUS_FILL_MIX: f32 = 0.22;
+const STATUS_GLOW_ALPHA: f32 = 0.22;
+const STATUS_GLOW_BLUR: f32 = 4.0;
+
+/// A tint and how strongly it should read, for a card whose color communicates a state rather
+/// than decorating it. `strength` is 0.0–1.0; both dial together so a low-urgency state (clean,
+/// synced) can still carry a whisper of its color without competing with a high-urgency one
+/// (conflicted).
+#[derive(Clone, Copy)]
+pub struct CardTint {
+    pub color: Color,
+    pub strength: f32,
+}
+
+impl CardTint {
+    pub fn new(color: Color, strength: f32) -> Self {
+        Self { color, strength }
+    }
+}
+
+/// A card that leans toward `tint.color` by `tint.strength` in its border, fill and glow — used
+/// for the git status card so clean/dirty/diverged/conflicted states read as distinct at a
+/// glance, and so the card has its own identity next to the plain `accent_card` used for the
+/// file nav beside it (same radius and border width, so the two still read as siblings).
+/// Ignores `appearance.gradient`: that setting is the user's decorative accent preference, not a
+/// state signal, so it does not gate whether git state is visible.
+pub fn status_card(appearance: Appearance, tint: CardTint) -> container::Style {
+    let c = colors(appearance);
+    let border = mix(c.border, tint.color, STATUS_BORDER_MIX * tint.strength);
+    let fill = mix(c.surface, tint.color, STATUS_FILL_MIX * tint.strength);
+    let gradient = Linear::new(gradient_angle(appearance.gradient))
+        .add_stop(0.0, c.surface)
+        .add_stop(ACCENT_FADE_START, c.surface)
+        .add_stop(1.0, fill);
+    container::Style {
+        background: Some(Background::Gradient(Gradient::Linear(gradient))),
+        border: Border {
+            color: border,
+            width: CARD_BORDER,
+            radius: CARD_RADIUS.into(),
+        },
+        shadow: iced::Shadow {
+            color: Color {
+                a: STATUS_GLOW_ALPHA * tint.strength,
+                ..tint.color
+            },
+            offset: iced::Vector::ZERO,
+            blur_radius: STATUS_GLOW_BLUR,
+        },
+        ..container::Style::default()
+    }
+}
+
 /// A faint accent halo a few pixels wide around the card, scaled by the configured strength.
 fn card_glow(appearance: Appearance) -> iced::Shadow {
     iced::Shadow {

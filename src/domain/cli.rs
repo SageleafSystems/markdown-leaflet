@@ -7,6 +7,7 @@
 //! to change rather than three.
 
 use crate::config::AppearanceChoice;
+use crate::domain::git_mock::GitStatusPreset;
 use crate::logging::{FileLogging, LogFormat, LogLevel, LogOptions, Verbosity};
 use crate::process::Mode;
 use std::ffi::OsString;
@@ -18,6 +19,10 @@ pub struct Launch {
     pub path: Option<PathBuf>,
     /// `--theme`: this run only, never saved.
     pub theme: Option<AppearanceChoice>,
+    /// `--__ml-mock-git-status`: hidden dev flag (`domain::git_mock`) that replaces the real
+    /// `domain::git::status` query with a canned preset, for visually exercising the footer and
+    /// its menu without a real repository in every state.
+    pub mock_git_status: Option<GitStatusPreset>,
 }
 
 impl Launch {
@@ -26,6 +31,12 @@ impl Launch {
         let mut args = Vec::new();
         if let Some(theme) = self.theme {
             args.extend(["--theme".into(), theme.as_str().into()]);
+        }
+        if let Some((name, _)) = GitStatusPreset::ALL
+            .iter()
+            .find(|(_, preset)| Some(*preset) == self.mock_git_status)
+        {
+            args.extend(["--__ml-mock-git-status".into(), (*name).into()]);
         }
         if let Some(path) = &self.path {
             args.extend(["--".into(), path.clone().into_os_string()]);
@@ -104,6 +115,16 @@ fn parse_log_format(name: Option<&str>) -> Result<LogFormat, Invocation> {
     }
 }
 
+fn parse_mock_git_status(name: Option<&str>) -> Result<GitStatusPreset, Invocation> {
+    let invalid =
+        |why: String| Invocation::Invalid(format!("{why} (one of: {})", GitStatusPreset::names()));
+    match name {
+        None => Err(invalid("--__ml-mock-git-status needs a preset name".into())),
+        Some(name) => GitStatusPreset::from_name(name)
+            .ok_or_else(|| invalid(format!("unknown git status preset: {name}"))),
+    }
+}
+
 fn parse_log_verbosity(name: Option<&str>) -> Result<Verbosity, Invocation> {
     let invalid =
         |why: String| Invocation::Invalid(format!("{why} (one of: {})", Verbosity::names()));
@@ -177,6 +198,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Invocation {
                 Ok(theme) => launch.theme = Some(theme),
                 Err(invalid) => return invalid,
             },
+            // Hidden dev flag (domain::git_mock): not documented in --help.
+            "--__ml-mock-git-status" => match parse_mock_git_status(args.next().as_deref()) {
+                Ok(preset) => launch.mock_git_status = Some(preset),
+                Err(invalid) => return invalid,
+            },
             "--log-level" => match parse_log_level(args.next().as_deref()) {
                 Ok(level) => log.level = Some(level),
                 Err(invalid) => return invalid,
@@ -200,28 +226,37 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Invocation {
                     Ok(theme) => launch.theme = Some(theme),
                     Err(invalid) => return invalid,
                 },
-                None => match name.strip_prefix("--log-level=") {
-                    Some(value) => match parse_log_level(Some(value)) {
-                        Ok(level) => log.level = Some(level),
+                None => match name.strip_prefix("--__ml-mock-git-status=") {
+                    Some(value) => match parse_mock_git_status(Some(value)) {
+                        Ok(preset) => launch.mock_git_status = Some(preset),
                         Err(invalid) => return invalid,
                     },
-                    None => match name.strip_prefix("--log-format=") {
-                        Some(value) => match parse_log_format(Some(value)) {
-                            Ok(format) => log.format = Some(format),
+                    None => match name.strip_prefix("--log-level=") {
+                        Some(value) => match parse_log_level(Some(value)) {
+                            Ok(level) => log.level = Some(level),
                             Err(invalid) => return invalid,
                         },
-                        None => match name.strip_prefix("--log-verbosity=") {
-                            Some(value) => match parse_log_verbosity(Some(value)) {
-                                Ok(verbosity) => log.verbosity = Some(verbosity),
+                        None => match name.strip_prefix("--log-format=") {
+                            Some(value) => match parse_log_format(Some(value)) {
+                                Ok(format) => log.format = Some(format),
                                 Err(invalid) => return invalid,
                             },
-                            None => match name.strip_prefix("--log-file=") {
-                                Some(value) => {
-                                    log.file_logging = FileLogging::Explicit(PathBuf::from(value));
-                                }
-                                None => {
-                                    return Invocation::Invalid(format!("unknown option: {arg}"));
-                                }
+                            None => match name.strip_prefix("--log-verbosity=") {
+                                Some(value) => match parse_log_verbosity(Some(value)) {
+                                    Ok(verbosity) => log.verbosity = Some(verbosity),
+                                    Err(invalid) => return invalid,
+                                },
+                                None => match name.strip_prefix("--log-file=") {
+                                    Some(value) => {
+                                        log.file_logging =
+                                            FileLogging::Explicit(PathBuf::from(value));
+                                    }
+                                    None => {
+                                        return Invocation::Invalid(format!(
+                                            "unknown option: {arg}"
+                                        ));
+                                    }
+                                },
                             },
                         },
                     },
@@ -294,6 +329,7 @@ mod tests {
             Launch {
                 path: Some(path.into()),
                 theme: None,
+                mock_git_status: None,
             },
             LogOptions::default(),
         )
@@ -399,6 +435,7 @@ mod tests {
                 Launch {
                     path: path.map(Into::into),
                     theme: Some(AppearanceChoice::Paper),
+                    mock_git_status: None,
                 },
                 LogOptions::default(),
             )
@@ -419,10 +456,61 @@ mod tests {
     }
 
     #[test]
+    fn mock_git_status_flag_takes_a_name_or_an_equals_form() {
+        let mocked = |path: Option<&str>| {
+            Invocation::Run(
+                Launch {
+                    path: path.map(Into::into),
+                    theme: None,
+                    mock_git_status: Some(GitStatusPreset::Diverged),
+                },
+                LogOptions::default(),
+            )
+        };
+        assert_eq!(run(&["--__ml-mock-git-status", "diverged"]), mocked(None));
+        assert_eq!(
+            run(&["--__ml-mock-git-status=diverged", "a.md"]),
+            mocked(Some("a.md"))
+        );
+    }
+
+    #[test]
+    fn a_bad_or_missing_mock_git_status_lists_the_presets() {
+        for args in [
+            &["--__ml-mock-git-status", "not-a-preset"][..],
+            &["--__ml-mock-git-status"],
+        ] {
+            let Invocation::Invalid(why) = run(args) else {
+                panic!("{args:?}")
+            };
+            assert!(why.contains("clean") && why.contains("diverged"), "{why}");
+        }
+    }
+
+    #[test]
+    fn mock_git_status_round_trips_through_a_detached_relaunch() {
+        let launch = Launch {
+            path: Some("a.md".into()),
+            theme: None,
+            mock_git_status: Some(GitStatusPreset::Unborn),
+        };
+        let args: Vec<String> = launch
+            .to_args()
+            .into_iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            run(&args.iter().map(String::as_str).collect::<Vec<_>>()),
+            Invocation::Run(launch, LogOptions::default())
+        );
+    }
+
+    #[test]
     fn detached_wraps_the_launch() {
         let launch = Launch {
             path: Some("a.md".into()),
             theme: None,
+            mock_git_status: None,
         };
         let detach = |launch: Launch| Invocation::Detach(launch, LogOptions::default());
         assert_eq!(run(&["-n", "a.md"]), detach(launch.clone()));
@@ -521,6 +609,7 @@ mod tests {
                 Launch {
                     path: Some("a.md".into()),
                     theme: None,
+                    mock_git_status: None,
                 },
                 log
             )
@@ -532,6 +621,7 @@ mod tests {
         let launch = Launch {
             path: Some("-odd.md".into()),
             theme: Some(AppearanceChoice::Slate),
+            mock_git_status: None,
         };
         let args: Vec<String> = launch
             .to_args()
@@ -546,6 +636,7 @@ mod tests {
         let launch = Launch {
             path: Some("a.md".into()),
             theme: Some(AppearanceChoice::Harbor),
+            mock_git_status: None,
         };
         let log = LogOptions {
             level: Some(LogLevel::Trace),

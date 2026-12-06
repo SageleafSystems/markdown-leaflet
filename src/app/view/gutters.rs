@@ -10,7 +10,7 @@ use crate::ui::press_area::PressArea;
 use crate::ui::theme;
 use crate::ui::theme::Appearance;
 use iced::widget::{Space, Stack, button, column, container, mouse_area, row, text, tooltip};
-use iced::{Alignment, Element, Fill, Padding};
+use iced::{Alignment, Element, Fill, Length, Padding};
 
 /// One chip of a gutter's tab capsule: icon, label, whether the label shows, whether it is
 /// active, what a click sends, and, if it has one, the message a right-click sends with the
@@ -219,6 +219,89 @@ fn header_padding(side: GutterSide) -> Padding {
     }
 }
 
+/// The styling a gutter's ringed box(es) share: everything about *how* they are drawn, as
+/// opposed to the margin around them (which only the outer well needs). Bundled so
+/// [`gutter_card`] and [`ring_card`] stay under clippy's argument-count limit as a `footer` box
+/// was added alongside the existing content/header.
+#[derive(Clone, Copy)]
+pub(crate) struct CardMetrics {
+    pub appearance: Appearance,
+    pub width: f32,
+    pub side: GutterSide,
+    pub content_pad: f32,
+}
+
+/// How a [`ring_card`] paints itself: the decorative, user-configurable accent ring every gutter
+/// card used before this (the file nav, the outline/details panel, …), or a state-reactive
+/// [`theme::status_card`] wash for a card whose color is signal, not decoration (the git status
+/// card) — see [`theme::CardTint`].
+enum CardSkin {
+    Accent,
+    Status(theme::CardTint),
+}
+
+/// One bordered box at `metrics.width`: a gutter card's own content area, with an optional
+/// header zone sitting above the content with no divider between them. `fill_height` is `true`
+/// for a box that should absorb the slot's remaining height (the nav card) and `false` for one
+/// that should size to its content (a footer card stacked below it).
+fn ring_card<'a>(
+    content: impl Into<Element<'a, Message>>,
+    header: Option<Element<'a, Message>>,
+    metrics: CardMetrics,
+    fill_height: bool,
+    skin: CardSkin,
+) -> Element<'a, Message> {
+    let CardMetrics {
+        appearance,
+        width,
+        side,
+        content_pad,
+    } = metrics;
+    let content_height = if fill_height { Fill } else { Length::Shrink };
+    let inner: Element<'a, Message> = match header {
+        Some(header) => column![
+            // Same padding as the toolbar's own content (`State::toolbar`), not the card's usual
+            // `CARD_PAD`: with the card flush against the toolbar (`docked_margin`'s zero top), this
+            // is what lands the header's buttons at the exact same height as the toolbar's, so the
+            // two read as one continuous row instead of visibly jumping when a gutter toggles.
+            container(header).width(Fill).padding(header_padding(side)),
+            container(content)
+                .width(Fill)
+                .height(content_height)
+                .padding(content_pad),
+        ]
+        .height(content_height)
+        .into(),
+        None => container(content)
+            .width(Fill)
+            .height(content_height)
+            .padding(content_pad)
+            .into(),
+    };
+    match skin {
+        // The accent gradient is a ring: an outer container that paints it, padded by the
+        // ring's thickness, around the flat-filled card.
+        CardSkin::Accent => container(
+            container(inner)
+                .width(Fill)
+                .height(content_height)
+                .style(move |_| theme::accent_card_inner(appearance)),
+        )
+        .width(width)
+        .height(content_height)
+        .padding(theme::accent_card_ring(appearance))
+        .style(move |_| theme::accent_card(appearance))
+        .into(),
+        // A status card paints its border, fill and glow together in one container — there is
+        // no separate ring to inset from, since its color is not the decorative accent.
+        CardSkin::Status(tint) => container(inner)
+            .width(width)
+            .height(content_height)
+            .style(move |_| theme::status_card(appearance, tint))
+            .into(),
+    }
+}
+
 /// A gutter's floating card (rounded, bordered, `surface`-filled, at the
 /// current drag-adjusted width), with an optional header zone — the
 /// gutter's own show/hide toggle and, for the right gutter, its Outline/
@@ -229,52 +312,37 @@ fn header_padding(side: GutterSide) -> Padding {
 /// that carries the resize handle (see [`State::with_resize_strip`]). `content_pad` insets the
 /// content from the card's edge: [`spacing::CARD_PAD`] for text panels, [`spacing::list::CARD_PAD`]
 /// for lists whose rows carry their own padding.
+///
+/// `footer` is a second, independent box stacked below the main card with a gap — not nested
+/// inside it — for content that belongs to the gutter slot but not to the main card (the git
+/// status row below the file nav). It shares the main card's width, radius and border width,
+/// has no header, sizes to its own content rather than filling the slot, and paints with the
+/// state-reactive [`theme::status_card`] wash (its [`theme::CardTint`]) rather than the main
+/// card's decorative accent ring, so it reads as its own thing next to the nav card.
 pub(crate) fn gutter_card<'a>(
     content: impl Into<Element<'a, Message>>,
     header: Option<Element<'a, Message>>,
-    appearance: Appearance,
-    width: f32,
+    footer: Option<(Element<'a, Message>, theme::CardTint)>,
+    metrics: CardMetrics,
     margin: Padding,
-    side: GutterSide,
-    content_pad: f32,
 ) -> Element<'a, Message> {
-    let inner: Element<'a, Message> = match header {
-        Some(header) => column![
-            // Same padding as the toolbar's own content (`State::toolbar`), not the card's usual
-            // `CARD_PAD`: with the card flush against the toolbar (`docked_margin`'s zero top), this
-            // is what lands the header's buttons at the exact same height as the toolbar's, so the
-            // two read as one continuous row instead of visibly jumping when a gutter toggles.
-            container(header).width(Fill).padding(header_padding(side)),
-            container(content)
-                .width(Fill)
+    let appearance = metrics.appearance;
+    let main = ring_card(content, header, metrics, true, CardSkin::Accent);
+    let stacked: Element<'a, Message> = match footer {
+        Some((footer, tint)) => {
+            let footer_card = ring_card(footer, None, metrics, false, CardSkin::Status(tint));
+            column![main, footer_card]
+                .spacing(spacing::GAP)
                 .height(Fill)
-                .padding(content_pad),
-        ]
-        .into(),
-        None => container(content)
-            .width(Fill)
-            .height(Fill)
-            .padding(content_pad)
-            .into(),
+                .into()
+        }
+        None => main,
     };
-    // Both cards carry the accent gradient, which is a ring: an outer container that paints it,
-    // padded by the ring's thickness, around the flat-filled card.
-    container(
-        container(
-            container(inner)
-                .width(Fill)
-                .height(Fill)
-                .style(move |_| theme::accent_card_inner(appearance)),
-        )
-        .width(width)
+    container(stacked)
+        .padding(margin)
         .height(Fill)
-        .padding(theme::accent_card_ring(appearance))
-        .style(move |_| theme::accent_card(appearance)),
-    )
-    .padding(margin)
-    .height(Fill)
-    .style(move |_| theme::sidebar_well(appearance))
-    .into()
+        .style(move |_| theme::sidebar_well(appearance))
+        .into()
 }
 
 #[cfg(test)]

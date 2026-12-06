@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::app::view::toolbar::tip;
 use crate::app::view::{
-    PREVIEW_INSET, TextSetting, docked_margin, gutter_card, inspector_panel, outline_sidebar,
-    overlay_margin, render_markdown, render_plugin_document,
+    CardMetrics, PREVIEW_INSET, TextSetting, docked_margin, gutter_card, inspector_panel,
+    outline_sidebar, overlay_margin, render_markdown, render_plugin_document,
 };
 use crate::app::{
     ContextTarget, DocumentView, FIND_INPUT, Message, SEARCH_INPUT, State, TOOLBAR_CONTROL_HEIGHT,
@@ -41,6 +41,10 @@ pub(crate) struct PanelBody<'a> {
     pub left_overlay: Option<Element<'a, Message>>,
     pub right_overlay: Option<Element<'a, Message>>,
 }
+
+/// The left gutter's git status card, when there is one: its content and the color it should
+/// lean toward (see `theme::CardTint`) for the current git state.
+type GitFooter<'a> = (Element<'a, Message>, theme::CardTint);
 
 /// How a gutter card is drawn this frame: where, and at what width.
 #[derive(Clone, Copy)]
@@ -498,18 +502,29 @@ impl State {
         files: &'a [PathBuf],
         query: &'a str,
         selected: Option<&'a Document>,
-    ) -> (Element<'a, Message>, Element<'a, Message>) {
-        let left: Element<'a, Message> = if self.gutters.left_tab == LeftTab::Recent {
-            self.recent_panel()
-        } else {
-            column![
-                self.nav_new_item_field(),
-                self.file_list(root, files, query, selected),
-            ]
-            .spacing(spacing::GAP)
-            .height(Fill)
-            .into()
-        };
+    ) -> (
+        Element<'a, Message>,
+        Element<'a, Message>,
+        Option<GitFooter<'a>>,
+    ) {
+        let (left, left_footer): (Element<'a, Message>, Option<GitFooter<'a>>) =
+            if self.gutters.left_tab == LeftTab::Recent {
+                (self.recent_panel(), None)
+            } else {
+                let nav = column![
+                    self.nav_new_item_field(),
+                    self.file_list(root, files, query, selected),
+                ]
+                .spacing(spacing::GAP)
+                .height(Fill)
+                .into();
+                // Only the Files tab carries the git status card — the Recent tab's entries are
+                // external documents outside the open workspace, so a repo status there would be
+                // either wrong (another repo) or meaningless (no repo). It is a sibling card at
+                // the gutter's own root, not nested inside the nav's card (see `gutter_card`'s
+                // `footer` parameter).
+                (nav, self.git_footer())
+            };
         let right: Element<'_, Message> = if self.gutters.right_tab == RightTab::Outline {
             selected.map_or_else(
                 || text("Select a file to see its outline.").into(),
@@ -528,7 +543,7 @@ impl State {
                 },
             )
         };
-        (left, right)
+        (left, right, left_footer)
     }
 
     /// The selected document's preview or source, a "No matches" placeholder while a folder
@@ -742,6 +757,7 @@ impl State {
         &'a self,
         plan: &LayoutPlan,
         left: Element<'a, Message>,
+        left_footer: Option<GitFooter<'a>>,
         right: Element<'a, Message>,
     ) -> FolderOverlays<'a> {
         let left_slot = self.card_slot(plan, GutterSide::Left);
@@ -754,11 +770,14 @@ impl State {
                         gutter_card(
                             left,
                             Some(self.left_nav_header()),
-                            self.appearance,
-                            slot.width,
+                            left_footer,
+                            CardMetrics {
+                                appearance: self.appearance,
+                                width: slot.width,
+                                side: GutterSide::Left,
+                                content_pad: spacing::list::CARD_PAD,
+                            },
                             docked_margin(GutterSide::Left),
-                            GutterSide::Left,
-                            spacing::list::CARD_PAD,
                         ),
                         GutterSide::Left,
                         slot.width,
@@ -771,11 +790,14 @@ impl State {
                 gutter_card(
                     right,
                     Some(self.right_gutter_header()),
-                    self.appearance,
-                    slot.width,
+                    None,
+                    CardMetrics {
+                        appearance: self.appearance,
+                        width: slot.width,
+                        side: GutterSide::Right,
+                        content_pad: spacing::CARD_PAD,
+                    },
                     docked_margin(GutterSide::Right),
-                    GutterSide::Right,
-                    spacing::CARD_PAD,
                 ),
                 GutterSide::Right,
                 slot.width,
@@ -783,11 +805,14 @@ impl State {
             Placement::Overlay => Some(gutter_card(
                 right,
                 Some(self.right_gutter_header()),
-                self.appearance,
-                slot.width,
+                None,
+                CardMetrics {
+                    appearance: self.appearance,
+                    width: slot.width,
+                    side: GutterSide::Right,
+                    content_pad: spacing::CARD_PAD,
+                },
                 overlay_margin(),
-                GutterSide::Right,
-                spacing::CARD_PAD,
             )),
             Placement::Hidden | Placement::Strip => None,
         });
@@ -812,9 +837,9 @@ impl State {
         selected: Option<&'a Document>,
     ) -> PanelBody<'a> {
         let plan = self.layout_plan();
-        let (left, right) = self.folder_sidebars(root, files, query, selected);
+        let (left, right, left_footer) = self.folder_sidebars(root, files, query, selected);
         let detail = self.folder_detail(&plan, root, files, query, selected);
-        let overlays = self.folder_overlays(&plan, left, right);
+        let overlays = self.folder_overlays(&plan, left, left_footer, right);
 
         let mut panels = row![];
         if overlays.left_docked {
@@ -858,11 +883,14 @@ impl State {
                         gutter_card(
                             left,
                             Some(self.welcome_panel_header()),
-                            self.appearance,
-                            slot.width,
+                            None,
+                            CardMetrics {
+                                appearance: self.appearance,
+                                width: slot.width,
+                                side: GutterSide::Left,
+                                content_pad: spacing::list::CARD_PAD,
+                            },
                             docked_margin(GutterSide::Left),
-                            GutterSide::Left,
-                            spacing::list::CARD_PAD,
                         ),
                         GutterSide::Left,
                         slot.width,

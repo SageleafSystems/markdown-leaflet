@@ -394,6 +394,53 @@ pub(crate) enum Message {
     WindowCloseRequested,
     #[cfg(target_os = "macos")]
     NativeMenuTick,
+
+    /// The git footer's ellipsis/chevron was pressed; the rectangle is its bounds.
+    OpenGitMenu(iced::Rectangle),
+    /// Re-queries `domain::git::status` for the open workspace, off the UI thread.
+    RefreshGitStatus,
+    /// `domain::git::status`'s result for the workspace root it was asked about — discarded by
+    /// the handler if that root is no longer the open workspace's (issue #77 §5).
+    GitStatusLoaded(
+        PathBuf,
+        Result<Option<Box<crate::domain::git::GitWorkspaceStatus>>, String>,
+    ),
+    CopyGitBranchName,
+    /// Opens the workspace root in a terminal (`Opener::open_in_terminal`).
+    OpenGitTerminal,
+    /// Opens the read-only dialog listing every changed file and its status.
+    ShowGitChangedFiles,
+    /// Opens `Dialog::GitCommit`, resetting its draft message and any previous inline error.
+    /// Hidden from the git footer's menu for now (TASK-037) — not ready to ship — so this is
+    /// only reachable from tests until it's wired back in.
+    #[allow(dead_code)]
+    ShowGitCommit,
+    /// The commit message field changed.
+    GitCommitMessageChanged(String),
+    /// Runs `domain::git::commit` with the dialog's current message. A local op (no network), run
+    /// synchronously like `stage_all`/`unstage_all`.
+    CommitGit,
+    /// Starts `domain::git::fetch`, off the UI thread.
+    GitFetch,
+    /// `fetch`'s result for the repo root it was asked about — discarded if that root is no
+    /// longer the open workspace's, same staleness rule as `GitStatusLoaded`.
+    GitFetchFinished(PathBuf, Result<(), String>),
+    /// Starts `domain::git::pull_rebase`, off the UI thread.
+    GitPullRebase,
+    GitPullRebaseFinished(PathBuf, Result<(), String>),
+    /// Starts `domain::git::push`, off the UI thread.
+    GitPush,
+    GitPushFinished(PathBuf, Result<(), String>),
+    /// Runs `domain::git::stage_all` synchronously (a local op) and applies its returned status
+    /// directly, no refresh round trip. Hidden from the git footer's menu for now (TASK-037).
+    #[allow(dead_code)]
+    GitStageAll,
+    /// Runs `domain::git::unstage_all` synchronously, same as `GitStageAll`. Hidden from the git
+    /// footer's menu for now (TASK-037).
+    #[allow(dead_code)]
+    GitUnstageAll,
+    /// Opens the workspace root in the configured Git client (`Opener::open_in_git_client`).
+    OpenGitClient,
 }
 
 impl From<markdown::Uri> for Message {

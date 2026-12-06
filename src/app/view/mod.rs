@@ -20,6 +20,7 @@ mod document;
 mod exclude_dialog;
 mod external_link;
 mod folder_panes;
+mod git_footer;
 mod gutters;
 #[cfg(not(target_os = "macos"))]
 mod menu;
@@ -34,7 +35,7 @@ pub(crate) use document::{
     PREVIEW_INSET, TextSetting, plugin_leaf_texts, render_markdown, render_plugin_document,
 };
 pub(crate) use folder_panes::search_bar;
-pub(crate) use gutters::{docked_margin, gutter_card, overlay_margin};
+pub(crate) use gutters::{CardMetrics, docked_margin, gutter_card, overlay_margin};
 pub(crate) use panels::{inspector_panel, outline_sidebar};
 
 /// Width of the logo on the welcome screen; its height keeps the artwork's 1100 × 300 ratio.

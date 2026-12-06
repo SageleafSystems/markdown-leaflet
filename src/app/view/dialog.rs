@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::app::{Dialog, Message, State, chrome_size};
+use crate::domain::git::ChangeState;
 use crate::domain::keymap;
 use crate::layout::spacing;
 use crate::ui::theme;
 use iced::Element;
-use iced::widget::{button, column, container, scrollable, svg, text};
+use iced::widget::{button, column, container, row, scrollable, svg, text, text_input};
 
 impl State {
     pub(crate) fn dialog_view(&self, dialog: Dialog) -> Element<'_, Message> {
@@ -14,7 +15,8 @@ impl State {
             Dialog::ExternalLink => return self.external_link_dialog(),
             Dialog::DiscardEditChanges => return self.discard_edit_dialog(),
             Dialog::ExcludePatterns => return self.exclude_patterns_dialog(),
-            Dialog::About | Dialog::Shortcuts => {}
+            Dialog::GitCommit => return self.git_commit_dialog(),
+            Dialog::About | Dialog::Shortcuts | Dialog::GitChangedFiles => {}
         }
         let appearance = self.appearance;
         let mac = cfg!(target_os = "macos");
@@ -31,11 +33,13 @@ impl State {
         let (title, width): (&str, f32) = match dialog {
             Dialog::About => ("About Markdown Leaflet", 390.0),
             Dialog::Shortcuts => ("Keyboard Shortcuts", 460.0),
+            Dialog::GitChangedFiles => ("Changed Files", 420.0),
             Dialog::NewItem
             | Dialog::ConfirmDelete
             | Dialog::ExternalLink
             | Dialog::DiscardEditChanges
-            | Dialog::ExcludePatterns => {
+            | Dialog::ExcludePatterns
+            | Dialog::GitCommit => {
                 unreachable!("drawn above")
             }
         };
@@ -60,8 +64,35 @@ impl State {
             | Dialog::ConfirmDelete
             | Dialog::ExternalLink
             | Dialog::DiscardEditChanges
-            | Dialog::ExcludePatterns => {
+            | Dialog::ExcludePatterns
+            | Dialog::GitCommit => {
                 unreachable!("drawn above")
+            }
+            Dialog::GitChangedFiles => {
+                // Renders directly from `State::git`, live, never a snapshot taken when the
+                // dialog opened — and it never re-runs `git` itself (TASK-014.04).
+                let mut body = column![].spacing(spacing::units(0.5));
+                let files = self.git.as_ref().map_or(&[][..], |s| &s.changed_files[..]);
+                if files.is_empty() {
+                    body = body.push(text("No changes.").size(chrome_size(13.0)));
+                } else {
+                    for file in files {
+                        body = body.push(
+                            text(format!(
+                                "{}  {}",
+                                changed_file_status_label(file.state),
+                                file.path.display()
+                            ))
+                            .size(chrome_size(13.0)),
+                        );
+                    }
+                }
+                content = content.push(
+                    container(scrollable(body).height(iced::Length::Fixed(320.0)))
+                        .width(iced::Length::Fill)
+                        .padding(spacing::units(1.5))
+                        .style(move |_| theme::dialog_well(appearance)),
+                );
             }
             Dialog::Shortcuts => {
                 let mut body = column![].spacing(spacing::units(1.0));
@@ -90,5 +121,93 @@ impl State {
             .padding(spacing::units(3.0))
             .style(move |_| theme::dialog_panel(appearance))
             .into()
+    }
+}
+
+impl State {
+    /// The git footer menu's "Commit..." dialog (TASK-014.07): a message field, the current
+    /// staged-file count, and Commit/Cancel. `Commit` is disabled (with its reason shown) when
+    /// there's nothing to commit — an empty message, or no staged changes to commit at all.
+    pub(crate) fn git_commit_dialog(&self) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        let staged = self.git.as_ref().map_or(0, |status| status.staged);
+        let message_empty = self.git_commit_message.trim().is_empty();
+        let disabled_reason = match (staged == 0, message_empty) {
+            (true, _) => Some("Nothing staged to commit"),
+            (false, true) => Some("A commit message is required"),
+            (false, false) => None,
+        };
+        let mut content = column![
+            text("Commit").size(chrome_size(19.0)),
+            text(format!(
+                "{staged} file{} staged",
+                if staged == 1 { "" } else { "s" }
+            ))
+            .size(chrome_size(12.0))
+            .color(theme::colors(appearance).text_muted),
+            text_input("Commit message...", &self.git_commit_message)
+                .on_input(Message::GitCommitMessageChanged)
+                .on_submit(Message::CommitGit)
+                .size(chrome_size(13.0))
+                .padding(spacing::units(0.75))
+                .style(move |t, s| theme::search_pill_input(appearance)(t, s)),
+        ]
+        .spacing(spacing::units(1.0));
+        if let Some(error) = &self.git_commit_error {
+            content = content.push(
+                text(error)
+                    .size(chrome_size(12.0))
+                    .color(theme::colors(appearance).danger),
+            );
+        }
+        let commit = button(text("Commit").size(chrome_size(13.0)))
+            .padding([spacing::units(0.75), spacing::units(2.0)])
+            .style(theme::dialog_button_primary(appearance))
+            .on_press_maybe(disabled_reason.is_none().then_some(Message::CommitGit));
+        let cancel = button(text("Cancel").size(chrome_size(13.0)))
+            .padding([spacing::units(0.75), spacing::units(2.0)])
+            .style(theme::dialog_button_secondary(appearance))
+            .on_press(Message::DismissDialog);
+        content = content.push(row![commit, cancel].spacing(spacing::GAP));
+        if let Some(reason) = disabled_reason {
+            content = content.push(
+                text(reason)
+                    .size(chrome_size(11.0))
+                    .color(theme::colors(appearance).text_muted),
+            );
+        }
+        container(content)
+            .width(iced::Length::Fixed(400.0))
+            .padding(spacing::units(3.0))
+            .style(move |_| theme::dialog_panel(appearance))
+            .into()
+    }
+}
+
+/// A plain-language label for the changed-files dialog — spelled out rather than `git status
+/// --short`'s terse XY letters, since this dialog is read by anyone, not just git users.
+fn changed_file_status_label(state: ChangeState) -> &'static str {
+    match state {
+        ChangeState::Staged => "Staged",
+        ChangeState::Unstaged => "Unstaged",
+        ChangeState::Untracked => "Untracked",
+        ChangeState::Conflicted => "Conflicted",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_change_state_gets_its_own_plain_language_label() {
+        let labels = [
+            ChangeState::Staged,
+            ChangeState::Unstaged,
+            ChangeState::Untracked,
+            ChangeState::Conflicted,
+        ]
+        .map(changed_file_status_label);
+        assert_eq!(labels, ["Staged", "Unstaged", "Untracked", "Conflicted"]);
     }
 }

@@ -13,6 +13,7 @@ mod external_link;
 mod files;
 mod find;
 mod focus;
+mod git;
 mod gutters;
 mod history;
 mod images;
@@ -175,11 +176,29 @@ impl State {
             | Message::OpenFontDropdown(..)
             | Message::OpenThemeDropdown(..)
             | Message::OpenEditorDropdown(..)
+            | Message::OpenGitMenu(..)
             | Message::OpenMetricsFormatDropdown(..) => self.update_context_menu(message),
             Message::ContextMenuPick(..) => self.update_context_menu(message),
             Message::DismissContextMenu | Message::ContextMenuInert => {
                 self.update_context_menu(message)
             }
+            Message::RefreshGitStatus
+            | Message::GitStatusLoaded(..)
+            | Message::CopyGitBranchName
+            | Message::OpenGitTerminal
+            | Message::ShowGitChangedFiles
+            | Message::ShowGitCommit
+            | Message::GitCommitMessageChanged(..)
+            | Message::CommitGit
+            | Message::GitFetch
+            | Message::GitFetchFinished(..)
+            | Message::GitPullRebase
+            | Message::GitPullRebaseFinished(..)
+            | Message::GitPush
+            | Message::GitPushFinished(..)
+            | Message::GitStageAll
+            | Message::GitUnstageAll
+            | Message::OpenGitClient => self.update_git(message),
         }
     }
 }

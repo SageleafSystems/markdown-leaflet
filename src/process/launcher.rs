@@ -76,6 +76,7 @@ mod tests {
         let launch = Launch {
             path: Some("a.md".into()),
             theme: None,
+            mock_git_status: None,
         };
         let args = detached_child_args(&launch, &LogOptions::default());
         assert_eq!(

@@ -14,6 +14,11 @@ pub trait Opener {
     fn trash(&self, path: &Path) -> std::io::Result<()>;
     /// Starts another instance of this app on `path`.
     fn open_new_window(&self, path: &Path) -> std::io::Result<()>;
+    /// Opens a terminal with `dir` as its working directory (issue #77's "Open in Terminal").
+    fn open_in_terminal(&self, dir: &Path) -> std::io::Result<()>;
+    /// Launches `command` (one of `domain::git_clients::GIT_CLIENTS`) with `dir` as its working
+    /// directory (TASK-014.08's "Open in Git Client...").
+    fn open_in_git_client(&self, dir: &Path, command: &str) -> std::io::Result<()>;
 }
 
 /// Delegates to the `open` crate.
@@ -75,10 +80,102 @@ impl Opener for SystemOpener {
             .spawn()
             .map(drop)
     }
+
+    fn open_in_terminal(&self, dir: &Path) -> std::io::Result<()> {
+        #[cfg(target_os = "macos")]
+        {
+            // `dir` is a distinct argv entry throughout, never interpolated into a shell string,
+            // so an unusual path (spaces, quotes, `;`) can't be read as a second command.
+            std::process::Command::new("open")
+                .arg("-a")
+                .arg("Terminal")
+                .arg(dir)
+                .spawn()
+                .map(drop)
+        }
+        #[cfg(target_os = "windows")]
+        {
+            // `cmd.exe` is a console app with no console of its own here (this is a GUI app), so
+            // spawning it directly already opens a new visible window — no need to go through
+            // `start` or build a `cd`-then-run command string. `current_dir` sets its starting
+            // directory without ever touching a shell string.
+            std::process::Command::new("cmd")
+                .arg("/K")
+                .current_dir(dir)
+                .spawn()
+                .map(drop)
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            linux_open_in_terminal(dir)
+        }
+    }
+
+    fn open_in_git_client(&self, dir: &Path, command: &str) -> std::io::Result<()> {
+        // `command` is always one of the fixed `GIT_CLIENTS` entries (never a config string run
+        // verbatim); `dir` is its own argv entry, never interpolated into a shell string.
+        std::process::Command::new(command)
+            .arg(dir)
+            .spawn()
+            .map(drop)
+    }
+}
+
+/// Tries a short list of common terminal emulators in order, each with `dir` as its working
+/// directory passed as its own argv entry (never interpolated into a shell string). There is no
+/// portable "the user's terminal" on Linux, so this is a best-effort fallback chain, same shape
+/// as `reveal`'s "no portable select" fallback above; it errors only once every one of them fails
+/// to spawn (not found, or refused).
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn linux_open_in_terminal(dir: &Path) -> std::io::Result<()> {
+    let attempts: [(&str, &[&str]); 4] = [
+        ("x-terminal-emulator", &[]),
+        ("gnome-terminal", &[]),
+        ("konsole", &["--workdir"]),
+        ("xterm", &[]),
+    ];
+    let mut last_error = None;
+    for (program, workdir_flag) in attempts {
+        let mut command = std::process::Command::new(program);
+        command.current_dir(dir);
+        if let [flag] = workdir_flag {
+            command.arg(flag).arg(dir);
+        }
+        match command.spawn() {
+            Ok(mut child) => {
+                // Don't wait for the terminal to close; just confirm it actually started.
+                return match child.try_wait() {
+                    Ok(Some(status)) if !status.success() => {
+                        last_error = Some(std::io::Error::other(format!("{program}: {status}")));
+                        continue;
+                    }
+                    _ => Ok(()),
+                };
+            }
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| std::io::Error::other("no terminal emulator found")))
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn open_in_terminal_never_builds_a_shell_command_string() {
+        // `dir` must only ever reach a process as its own argv entry or as `current_dir`, never
+        // interpolated into a string handed to a shell (`sh -c "cd {dir} && ..."`), which would
+        // let an unusual path (spaces, `;`, `&&`) be read as a second command. This also covers
+        // open_in_git_client, which passes `dir` the same way.
+        let source = include_str!("opener.rs");
+        let production = source.split("#[cfg(test)]").next().unwrap();
+        for forbidden in ["\"sh\"", "\"-c\"", "format!(\"cd "] {
+            assert!(
+                !production.contains(forbidden),
+                "opener.rs must not contain {forbidden}"
+            );
+        }
+    }
+
     #[test]
     fn the_system_opener_never_deletes_files_itself() {
         // Delete goes to the Trash so it can be undone. Guard the production code (the part
