@@ -10,8 +10,8 @@ use crate::layout::spacing;
 use crate::ui::anchor_area::AnchorArea;
 use crate::ui::icons::{self, svg_icon};
 use crate::ui::theme::{self, Appearance};
-use iced::widget::{button, column, container, row, text};
-use iced::{Alignment, Background, Border, Color, Element, Length};
+use iced::widget::{column, container, row, text};
+use iced::{Alignment, Background, Color, Element, Length};
 
 const ICON_SIZE: f32 = 14.0;
 const DIVIDER_HEIGHT: f32 = 14.0;
@@ -29,15 +29,14 @@ impl State {
                 .into(),
             None => return None,
         };
-        let row = button(content)
-            .padding([spacing::HALF, spacing::units(1.0)])
-            .style(move |_, status| pill_button_style(appearance, status))
-            // The `AnchorArea` opens the menu; this press only gives hover/click feedback, same
-            // as every other dropdown button (see `toolbar::open_with_button`).
-            .on_press(Message::ContextMenuInert);
+        // The row is static content, not a button: it sits in its own bordered card (below), so
+        // it should read like the file nav card beside it, not like a pressable control.
+        // `AnchorArea` alone opens the menu on a press.
         Some(
-            container(AnchorArea::new(row, Message::OpenGitMenu))
+            container(AnchorArea::new(content, Message::OpenGitMenu))
                 .width(Length::Fill)
+                .padding(spacing::list::CARD_PAD)
+                .style(move |_| theme::sidebar_card(appearance))
                 .into(),
         )
     }
@@ -171,22 +170,6 @@ fn divider(color: iced::Color) -> Element<'static, Message> {
             ..container::Style::default()
         })
         .into()
-}
-
-/// The row's pill shape as a button: `theme::count_badge`'s rounded fill and border, as a
-/// `button::Style` so the row itself is the press target.
-fn pill_button_style(appearance: Appearance, _status: button::Status) -> button::Style {
-    let c = theme::colors(appearance);
-    button::Style {
-        background: Some(Background::Color(c.surface_alt)),
-        text_color: c.text,
-        border: Border {
-            color: Color { a: 0.5, ..c.border },
-            width: 1.0,
-            radius: 999.0.into(),
-        },
-        ..button::Style::default()
-    }
 }
 
 fn branch_label(head: &GitHead) -> String {

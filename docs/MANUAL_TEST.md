@@ -112,3 +112,27 @@ needed to create divergence (steps 2 and 5).
     `domain::git_clients::GIT_CLIENTS`'s commands that's actually installed (e.g. `gitkraken` if
     GitKraken is on this machine). Confirm the menu item is enabled and clicking it launches that
     client at the repository root (not a subfolder, matching Open in Terminal's behavior).
+
+## V3 layout: status row as its own card (TASK-036)
+
+Covers the git status row's container, not its content or menu (both unchanged from V2) — a
+visual regression here wouldn't be caught by `cargo test`.
+
+### Steps
+
+1. Open a repo folder with the Files tab active. Confirm the file nav and the git status row
+   render as two separate rounded, bordered cards stacked vertically with a visible gap between
+   them — not one card with the row nested inside it, and not the row flush against the nav
+   card's bottom edge.
+2. Confirm both cards share the same corner radius and border color/weight (they should read as
+   siblings in one visual system, not two different styles).
+3. Hover and click anywhere on the status row other than the chevron. Confirm there is no pill
+   shape, hover highlight, or pressed-button look anywhere on the row — it should look like a
+   static panel, the same as the nav card above it.
+4. Click the row (or its chevron). Confirm the actions menu still opens, anchored to the row,
+   exactly as before this change.
+5. Open a folder with no changes (clean working tree, or a branch with nothing to show beyond the
+   name). Confirm the status card still renders as its own bordered section, just a single row
+   tall, rather than collapsing its border or merging back into the nav card.
+6. Open a non-repo folder. Confirm the status card disappears entirely and the nav card alone
+   fills the sidebar's height, with no empty bordered box left behind where the status card was.
