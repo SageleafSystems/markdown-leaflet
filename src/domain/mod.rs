@@ -13,6 +13,7 @@ pub mod focus;
 pub mod folder;
 pub mod frontmatter;
 pub mod git;
+pub mod git_clients;
 pub mod history;
 pub mod images;
 pub mod keymap;

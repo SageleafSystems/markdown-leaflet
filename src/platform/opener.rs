@@ -16,6 +16,10 @@ pub trait Opener {
     fn open_new_window(&self, path: &Path) -> std::io::Result<()>;
     /// Opens a terminal with `dir` as its working directory (issue #77's "Open in Terminal").
     fn open_in_terminal(&self, dir: &Path) -> std::io::Result<()>;
+    /// Launches `command` (one of `domain::git_clients::GIT_CLIENTS`) with `dir` as its working
+    /// directory (TASK-014.08's "Open in Git Client...").
+    #[allow(dead_code)] // not wired into any UI yet (TASK-014.09)
+    fn open_in_git_client(&self, dir: &Path, command: &str) -> std::io::Result<()>;
 }
 
 /// Delegates to the `open` crate.
@@ -107,6 +111,15 @@ impl Opener for SystemOpener {
             linux_open_in_terminal(dir)
         }
     }
+
+    fn open_in_git_client(&self, dir: &Path, command: &str) -> std::io::Result<()> {
+        // `command` is always one of the fixed `GIT_CLIENTS` entries (never a config string run
+        // verbatim); `dir` is its own argv entry, never interpolated into a shell string.
+        std::process::Command::new(command)
+            .arg(dir)
+            .spawn()
+            .map(drop)
+    }
 }
 
 /// Tries a short list of common terminal emulators in order, each with `dir` as its working
@@ -152,7 +165,8 @@ mod tests {
     fn open_in_terminal_never_builds_a_shell_command_string() {
         // `dir` must only ever reach a process as its own argv entry or as `current_dir`, never
         // interpolated into a string handed to a shell (`sh -c "cd {dir} && ..."`), which would
-        // let an unusual path (spaces, `;`, `&&`) be read as a second command.
+        // let an unusual path (spaces, `;`, `&&`) be read as a second command. This also covers
+        // open_in_git_client, which passes `dir` the same way.
         let source = include_str!("opener.rs");
         let production = source.split("#[cfg(test)]").next().unwrap();
         for forbidden in ["\"sh\"", "\"-c\"", "format!(\"cd "] {
