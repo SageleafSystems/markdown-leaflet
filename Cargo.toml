@@ -71,8 +71,10 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 # ureq pulls in `ring`, whose build script needs a real C cross-toolchain per target; only
 # Linux ships today (issue #100: macOS/Windows deferred). `domain::remote_images` stubs the
 # fetch on other platforms so the rest of the app builds unchanged.
-[target.'cfg(target_os = "linux")'.dependencies]
-ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
+[dependencies.ureq]
+version = "3"
+default-features = false
+features = ["rustls", "gzip"]
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }
