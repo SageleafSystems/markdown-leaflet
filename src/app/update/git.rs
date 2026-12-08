@@ -204,7 +204,7 @@ impl State {
         // Rejected/Network/Other kind, worth keeping distinct in the log even though the
         // `Message` the UI sees only needs the rendered text.
         let perform = move |run: fn(&std::path::Path) -> Result<(), git::GitWriteError>,
-                             verb: &'static str| {
+                            verb: &'static str| {
             Task::perform(
                 {
                     let root = root_for_task.clone();

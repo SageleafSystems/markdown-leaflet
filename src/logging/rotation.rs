@@ -233,7 +233,10 @@ mod tests {
             .collect();
         names.sort();
         assert_eq!(names.len(), 2, "{names:?}");
-        assert!(names.iter().any(|name| name.contains("-1.log")), "{names:?}");
+        assert!(
+            names.iter().any(|name| name.contains("-1.log")),
+            "{names:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -249,7 +252,10 @@ mod tests {
             .write_dated(b"day two", "2026-01-02".to_string())
             .unwrap();
         assert_eq!(writer.date, "2026-01-02");
-        assert_eq!(writer.sequence, 0, "a new day resets the sequence, not just bumps it");
+        assert_eq!(
+            writer.sequence, 0,
+            "a new day resets the sequence, not just bumps it"
+        );
         let mut names: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
@@ -275,7 +281,11 @@ mod tests {
         let mut writer = SizeRotatingWriter::new(dir.clone(), 1024);
         writer.write_all(b"second run").unwrap();
         let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
-        assert_eq!(entries.len(), 1, "a fresh writer should resume today's file");
+        assert_eq!(
+            entries.len(),
+            1,
+            "a fresh writer should resume today's file"
+        );
         let contents = std::fs::read_to_string(entries[0].as_ref().unwrap().path()).unwrap();
         assert_eq!(contents, "first runsecond run");
         let _ = std::fs::remove_dir_all(&dir);
