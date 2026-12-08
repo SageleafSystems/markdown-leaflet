@@ -155,6 +155,7 @@ fn collect_markdown_files_into(
         return;
     }
     let Ok(entries) = std::fs::read_dir(dir) else {
+        tracing::debug!(context = "watcher", path = %dir.display(), "folder is unreadable");
         scan.unreadable.push(dir.to_path_buf());
         return;
     };

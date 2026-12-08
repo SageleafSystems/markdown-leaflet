@@ -368,8 +368,8 @@ fn rolling_file_writer(
 )> {
     std::fs::create_dir_all(dir)?;
     rotation::prune(dir, std::time::SystemTime::now(), rotation::RETENTION);
-    let appender = rotation::appender(dir).map_err(std::io::Error::other)?;
-    Ok(tracing_appender::non_blocking(appender))
+    let writer = rotation::SizeRotatingWriter::new(dir.to_path_buf(), rotation::MAX_FILE_BYTES);
+    Ok(tracing_appender::non_blocking(writer))
 }
 
 /// An explicit `--log-file` writer: the exact file the user named, no rotation (they asked for
