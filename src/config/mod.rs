@@ -433,9 +433,17 @@ impl Config {
     pub fn path() -> Result<PathBuf, ConfigError> {
         // Tests that save settings must never read or overwrite the developer's real config.
         if cfg!(test) {
-            // A fixed name, so repeated runs reuse one folder instead of leaving a new one each time.
+            // One subdirectory per test-harness worker thread (cargo test reuses a fixed pool of
+            // them rather than spawning one per test), so concurrent tests on different threads
+            // never share a file, while sequential tests on the same thread still reuse one
+            // folder instead of leaving a new one behind for every test.
+            let thread = format!("{:?}", std::thread::current().id())
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .collect::<String>();
             return Ok(std::env::temp_dir()
                 .join("mdp-test-config")
+                .join(thread)
                 .join("config.toml"));
         }
         dirs::config_dir()
