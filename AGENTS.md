@@ -6,26 +6,18 @@ For each code change, run `cargo fmt --all -- --check`, `cargo clippy --locked -
 
 ## Issues
 
-This repo tracks work as Backlog.md tasks (see `CLAUDE.md`), not GitHub or Gitea issues; a
-still-open Gitea issue is legacy work — turn it into a Backlog task before working it. Open
-review PRs on GitHub (see Remotes section below).
+This repo tracks work as Backlog.md tasks (see `CLAUDE.md`), not GitHub or Gitea issues; Open
+review PRs on GitHub.
 
-Branch per task off `main` (for example `feat/<short-name>` or `issue-<n>-short-name` for legacy
+Branch per task off `main` (for example `feat/<short-name>` or `<n>-short-name` for legacy
 work), and end the commit message body with `Refs #<n>` or the task ID when one applies. When the
 work lands, comment with the fixing commit and close the issue/task.
 
-## Remotes: gitea vs. origin/github
-
-Two remotes: `gitea` (legacy issue tracker) and `origin` (GitHub, where PRs are opened). `gh pr
-create` can't auto-resolve the remote here; pass `--repo SageleafSystems/<name> --head <branch>
---base main` explicitly.
-
-List Gitea issues with `tea issues list`; read one with `tea issue <n> --repo
-SageleafSystems/<name> --login git.sageleafsystems.com`.
-
 ## Commit messages
 
-Use Conventional Commits: a `type(scope): summary` subject in the imperative, under 72 characters. Types are `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, and `chore`; the scope names the area touched (`preview`, `nav`, `gutters`, `menu`, `find`, `theme`, `agents`). The body is a one- or two-sentence summary of what the change does for the user, then a succinct bullet list of the notable changes. Close with `Refs #<n>` when there is an issue. Never add a co-author trailer or any agent-attribution line (global rule; no repository may override it).
+Use Conventional Commits: a `type(scope): summary` subject in the imperative, under 72 characters. Types are `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, and `chore`; the scope names the area touched (`preview`, `nav`, `gutters`, `menu`, `find`, `theme`, `agents`). The body is a one- or two-sentence summary of what the change does for the user, then a succinct bullet list of the notable changes. Close with `Refs #<n>` when there is an issue. 
+
+Never add a co-author trailer or any agent-attribution line.
 
 ```text
 feat(preview): select and copy rendered Markdown text
