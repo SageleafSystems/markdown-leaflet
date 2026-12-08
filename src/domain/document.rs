@@ -94,8 +94,15 @@ pub struct Document {
 /// by `Document::open` and Edit mode's "render the current buffer" step (issue #84), so leaving
 /// the editor on a dirty buffer re-renders through the exact same pipeline a fresh load uses.
 pub fn parse_markdown(body: &str) -> (Vec<markdown::Item>, Vec<OutlineEntry>) {
+    let started = std::time::Instant::now();
     let items: Vec<_> = markdown::parse(body).collect();
     let outline = extract_outline(&items);
+    tracing::debug!(
+        context = "render",
+        took_ms = started.elapsed().as_millis(),
+        items = items.len(),
+        "parsed markdown"
+    );
     (items, outline)
 }
 

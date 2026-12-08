@@ -85,6 +85,11 @@ impl State {
             self.nav.draft = None;
         }
         if !scanned_root.is_dir() {
+            tracing::warn!(
+                context = "watcher",
+                path = %scanned_root.display(),
+                "folder is unavailable"
+            );
             self.error = Some(ErrorNotice::new(
                 format!("Folder is unavailable: {}", scanned_root.display()),
                 Some(Message::OpenRecent(RecentItem {
@@ -115,6 +120,7 @@ impl State {
         }
         let files_changed = *files != scanned_files;
         if files_changed {
+            tracing::debug!(context = "watcher", path = %scanned_root.display(), "folder contents changed externally");
             *files = scanned_files;
         }
         if self
@@ -191,6 +197,7 @@ impl State {
                     }
                 }
                 Err(err) => {
+                    tracing::warn!(context = "render", path = %err.path.display(), error = %err, "couldn't open document");
                     self.fail_load();
                     let path = err.path.clone();
                     self.error = Some(ErrorNotice::new(err, Some(Message::FileSelected(path))));

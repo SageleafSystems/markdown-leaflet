@@ -67,7 +67,9 @@ pub fn fetch(url: &str, cache_dir: Option<&Path>) -> Result<Decoded, RemoteImage
     {
         return Ok(decoded);
     }
-    let (bytes, is_svg) = fetch_bytes(url)?;
+    let (bytes, is_svg) = fetch_bytes(url).inspect_err(|error| {
+        tracing::warn!(context = "api", %url, %error, "image fetch failed");
+    })?;
     let decoded = decode_bytes(&bytes, is_svg)?;
     if let Some(dir) = cache_dir {
         cache_write(dir, url, is_svg, &bytes);

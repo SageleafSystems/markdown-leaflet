@@ -21,6 +21,7 @@ impl State {
                 match result {
                     Ok(status) => self.git = status.map(|boxed| *boxed),
                     Err(error) => {
+                        tracing::warn!(context = "git", %error, "status refresh failed");
                         self.error = Some(crate::app::ErrorNotice::new(
                             format!("Couldn't read git status: {error}"),
                             Some(Message::RefreshGitStatus),
@@ -71,6 +72,7 @@ impl State {
                         self.refresh_git_status()
                     }
                     Err(error) => {
+                        tracing::warn!(context = "git", %error, "commit failed");
                         self.git_commit_error = Some(error.to_string());
                         Task::none()
                     }
@@ -95,6 +97,7 @@ impl State {
                 match git::stage_all(&status.repo_root) {
                     Ok(updated) => self.git = Some(updated),
                     Err(error) => {
+                        tracing::warn!(context = "git", %error, "stage all failed");
                         self.error = Some(crate::app::ErrorNotice::new(
                             format!("Couldn't stage all: {error}"),
                             None,
@@ -110,6 +113,7 @@ impl State {
                 match git::unstage_all(&status.repo_root) {
                     Ok(updated) => self.git = Some(updated),
                     Err(error) => {
+                        tracing::warn!(context = "git", %error, "unstage all failed");
                         self.error = Some(crate::app::ErrorNotice::new(
                             format!("Couldn't unstage all: {error}"),
                             None,
@@ -195,7 +199,12 @@ impl State {
         let root = status.repo_root.clone();
         self.git_op_in_flight = Some(op);
         let root_for_task = root.clone();
-        let perform = move |run: fn(&std::path::Path) -> Result<(), git::GitWriteError>| {
+        // `verb` names the op for the log line below; the typed `GitWriteError` (not yet
+        // collapsed to a `String`) carries `classify`'s AuthenticationFailed/Conflict/
+        // Rejected/Network/Other kind, worth keeping distinct in the log even though the
+        // `Message` the UI sees only needs the rendered text.
+        let perform = move |run: fn(&std::path::Path) -> Result<(), git::GitWriteError>,
+                             verb: &'static str| {
             Task::perform(
                 {
                     let root = root_for_task.clone();
@@ -203,21 +212,25 @@ impl State {
                         tokio::task::spawn_blocking(move || run(&root))
                             .await
                             .map_err(|error| format!("background task failed: {error}"))
-                            .and_then(|result| result.map_err(|error| error.to_string()))
+                            .and_then(|result| {
+                                result
+                                    .inspect_err(|error| {
+                                        tracing::warn!(context = "git", %error, verb, "write op failed");
+                                    })
+                                    .map_err(|error| error.to_string())
+                            })
                     }
                 },
                 move |result| (root.clone(), result),
             )
         };
         match op {
-            crate::app::GitOp::Fetch => {
-                perform(git::fetch).map(|(root, result)| Message::GitFetchFinished(root, result))
-            }
-            crate::app::GitOp::PullRebase => perform(git::pull_rebase)
+            crate::app::GitOp::Fetch => perform(git::fetch, "fetch")
+                .map(|(root, result)| Message::GitFetchFinished(root, result)),
+            crate::app::GitOp::PullRebase => perform(git::pull_rebase, "pull")
                 .map(|(root, result)| Message::GitPullRebaseFinished(root, result)),
-            crate::app::GitOp::Push => {
-                perform(git::push).map(|(root, result)| Message::GitPushFinished(root, result))
-            }
+            crate::app::GitOp::Push => perform(git::push, "push")
+                .map(|(root, result)| Message::GitPushFinished(root, result)),
         }
     }
 
