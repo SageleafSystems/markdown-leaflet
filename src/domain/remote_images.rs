@@ -3,10 +3,8 @@
 //! automatically lets any document make a network request on open (IP leak, tracking pixels).
 //! Nothing here touches `iced` widgets; `app::update::images` runs this off the UI thread.
 //!
-//! The actual fetch only runs on Linux (the only platform this app ships today): `ureq`'s TLS
-//! dependency failed to cross-compile for macOS and Windows (issue #100), so it is a Linux-only
-//! `Cargo.toml` dependency and [`fetch`] fails with a clear message on other platforms instead.
-//! Everything else here — the disk cache's format, paths, TTL and budget — is platform-neutral.
+//! The disk cache's format, paths, TTL and budget are platform-neutral, as is the fetch itself
+//! (`ureq` with `rustls`).
 //!
 //! A successful fetch is cached to disk (one file per URL, under [`cache_dir`]) so reopening a
 //! document doesn't refetch every image. The cache is a plain, best-effort store, not an HTTP
@@ -15,18 +13,14 @@
 //! `Cache-Control` handling), and the total cache size is kept under [`MAX_CACHE_BYTES`] by
 //! deleting the oldest entries first.
 
-#[cfg(target_os = "linux")]
-use crate::domain::images::MAX_FILE_BYTES;
-use crate::domain::images::{Decoded, ImageError, decode_bytes};
+use crate::domain::images::{Decoded, ImageError, MAX_FILE_BYTES, decode_bytes};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 /// A fetch beyond this long is refused rather than left to hang the load.
-#[cfg(target_os = "linux")]
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Content-Type prefixes this preview can decode.
-#[cfg(target_os = "linux")]
 const SVG_CONTENT_TYPE: &str = "image/svg";
 /// A cached entry older than this is treated as a miss and refetched — there is no real HTTP
 /// caching (`ETag`, `Cache-Control`) here, so a flat age limit stands in for it.
@@ -45,7 +39,6 @@ pub enum RemoteImageError {
         "the server didn't say how large the image is, or said it was over {}",
         crate::domain::document::human_size(MAX_FILE_BYTES)
     )]
-    #[cfg(target_os = "linux")]
     UnknownOrTooLarge,
     #[error(transparent)]
     Decode(#[from] ImageError),
@@ -83,7 +76,6 @@ pub fn forget(dir: &Path, url: &str) {
 
 /// The raw response bytes for `url` and whether its Content-Type says SVG, undecoded — kept
 /// separate from decoding so the exact bytes fetched can be cached as-is.
-#[cfg(target_os = "linux")]
 fn fetch_bytes(url: &str) -> Result<(Vec<u8>, bool), RemoteImageError> {
     use std::io::Read;
     let agent = ureq::Agent::config_builder()
@@ -110,15 +102,6 @@ fn fetch_bytes(url: &str) -> Result<(Vec<u8>, bool), RemoteImageError> {
         return Err(RemoteImageError::UnknownOrTooLarge);
     }
     Ok((bytes, is_svg))
-}
-
-/// Not supported on this platform yet: cross-compiling `ureq`'s TLS dep (`ring`) failed for
-/// macOS/Windows (#100), so `ureq` is Linux-only and this stub takes its place elsewhere.
-#[cfg(not(target_os = "linux"))]
-fn fetch_bytes(_url: &str) -> Result<(Vec<u8>, bool), RemoteImageError> {
-    Err(RemoteImageError::Fetch(
-        "remote images aren't supported on this platform yet (issue #100)".to_string(),
-    ))
 }
 
 /// Cache file for `url`, named by a hash (URL itself may be too long or hold chars a filename
