@@ -104,6 +104,24 @@ impl State {
                         appearance,
                     ));
                 }
+                if matches!(
+                    self.mode,
+                    Mode::Folder {
+                        selected: Some(_),
+                        ..
+                    }
+                ) {
+                    items = items
+                        .push(menu_divider(appearance))
+                        .push(menu_row_with_hover(
+                            "Print…",
+                            keymap::label_for(Command::Print, mac).as_deref(),
+                            false,
+                            Message::MenuAction(MenuAction::Print),
+                            Message::CloseRecentMenu,
+                            appearance,
+                        ));
+                }
                 items = items
                     .push(menu_divider(appearance))
                     .push(menu_row_with_hover(

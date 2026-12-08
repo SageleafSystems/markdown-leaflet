@@ -22,6 +22,7 @@ pub mod links;
 pub mod minimap;
 pub mod outline;
 pub mod paragraph;
+pub mod print;
 pub mod recent;
 pub mod remote_images;
 pub mod selection;

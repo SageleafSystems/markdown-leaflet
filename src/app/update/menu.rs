@@ -123,6 +123,7 @@ impl State {
                 self.edit_border.snap_to(0.0);
                 Task::none()
             }
+            MenuAction::Print => self.print_current_document(),
             MenuAction::ClearImageCache => self.clear_image_cache(),
             MenuAction::TogglePathInstall => {
                 self.toggle_path_install();

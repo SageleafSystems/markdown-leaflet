@@ -12,6 +12,8 @@ pub enum Command {
     OpenFile,
     OpenFolder,
     CloseCurrent,
+    /// Export the current document to PDF and hand it to the OS (TASK-023).
+    Print,
     Quit,
     FindInDocument,
     FindNext,
@@ -328,6 +330,13 @@ pub fn defaults() -> &'static [Binding] {
             Global,
             Group::Files,
             "Close current",
+        ),
+        binding(
+            Print,
+            Chord::primary(Char('p')).with_shift(),
+            Global,
+            Group::Files,
+            "Print",
         ),
         binding(Quit, Chord::primary(Char('q')), Global, Group::App, "Quit"),
         binding(
