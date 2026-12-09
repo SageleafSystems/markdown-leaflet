@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@sean'
 created_date: '2026-12-09T18:07:57Z'
-updated_date: '2026-12-09T18:54:37Z'
+updated_date: '2026-12-09T18:57:45Z'
 labels: []
 dependencies: []
 ordinal: 54000
@@ -98,4 +98,6 @@ Added theme::card_inner_border(c) = mix(c.border, c.surface, 0.45), and routed i
 - accent_card() GradientStyle::Border flat ring segments and the tint base (was raw c.border)
 - status_card() (git footer row) border mix base (was raw c.border before tinting toward the status color)
 Updated two accent_card gradient tests (border_style_ring_fades_to_accent_at_both_ends, opacity_scales_how_far_the_ring_leans_toward_the_accent) that asserted the literal old c.border value, to assert against card_inner_border(&c) instead -- the ring color legitimately changed.
+
+Round 6: screenshot showed the groove ring around the file nav card reading as one uniformly bright cyan-ish edge on Nightfall (dark theme) -- too bright. groove_colors() lighten amount for the outer/highlight ring was 0.32, pushing a dark surface quite far toward white; brought it down to 0.14 (shadow darken left close to where it was, 0.1 -> 0.12, for a touch more contrast against the now-dimmer highlight). Tried to grab a real screenshot to self-verify (grim: no screen-capture protocol in this headless compositor; import/X11: DISPLAY not reachable here) -- could not confirm visually in this job, numeric change only.
 <!-- SECTION:NOTES:END -->
