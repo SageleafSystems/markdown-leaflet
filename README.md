@@ -41,6 +41,13 @@ See [Installing](docs/INSTALLING.md) for command-line options, the `install.sh` 
 - Light/dark and several built-in themes, with colors and accent gradients configurable in `config.toml`.
 - A lightweight edit mode for `.md`/`.txt` files alongside the read-only preview.
 
+## Use cases
+
+- **Reading project docs without leaving your terminal flow.** Point it at a repo's `docs/` folder and browse READMEs, ADRs, or specs with outline navigation and full-text search, instead of opening each file in an editor tab.
+- **Browsing a personal notes vault.** Open a folder of linked Markdown notes (Obsidian-style or plain) and navigate by heading outline and folder search, with live reload as notes change.
+- **Quick-reading a cloned repo or downloaded changelog.** Open a single `.md` file fast, without spinning up a full IDE, to check a README or CHANGELOG before deciding whether to dig in.
+- **Reviewing and lightly editing notes in place.** Use the built-in edit mode for small fixes to `.md`/`.txt` files without switching tools.
+
 ## Documentation
 
 - [Usage](docs/USAGE.md) — keyboard shortcuts, text selection, and other behavior.
