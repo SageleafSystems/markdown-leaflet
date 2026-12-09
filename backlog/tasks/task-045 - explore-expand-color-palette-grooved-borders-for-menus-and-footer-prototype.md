@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@sean'
 created_date: '2026-12-09T18:07:57Z'
-updated_date: '2026-12-09T18:12:42Z'
+updated_date: '2026-12-09T18:25:45Z'
 labels: []
 dependencies: []
 ordinal: 54000
@@ -53,5 +53,27 @@ Remaining prototype tasks (keep current):
 - [ ] Extend groove framing to other chrome: toolbar panel, sidebar cards, dialogs -- once the look is approved
 - [ ] Consider adding explicit palette tokens (e.g. surface_popup, surface_footer) to Colors/ParsedPalette instead of deriving shades at paint time, if users should be able to override them per-theme
 - [ ] Re-check contrast/distinction across all 5 themes (Slate, Harbor, Nightfall, Linen, Paper), not just one dark + one light
+- [ ] Screenshot verification in light and dark themes (AC)
+
+Round 2, from feedback on the first prototype pass:
+- Groove rings had no radius of their own -> a square of flat color showed behind the rounded popup corners. groove_ring() now takes a radius and menu_list::menu_panel() nests the rings at radius+1/radius+2 so they stay concentric with the popup (MENU_POPUP_RADIUS=8).
+- Borders/rings read too light -> groove_colors() highlight/shadow offsets raised (0.12/0.18 -> 0.32/0.4) and the menu popup border itself now mixes toward black (0.25) instead of using the flat theme border color.
+- Not enough distinction from backgrounds -> menu_popup() background is now a subtle linear gradient (Radians(1.75), a slight off-vertical tilt), brightest at the center stop and dimmer at both edges, instead of a flat fill.
+- Hover bleed-through: mouse_area never captures CursorMoved (only presses), so hovering a menu item or the gaps between rows let the hover-triggered styles on whatever was rendered underneath keep updating. Added ui::hover_barrier::HoverBarrier, a small custom widget that passes events to its content and then unconditionally captures CursorMoved; wrapped the context menu/dropdown click-away backdrop in it (app/view/context_menu.rs) so no cursor move reaches the real content below while a menu is open.
+- View menu is too long/narrow for its own content (AppMenu::View crams visibility toggles, zoom, 5 theme choices, every font choice, an external-links toggle, one row per installed editor, and reload-theme into one flat 230px list) -- filed as its own follow-up, TASK-046 (depends on TASK-045), rather than growing this task scope.
+
+Remaining prototype tasks, updated (keep current):
+- [done] Distinguish menu/popup background shade from surrounding panel surface
+- [done] Distinguish footer background shade from surrounding panel background
+- [done] Prototype a 1px highlight/shadow groove frame on the shared menu_panel
+- [done] Fix square-corner artifact around the groove rings (now radius-matched/concentric)
+- [done] Strengthen groove/border contrast (raised offsets + darker popup border)
+- [done] Add a subtle center-bright angled gradient to the menu popup for more separation from backgrounds
+- [done] Stop hover state bleeding through the menu to layers below (new HoverBarrier widget)
+- [done] File the oversized View menu as its own follow-up (TASK-046), out of this tasks scope
+- [ ] Decide whether the gradient + groove combination is convincing enough as a direction, or needs another pass
+- [ ] Extend the approved framing to other chrome: toolbar panel, sidebar cards, dialogs
+- [ ] Consider explicit palette tokens (surface_popup, surface_footer) if users should override these per-theme
+- [ ] Re-check contrast/distinction across all 5 themes (Slate, Harbor, Nightfall, Linen, Paper)
 - [ ] Screenshot verification in light and dark themes (AC)
 <!-- SECTION:NOTES:END -->

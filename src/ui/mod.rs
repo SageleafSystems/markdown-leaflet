@@ -7,6 +7,7 @@ pub mod ellipsis_text;
 pub mod find_viewer;
 pub mod focus_watch;
 pub mod fonts;
+pub mod hover_barrier;
 pub mod icons;
 pub mod images;
 pub mod locate_heading;
