@@ -7,6 +7,7 @@
 | Open file                   | Ctrl/⌘ O                   |
 | Open folder                 | Ctrl/⌘ Shift O             |
 | Close current               | Ctrl/⌘ W                   |
+| Print                       | Ctrl/⌘ P                   |
 | Toggle Files sidebar        | Ctrl/⌘ B                   |
 | Toggle right gutter         | Ctrl/⌘ Alt B                |
 | Toggle minimap              | Ctrl/⌘ Shift M              |
@@ -16,7 +17,7 @@
 | Show Details                | Ctrl/⌘ Alt 2                |
 | Find in document            | Ctrl/⌘ F                   |
 | Next / previous match       | Ctrl/⌘ G / Ctrl/⌘ Shift G   |
-| Focus folder search         | Ctrl/⌘ P                    |
+| Focus folder search         | Ctrl/⌘ Shift F               |
 | Move through visible files  | ↑ / ↓                       |
 | Rename selected file or folder | F2                      |
 | Move selected file or folder to Trash | Delete or Ctrl/⌘ Backspace |

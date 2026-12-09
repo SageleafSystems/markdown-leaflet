@@ -333,7 +333,7 @@ pub fn defaults() -> &'static [Binding] {
         ),
         binding(
             Print,
-            Chord::primary(Char('p')).with_shift(),
+            Chord::primary(Char('p')),
             Global,
             Group::Files,
             "Print",
@@ -522,19 +522,12 @@ pub fn defaults() -> &'static [Binding] {
             Group::App,
             "Dismiss menu or dialog",
         ),
-        // Ctrl/⌘ P first, so it is the chord tooltips and the README show (issue #122);
-        // Ctrl/⌘ Shift F stays as an alias.
-        binding(
-            FocusFolderSearch,
-            Chord::primary(Char('p')),
-            Global,
-            Group::Files,
-            "Focus folder search",
-        ),
+        // Ctrl/⌘ P moved to Print (TASK-023); this keeps the Ctrl/⌘ Shift F alias it already
+        // had (issue #122) as its only chord.
         binding(
             FocusFolderSearch,
             Chord::primary(Char('f')).with_shift(),
-            View,
+            Global,
             Group::Files,
             "Focus folder search",
         ),
@@ -820,6 +813,7 @@ fn usage_doc_rows() -> Vec<(&'static str, String)> {
             "Close current",
             chord(Command::CloseCurrent).display_combined(),
         ),
+        ("Print", chord(Command::Print).display_combined()),
         (
             "Toggle Files sidebar",
             chord(Command::ToggleFiles).display_combined(),
@@ -1001,8 +995,22 @@ mod tests {
     }
 
     #[test]
-    fn primary_p_focuses_folder_search_from_every_mode() {
+    fn primary_p_prints_from_every_mode() {
         let chord = Chord::primary(KeyName::Char('p'));
+        for scopes in [
+            vec![Scope::Global],
+            vec![Scope::View, Scope::Global],
+            vec![Scope::Edit, Scope::View, Scope::Global],
+        ] {
+            assert_eq!(resolve(&scopes, chord), Some(Command::Print));
+        }
+        // The tooltip and README chord is the first binding.
+        assert_eq!(chord_for(Command::Print), Some(chord));
+    }
+
+    #[test]
+    fn primary_shift_f_focuses_folder_search_from_every_mode() {
+        let chord = Chord::primary(KeyName::Char('f')).with_shift();
         for scopes in [
             vec![Scope::Global],
             vec![Scope::View, Scope::Global],
@@ -1010,7 +1018,6 @@ mod tests {
         ] {
             assert_eq!(resolve(&scopes, chord), Some(Command::FocusFolderSearch));
         }
-        // The tooltip and README chord is the first binding.
         assert_eq!(chord_for(Command::FocusFolderSearch), Some(chord));
     }
 
