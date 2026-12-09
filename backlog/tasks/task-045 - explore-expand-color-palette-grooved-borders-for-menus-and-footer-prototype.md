@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@sean'
 created_date: '2026-12-09T18:07:57Z'
-updated_date: '2026-12-09T18:39:19Z'
+updated_date: '2026-12-09T18:47:09Z'
 labels: []
 dependencies: []
 ordinal: 54000
@@ -89,4 +89,6 @@ Remaining prototype tasks, updated (keep current):
 - [ ] Consider explicit palette tokens (surface_popup, surface_footer) if users should override these per-theme
 - [ ] Re-check contrast/distinction across all 5 themes (Slate, Harbor, Nightfall, Linen, Paper)
 - [ ] Screenshot verification in light and dark themes (AC)
+
+Round 4: the inner groove ring (the shadow one, sitting right against the panel own border) was darkened by as much as the outer highlight ring was lightened, so the two collapsed into one indistinct dark edge instead of reading as a bevel. groove_colors() now darkens the inner ring far less (0.4 -> 0.1) while keeping the outer highlight at 0.32, so the highlight stays the clearly visible edge and the inner ring is just a faint lift off the panel border.
 <!-- SECTION:NOTES:END -->

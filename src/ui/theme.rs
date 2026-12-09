@@ -952,8 +952,15 @@ pub fn menu_popup(appearance: Appearance) -> container::Style {
 /// true per-side bevel needs two nested 1px containers (one tinted with
 /// `highlight`, inset by one more with `shadow`) rather than a single
 /// `Border`; this just hands the caller the two colors to use for that.
+/// The outer (highlight) and inner (shadow) ring colors for a groove frame.
+/// The two are deliberately unbalanced: the highlight needs to read clearly
+/// against the window behind it, while the inner ring sits right against
+/// the panel's own border and only needs the faintest lift off it, or the
+/// two rings collapse into one even darker line instead of a bevel
+/// (TASK-045 feedback — the inner ring was darkened as much as the outer
+/// one was lightened, so neither read as distinct from the other).
 pub fn groove_colors(base: Color) -> (Color, Color) {
-    (lighten(base, 0.32), darken(base, 0.4))
+    (lighten(base, 0.32), darken(base, 0.1))
 }
 
 /// A plain 1px ring of `color`, rounded to `radius` so the ring's corners
