@@ -970,7 +970,7 @@ pub fn menu_popup(appearance: Appearance) -> container::Style {
 /// (TASK-045 feedback — the inner ring was darkened as much as the outer
 /// one was lightened, so neither read as distinct from the other).
 pub fn groove_colors(base: Color) -> (Color, Color) {
-    (lighten(base, 0.32), darken(base, 0.1))
+    (lighten(base, 0.14), darken(base, 0.12))
 }
 
 /// A plain 1px ring of `color`, rounded to `radius` so the ring's corners
