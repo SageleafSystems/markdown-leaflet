@@ -270,6 +270,15 @@ pub fn sidebar_well(_appearance: Appearance) -> container::Style {
     container::Style::default()
 }
 
+/// `c.border` softened toward `c.surface`, for a card's own inner border
+/// now that the groove frame around it (see [`groove_frame`]) carries the
+/// card's outer edge — the plain theme border read too strong right next
+/// to that outer ring, so the two competed instead of the groove alone
+/// drawing the eye (TASK-045 feedback).
+fn card_inner_border(c: &Colors) -> Color {
+    mix(c.border, c.surface, 0.45)
+}
+
 /// A rounded sidebar card inside a [`sidebar_well`], shared by the file
 /// list, outline, and document details.
 pub fn sidebar_card(appearance: Appearance) -> container::Style {
@@ -277,7 +286,7 @@ pub fn sidebar_card(appearance: Appearance) -> container::Style {
     container::Style {
         background: Some(Background::Color(c.surface)),
         border: Border {
-            color: c.border,
+            color: card_inner_border(&c),
             width: 1.0,
             radius: CARD_RADIUS.into(),
         },
@@ -339,11 +348,12 @@ pub fn accent_card(appearance: Appearance) -> container::Style {
             }
         }
         GradientStyle::Border => {
-            let tint = mix(c.border, c.accent, settings.opacity);
+            let flat = card_inner_border(&c);
+            let tint = mix(flat, c.accent, settings.opacity);
             let gradient = Linear::new(gradient_angle(settings))
                 .add_stop(0.0, tint)
-                .add_stop(ACCENT_RING_FLAT.0, c.border)
-                .add_stop(ACCENT_RING_FLAT.1, c.border)
+                .add_stop(ACCENT_RING_FLAT.0, flat)
+                .add_stop(ACCENT_RING_FLAT.1, flat)
                 .add_stop(1.0, tint);
             container::Style {
                 background: Some(Background::Gradient(Gradient::Linear(gradient))),
@@ -416,7 +426,7 @@ impl CardTint {
 /// state signal, so it does not gate whether git state is visible.
 pub fn status_card(appearance: Appearance, tint: CardTint) -> container::Style {
     let c = colors(appearance);
-    let border = mix(c.border, tint.color, STATUS_BORDER_MIX * tint.strength);
+    let border = mix(card_inner_border(&c), tint.color, STATUS_BORDER_MIX * tint.strength);
     let fill = mix(c.surface, tint.color, STATUS_FILL_MIX * tint.strength);
     let gradient = Linear::new(gradient_angle(appearance.gradient))
         .add_stop(0.0, c.surface)
@@ -1498,20 +1508,21 @@ mod accent_card_tests {
         for kind in KINDS {
             let a = appearance(kind, GradientConfig::DEFAULT);
             let c = colors(a);
+            let flat = card_inner_border(&c);
             let g = linear(accent_card(a));
             let stops: Vec<_> = g.stops.iter().flatten().collect();
             assert_eq!(stops.len(), 4, "{kind:?}");
             let (first, last) = (stops[0], stops[3]);
             assert_eq!((first.offset, last.offset), (0.0, 1.0));
             assert_eq!(first.color, last.color, "{kind:?}: ends match");
-            assert_ne!(first.color, c.border, "{kind:?}: ends are tinted");
-            assert_eq!(stops[1].color, c.border);
-            assert_eq!(stops[2].color, c.border);
+            assert_ne!(first.color, flat, "{kind:?}: ends are tinted");
+            assert_eq!(stops[1].color, flat);
+            assert_eq!(stops[2].color, flat);
             // The tint moves the border toward the accent, never past it.
             for (t, b, ac) in [
-                (first.color.r, c.border.r, c.accent.r),
-                (first.color.g, c.border.g, c.accent.g),
-                (first.color.b, c.border.b, c.accent.b),
+                (first.color.r, flat.r, c.accent.r),
+                (first.color.g, flat.g, c.accent.g),
+                (first.color.b, flat.b, c.accent.b),
             ] {
                 assert!(t >= b.min(ac) - 1e-4 && t <= b.max(ac) + 1e-4, "{kind:?}");
             }
@@ -1615,7 +1626,7 @@ mod accent_card_tests {
             linear(accent_card(a)).stops[0].unwrap().color
         };
         let c = colors(appearance(AppearanceKind::Slate, GradientConfig::DEFAULT));
-        assert_eq!(ends(0.0), c.border);
+        assert_eq!(ends(0.0), card_inner_border(&c));
         assert_eq!(
             ends(1.0),
             Color::from_rgb(c.accent.r, c.accent.g, c.accent.b)

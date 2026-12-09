@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@sean'
 created_date: '2026-12-09T18:07:57Z'
-updated_date: '2026-12-09T18:47:09Z'
+updated_date: '2026-12-09T18:54:37Z'
 labels: []
 dependencies: []
 ordinal: 54000
@@ -91,4 +91,11 @@ Remaining prototype tasks, updated (keep current):
 - [ ] Screenshot verification in light and dark themes (AC)
 
 Round 4: the inner groove ring (the shadow one, sitting right against the panel own border) was darkened by as much as the outer highlight ring was lightened, so the two collapsed into one indistinct dark edge instead of reading as a bevel. groove_colors() now darkens the inner ring far less (0.4 -> 0.1) while keeping the outer highlight at 0.32, so the highlight stays the clearly visible edge and the inner ring is just a faint lift off the panel border.
+
+Round 5: clarified feedback was about the gutter cards own inner border (the file nav/outline/details ring and the git footer cards stroke), not the groove ring between them -- that border used the plain theme c.border right next to the new outer groove, so the two competed instead of the groove alone drawing the eye.
+Added theme::card_inner_border(c) = mix(c.border, c.surface, 0.45), and routed it through:
+- sidebar_card() border (also used by accent_card() in GradientStyle::Fill via ..sidebar_card(appearance))
+- accent_card() GradientStyle::Border flat ring segments and the tint base (was raw c.border)
+- status_card() (git footer row) border mix base (was raw c.border before tinting toward the status color)
+Updated two accent_card gradient tests (border_style_ring_fades_to_accent_at_both_ends, opacity_scales_how_far_the_ring_leans_toward_the_accent) that asserted the literal old c.border value, to assert against card_inner_border(&c) instead -- the ring color legitimately changed.
 <!-- SECTION:NOTES:END -->
