@@ -133,11 +133,12 @@ pub(crate) fn menu_panel<'a>(
         .padding(spacing::menu::PANEL_PAD)
         .style(move |_| theme::menu_popup(appearance));
     let (highlight, shadow) = theme::groove_colors(theme::colors(appearance).surface);
+    let radius = theme::MENU_POPUP_RADIUS;
     container(
         container(panel)
             .padding(1)
-            .style(move |_| theme::groove_ring(shadow)),
+            .style(move |_| theme::groove_ring(shadow, radius + 1.0)),
     )
     .padding(1)
-    .style(move |_| theme::groove_ring(highlight))
+    .style(move |_| theme::groove_ring(highlight, radius + 2.0))
 }

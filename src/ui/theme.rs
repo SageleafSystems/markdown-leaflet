@@ -905,22 +905,34 @@ pub fn tooltip_panel(appearance: Appearance) -> container::Style {
     }
 }
 
+/// The menu popup's corner radius. [`MENU_GROOVE_WIDTH`] worth of radius is
+/// added per nested groove ring around it, so the rings stay concentric.
+pub const MENU_POPUP_RADIUS: f32 = 8.0;
+
 /// A menu/popup surface distinct from the card `surface` it floats above
 /// (TASK-045 — menus used `c.surface` directly, the same shade as the panels
-/// behind them, so a popup didn't read as a separate floating surface).
+/// behind them, so a popup didn't read as a separate floating surface). A
+/// subtle linear gradient, brightest at the center and tilted slightly off
+/// vertical, reads as more of a distinct floating panel than a flat fill.
 pub fn menu_popup(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
-    let popup = if is_dark(appearance) {
-        lighten(c.surface, 0.05)
+    let base = if is_dark(appearance) {
+        lighten(c.surface, 0.06)
     } else {
-        darken(c.surface, 0.03)
+        darken(c.surface, 0.04)
     };
+    let edge = darken(base, 0.05);
+    let bright = lighten(base, 0.08);
+    let gradient = Linear::new(Radians(1.75))
+        .add_stop(0.0, edge)
+        .add_stop(0.5, bright)
+        .add_stop(1.0, edge);
     container::Style {
-        background: Some(Background::Color(popup)),
+        background: Some(Background::Gradient(Gradient::Linear(gradient))),
         border: Border {
-            color: c.border,
+            color: mix(c.border, Color::BLACK, 0.25),
             width: 1.0,
-            radius: 8.0.into(),
+            radius: MENU_POPUP_RADIUS.into(),
         },
         shadow: iced::Shadow {
             color: Color {
@@ -941,14 +953,21 @@ pub fn menu_popup(appearance: Appearance) -> container::Style {
 /// `highlight`, inset by one more with `shadow`) rather than a single
 /// `Border`; this just hands the caller the two colors to use for that.
 pub fn groove_colors(base: Color) -> (Color, Color) {
-    (lighten(base, 0.12), darken(base, 0.18))
+    (lighten(base, 0.32), darken(base, 0.4))
 }
 
-/// A plain 1px ring of `color`, used to build up a groove/ridge frame from
-/// nested containers (see [`groove_colors`]).
-pub fn groove_ring(color: Color) -> container::Style {
+/// A plain 1px ring of `color`, rounded to `radius` so the ring's corners
+/// stay concentric with the panel it frames instead of showing a square
+/// behind rounded corners (TASK-045 feedback — the groove rings had no
+/// radius of their own, so a flat-cornered square of color peeked out
+/// around the popup's rounded corners).
+pub fn groove_ring(color: Color, radius: f32) -> container::Style {
     container::Style {
         background: Some(Background::Color(color)),
+        border: Border {
+            radius: radius.into(),
+            ..Border::default()
+        },
         ..container::Style::default()
     }
 }
