@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@sean'
 created_date: '2026-12-09T18:07:57Z'
-updated_date: '2026-12-09T18:25:45Z'
+updated_date: '2026-12-09T18:39:19Z'
 labels: []
 dependencies: []
 ordinal: 54000
@@ -73,6 +73,19 @@ Remaining prototype tasks, updated (keep current):
 - [done] File the oversized View menu as its own follow-up (TASK-046), out of this tasks scope
 - [ ] Decide whether the gradient + groove combination is convincing enough as a direction, or needs another pass
 - [ ] Extend the approved framing to other chrome: toolbar panel, sidebar cards, dialogs
+- [ ] Consider explicit palette tokens (surface_popup, surface_footer) if users should override these per-theme
+- [ ] Re-check contrast/distinction across all 5 themes (Slate, Harbor, Nightfall, Linen, Paper)
+- [ ] Screenshot verification in light and dark themes (AC)
+
+Round 3: extended the groove ring to the gutter cards, per feedback ("same border treatment ... on the cards with rounded borders in the left/right gutters").
+- Factored the menu popup groove nesting into a shared theme::groove_frame(content, base, inner_radius) helper (was menu_list-only code); menu_list::menu_panel() now calls it instead of duplicating the two-container nesting.
+- Exposed theme::CARD_RADIUS (was a private const) so gutters.rs can pass it to groove_frame.
+- gutters.rs::ring_card() wraps both CardSkin::Accent (file nav/outline/details) and CardSkin::Status (git status footer card) in the same groove_frame, derived from the plain surface color so the frame stays consistent regardless of a status cards tint.
+
+Remaining prototype tasks, updated (keep current):
+- [done] Extend the approved groove-ring framing to the gutter cards (file nav, outline, details, git status footer)
+- [ ] Decide whether the gradient + groove combination (menus) and plain groove (cards) are convincing enough as a direction, or need another pass
+- [ ] Extend further to toolbar panel / dialogs if the look is approved
 - [ ] Consider explicit palette tokens (surface_popup, surface_footer) if users should override these per-theme
 - [ ] Re-check contrast/distinction across all 5 themes (Slate, Harbor, Nightfall, Linen, Paper)
 - [ ] Screenshot verification in light and dark themes (AC)
