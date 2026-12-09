@@ -12,7 +12,7 @@ use crate::config::{
 };
 use iced::gradient::Linear;
 use iced::widget::{button, container, text_editor};
-use iced::{Background, Border, Color, Gradient, Radians};
+use iced::{Background, Border, Color, Element, Gradient, Radians};
 
 /// Which palette is active. Detected once at launch from the
 /// OS setting (see `app::detect_appearance`); the app does not currently
@@ -299,7 +299,7 @@ const ACCENT_FILL_MIX_PER_OPACITY: f32 = 0.2;
 const ACCENT_RING_FLAT: (f32, f32) = (0.35, 0.65);
 
 /// The card's corner radius.
-const CARD_RADIUS: f32 = 10.0;
+pub const CARD_RADIUS: f32 = 10.0;
 
 /// The card's border width, and so the ring's thickness.
 const CARD_BORDER: f32 = 1.0;
@@ -970,6 +970,26 @@ pub fn groove_ring(color: Color, radius: f32) -> container::Style {
         },
         ..container::Style::default()
     }
+}
+
+/// Wraps `content` — already drawn with a rounded corner of `inner_radius`
+/// — in two concentric 1px rings: a lighter highlight just outside it, and
+/// a darker shadow between the two, for the beveled "groove" look shared by
+/// menu popups ([`menu_panel`](crate::app::view::menu_list::menu_panel))
+/// and gutter cards (TASK-045 design polish).
+pub fn groove_frame<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    base: Color,
+    inner_radius: f32,
+) -> container::Container<'a, Message> {
+    let (highlight, shadow) = groove_colors(base);
+    container(
+        container(content)
+            .padding(1)
+            .style(move |_| groove_ring(shadow, inner_radius + 1.0)),
+    )
+    .padding(1)
+    .style(move |_| groove_ring(highlight, inner_radius + 2.0))
 }
 
 pub fn menu_item(appearance: Appearance) -> impl Fn(&iced::Theme, button::Status) -> button::Style {

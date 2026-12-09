@@ -278,27 +278,44 @@ fn ring_card<'a>(
             .padding(content_pad)
             .into(),
     };
+    // Both skins get the same 1px highlight/shadow groove frame around their rounded corners
+    // as the menu popups (TASK-045 design polish): a lighter ring just outside the card's own
+    // border, a darker one between the two, derived from the plain surface color so it stays
+    // consistent regardless of a status card's tint.
+    let base = theme::colors(appearance).surface;
     match skin {
         // The accent gradient is a ring: an outer container that paints it, padded by the
         // ring's thickness, around the flat-filled card.
-        CardSkin::Accent => container(
-            container(inner)
-                .width(Fill)
-                .height(content_height)
-                .style(move |_| theme::accent_card_inner(appearance)),
+        CardSkin::Accent => theme::groove_frame(
+            container(
+                container(inner)
+                    .width(Fill)
+                    .height(content_height)
+                    .style(move |_| theme::accent_card_inner(appearance)),
+            )
+            .width(width)
+            .height(content_height)
+            .padding(theme::accent_card_ring(appearance))
+            .style(move |_| theme::accent_card(appearance)),
+            base,
+            theme::CARD_RADIUS,
         )
         .width(width)
         .height(content_height)
-        .padding(theme::accent_card_ring(appearance))
-        .style(move |_| theme::accent_card(appearance))
         .into(),
         // A status card paints its border, fill and glow together in one container — there is
         // no separate ring to inset from, since its color is not the decorative accent.
-        CardSkin::Status(tint) => container(inner)
-            .width(width)
-            .height(content_height)
-            .style(move |_| theme::status_card(appearance, tint))
-            .into(),
+        CardSkin::Status(tint) => theme::groove_frame(
+            container(inner)
+                .width(width)
+                .height(content_height)
+                .style(move |_| theme::status_card(appearance, tint)),
+            base,
+            theme::CARD_RADIUS,
+        )
+        .width(width)
+        .height(content_height)
+        .into(),
     }
 }
 
