@@ -483,16 +483,18 @@ pub fn resize_handle(appearance: Appearance, opacity: f32) -> container::Style {
     }
 }
 
-/// A quiet footer surface, between the window background and the card surface.
+/// A footer surface distinct from both the window background and the card
+/// surface: pushed further from `background` than the old 0.7/0.3 blend
+/// (TASK-045 — the footer read as the same shade as the panels above it).
 pub fn footer_panel(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
+    let away = if is_dark(appearance) {
+        lighten(c.background, 0.07)
+    } else {
+        darken(c.background, 0.05)
+    };
     container::Style {
-        background: Some(Background::Color(Color {
-            r: c.background.r * 0.7 + c.surface.r * 0.3,
-            g: c.background.g * 0.7 + c.surface.g * 0.3,
-            b: c.background.b * 0.7 + c.surface.b * 0.3,
-            a: 1.0,
-        })),
+        background: Some(Background::Color(away)),
         ..container::Style::default()
     }
 }
@@ -903,10 +905,18 @@ pub fn tooltip_panel(appearance: Appearance) -> container::Style {
     }
 }
 
+/// A menu/popup surface distinct from the card `surface` it floats above
+/// (TASK-045 — menus used `c.surface` directly, the same shade as the panels
+/// behind them, so a popup didn't read as a separate floating surface).
 pub fn menu_popup(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
+    let popup = if is_dark(appearance) {
+        lighten(c.surface, 0.05)
+    } else {
+        darken(c.surface, 0.03)
+    };
     container::Style {
-        background: Some(Background::Color(c.surface)),
+        background: Some(Background::Color(popup)),
         border: Border {
             color: c.border,
             width: 1.0,
@@ -920,6 +930,25 @@ pub fn menu_popup(appearance: Appearance) -> container::Style {
             offset: iced::Vector::new(0.0, 6.0),
             blur_radius: 16.0,
         },
+        ..container::Style::default()
+    }
+}
+
+/// A pair of 1px edge colors for a beveled "groove"/"ridge" frame: a lighter
+/// highlight and a darker shadow, blended off `base`. Prototype for
+/// TASK-045 — iced's [`Border`] takes one color for all four sides, so a
+/// true per-side bevel needs two nested 1px containers (one tinted with
+/// `highlight`, inset by one more with `shadow`) rather than a single
+/// `Border`; this just hands the caller the two colors to use for that.
+pub fn groove_colors(base: Color) -> (Color, Color) {
+    (lighten(base, 0.12), darken(base, 0.18))
+}
+
+/// A plain 1px ring of `color`, used to build up a groove/ridge frame from
+/// nested containers (see [`groove_colors`]).
+pub fn groove_ring(color: Color) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(color)),
         ..container::Style::default()
     }
 }

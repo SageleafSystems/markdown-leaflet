@@ -120,13 +120,24 @@ pub(crate) fn menu_divider(appearance: Appearance) -> Element<'static, Message> 
     .into()
 }
 
-/// The rounded, shadowed panel a menu's rows sit in.
+/// The rounded, shadowed panel a menu's rows sit in, framed by a 1px
+/// highlight-over-shadow "groove" ring (TASK-045 prototype: a beveled edge
+/// between the popup and the window behind it, distinct from the plain
+/// single-color border other panels use).
 pub(crate) fn menu_panel<'a>(
     items: impl Into<Element<'a, Message>>,
     appearance: Appearance,
 ) -> container::Container<'a, Message> {
-    container(items)
+    let panel = container(items)
         .width(iced::Length::Fixed(MENU_WIDTH))
         .padding(spacing::menu::PANEL_PAD)
-        .style(move |_| theme::menu_popup(appearance))
+        .style(move |_| theme::menu_popup(appearance));
+    let (highlight, shadow) = theme::groove_colors(theme::colors(appearance).surface);
+    container(
+        container(panel)
+            .padding(1)
+            .style(move |_| theme::groove_ring(shadow)),
+    )
+    .padding(1)
+    .style(move |_| theme::groove_ring(highlight))
 }
