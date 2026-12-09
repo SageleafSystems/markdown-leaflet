@@ -24,6 +24,7 @@ mod minimap;
 mod navigation;
 mod new_item;
 mod notifications;
+mod print;
 mod selection;
 mod tasks;
 

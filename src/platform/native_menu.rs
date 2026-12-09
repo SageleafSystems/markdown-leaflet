@@ -150,6 +150,8 @@ pub fn install(recents: &[RecentItem]) {
             Command::CloseCurrent,
         ))?;
         file.append(&PredefinedMenuItem::separator())?;
+        file.append(&item_for("print", "Print…", Command::Print))?;
+        file.append(&PredefinedMenuItem::separator())?;
         file.append(&item("clear_image_cache", "Clear Image Cache"))?;
         menu.append(&file)?;
 
@@ -291,6 +293,7 @@ pub fn next_action(recents: &[RecentItem]) -> Option<MenuAction> {
         "open_file" => MenuAction::OpenFile,
         "open_folder" => MenuAction::OpenFolder,
         "close_current" => MenuAction::CloseCurrent,
+        "print" => MenuAction::Print,
         "clear_image_cache" => MenuAction::ClearImageCache,
         "show_files" => MenuAction::ShowFiles,
         "show_outline" => MenuAction::ShowOutline,

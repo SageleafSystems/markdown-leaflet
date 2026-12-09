@@ -13,6 +13,8 @@ pub enum MenuAction {
     OpenFolder,
     Recent(RecentItem),
     CloseCurrent,
+    /// Export the current document to PDF and hand it to the OS (TASK-023).
+    Print,
     /// Deletes the on-disk cache of fetched remote images and refetches whatever's showing
     /// (issue #30 follow-up).
     ClearImageCache,
@@ -47,6 +49,7 @@ impl std::fmt::Display for MenuAction {
             Self::OpenFolder => "Open Folder…",
             Self::Recent(item) => return f.write_str(&item.compact_label()),
             Self::CloseCurrent => "Close Current",
+            Self::Print => "Print…",
             Self::ClearImageCache => "Clear Image Cache",
             Self::TogglePathInstall => "Add to PATH",
             Self::ShowFiles => "Show Files",

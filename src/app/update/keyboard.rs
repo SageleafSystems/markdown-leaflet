@@ -126,6 +126,7 @@ impl State {
                 Task::perform(pick_folder(self.config.clone()), Message::FolderOpened)
             }
             Command::CloseCurrent => self.update(Message::MenuAction(MenuAction::CloseCurrent)),
+            Command::Print => self.update(Message::MenuAction(MenuAction::Print)),
             Command::Quit => self
                 .guard_dirty_action(PendingDiscard::Quit)
                 .unwrap_or_else(iced::exit),
