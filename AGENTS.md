@@ -4,6 +4,13 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) when changing behavior or addi
 
 For each code change, run `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked`. When changing `cfg`-gated or platform-specific code, also run `scripts/check-platforms.sh`, which lints the macOS, Linux and Windows targets. Record the OS and manual steps for visible behavior; automated tests do not validate the desktop appearance.
 
+## Screenshots
+
+To check visible behavior, capture a screenshot instead of describing it.
+
+- **Linux**: `scripts/screenshot.sh <out.png>`. Runs the app headlessly in a Podman container (see the script's own comments for why — GNOME's screenshot APIs refuse non-interactive callers, and a nested compositor run directly on the host can disrupt the real session).
+- **macOS**: not yet available.
+
 ## Issues
 
 This repo tracks work as Backlog.md tasks (see `CLAUDE.md`), not GitHub or Gitea issues; Open
