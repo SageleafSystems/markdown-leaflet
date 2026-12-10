@@ -7,9 +7,11 @@ status: In Progress
 assignee:
   - '@sean'
 created_date: '2026-12-09T18:07:57Z'
-updated_date: '2026-12-09T18:57:45Z'
+updated_date: '2026-12-10T08:16:59Z'
 labels: []
 dependencies: []
+documentation:
+  - doc-002
 ordinal: 54000
 ---
 
