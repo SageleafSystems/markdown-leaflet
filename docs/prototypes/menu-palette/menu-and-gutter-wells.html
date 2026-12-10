@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Menu & gutter palette</title>
+<meta name="claude:search" content="Windowing-element style prototype for Markdown Leaflet: context menus and panel gutter borders, in light and dark themes, side by side. Shows menu rows, icons, separators, a destructive item and a bordered card gutter. Resembles macOS context menus and a soft SaaS sidebar.">
+<style>
+  /*
+    Tokens pulled from two references:
+    - macOS Mojave context menu: vibrancy blur, hairline inner border, soft
+      outer shadow, blue selection highlight, red destructive row.
+    - Hugeicons sidebar comp: soft neutral canvas, rounded 14px corners,
+      green accent pill, faint 1px separators, grey icon/label rows.
+    Light and dark share the same structure; only the tokens flip.
+  */
+  :root {
+    --canvas: #e3e7ed;
+    --canvas-grain: radial-gradient(circle at 20% 15%, rgba(255,255,255,0.8), transparent 45%),
+                     radial-gradient(circle at 85% 20%, rgba(47,158,88,0.25), transparent 40%),
+                     radial-gradient(circle at 75% 90%, rgba(15,23,42,0.1), transparent 45%),
+                     radial-gradient(circle at 10% 85%, rgba(80,120,255,0.12), transparent 40%);
+    --surface-top: rgba(255, 255, 255, 0.55);
+    --surface-bottom: rgba(255, 255, 255, 0.28);
+    --surface-solid: #ffffff;
+    --border: rgba(15, 23, 42, 0.14);
+    --border-strong: rgba(15, 23, 42, 0.22);
+    --bevel-hi: rgba(255, 255, 255, 0.85);
+    --bevel-lo: rgba(15, 23, 42, 0.1);
+    --text: #1b1f27;
+    --text-muted: #6b7280;
+    --text-faint: #9aa1ad;
+    --accent: #2f9e58;
+    --accent-strong: #248a4a;
+    --accent-contrast: #ffffff;
+    --hover: rgba(47, 158, 88, 0.12);
+    --selected: rgba(47, 158, 88, 0.18);
+    --destructive: #e5484d;
+    --destructive-hover: rgba(229, 72, 77, 0.1);
+    --separator: rgba(15, 23, 42, 0.1);
+    --shadow: 0 30px 60px -16px rgba(15, 23, 42, 0.35), 0 10px 20px -8px rgba(15, 23, 42, 0.18), 0 1px 0 rgba(255, 255, 255, 0.6);
+    --groove-a: rgba(15, 23, 42, 0.22);
+    --groove-b: rgba(255, 255, 255, 0.9);
+    --groove-shadow: rgba(15, 23, 42, 0.12);
+    --chip-top: #ffffff;
+    --chip-bottom: #fbfbfc;
+    --chip-border: rgba(15, 23, 42, 0.08);
+    --well-bg: rgba(15, 23, 42, 0.035);
+    --well-shadow-dark: rgba(15, 23, 42, 0.14);
+    --well-shadow-light: rgba(255, 255, 255, 0.85);
+    --rail-top: rgba(255, 255, 255, 0.85);
+    --rail-bottom: rgba(246, 247, 249, 0.55);
+    --panel-top-edge: rgba(255, 255, 255, 0.9);
+    --radius: 14px;
+    --radius-sm: 9px;
+    --font-display: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-body: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --canvas: #0f1013;
+    --canvas-grain: radial-gradient(circle at 20% 15%, rgba(255,255,255,0.08), transparent 45%),
+                     radial-gradient(circle at 85% 20%, rgba(61,220,132,0.18), transparent 40%),
+                     radial-gradient(circle at 75% 90%, rgba(0,0,0,0.6), transparent 45%),
+                     radial-gradient(circle at 10% 85%, rgba(80,120,255,0.1), transparent 40%);
+    --surface-top: rgba(54, 56, 64, 0.5);
+    --surface-bottom: rgba(28, 29, 34, 0.32);
+    --surface-solid: #1c1e24;
+    --border: rgba(0, 0, 0, 0.6);
+    --border-strong: rgba(255, 255, 255, 0.18);
+    --bevel-hi: rgba(255, 255, 255, 0.14);
+    --bevel-lo: rgba(0, 0, 0, 0.55);
+    --text: #f3f4f6;
+    --text-muted: #9a9fab;
+    --text-faint: #6b7078;
+    --accent: #3ddc84;
+    --accent-strong: #2fc470;
+    --accent-contrast: #0c1410;
+    --hover: rgba(61, 220, 132, 0.16);
+    --selected: rgba(61, 220, 132, 0.22);
+    --destructive: #ff6b6b;
+    --destructive-hover: rgba(255, 107, 107, 0.16);
+    --separator: rgba(255, 255, 255, 0.09);
+    --shadow: 0 32px 64px -16px rgba(0, 0, 0, 0.7), 0 10px 24px -8px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.05);
+    --groove-a: rgba(0, 0, 0, 0.6);
+    --groove-b: rgba(255, 255, 255, 0.1);
+    --groove-shadow: rgba(0, 0, 0, 0.5);
+    --chip-top: #34363e;
+    --chip-bottom: #2a2c33;
+    --chip-border: rgba(255, 255, 255, 0.1);
+    --well-bg: rgba(0, 0, 0, 0.35);
+    --well-shadow-dark: rgba(0, 0, 0, 0.6);
+    --well-shadow-light: rgba(255, 255, 255, 0.06);
+    --rail-top: rgba(44, 46, 53, 0.65);
+    --rail-bottom: rgba(34, 34, 40, 0.4);
+    --panel-top-edge: rgba(255, 255, 255, 0.12);
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--canvas);
+    font-family: var(--font-body);
+    color: var(--text);
+  }
+
+  body {
+    padding: 48px 24px 64px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 36px;
+  }
+
+  h1 {
+    font-family: var(--font-display);
+    font-size: 1.5rem;
+    font-weight: 650;
+    margin: 0;
+    text-wrap: balance;
+  }
+
+  .intro {
+    max-width: 640px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 0.95rem;
+    line-height: 1.5;
+    margin: 0;
+  }
+
+  .toggle-row {
+    display: flex;
+    gap: 8px;
+    padding: 4px;
+    background: var(--surface-solid);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+  }
+
+  .toggle-row button {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font: inherit;
+    font-weight: 600;
+    font-size: 0.85rem;
+    padding: 8px 18px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  .toggle-row button[aria-pressed="true"] {
+    background: var(--accent);
+    color: var(--accent-contrast);
+  }
+
+  .stage {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(280px, 1fr));
+    gap: 32px;
+    width: 100%;
+    max-width: 920px;
+  }
+
+  @media (max-width: 680px) {
+    .stage { grid-template-columns: 1fr; }
+  }
+
+  .pane {
+    background: var(--canvas);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 36px 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 28px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .pane::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--canvas-grain);
+    pointer-events: none;
+  }
+
+  .pane-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+  }
+
+  /* ---------- Context menu ---------- */
+
+  .menu {
+    width: 240px;
+    background: linear-gradient(165deg, var(--surface-top), var(--surface-bottom));
+    backdrop-filter: blur(40px) saturate(2.4) brightness(1.1);
+    -webkit-backdrop-filter: blur(40px) saturate(2.4) brightness(1.1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow:
+      inset 0 1px 0 var(--bevel-hi),
+      inset 0 -1px 0 var(--bevel-lo),
+      inset 1px 0 0 var(--bevel-hi),
+      inset -1px 0 0 var(--bevel-lo),
+      var(--shadow);
+    padding: 6px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .menu::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(165deg, var(--bevel-hi), transparent 35%, transparent 65%, var(--bevel-lo));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    opacity: 0.9;
+    pointer-events: none;
+  }
+
+  .menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: var(--radius-sm);
+    font-size: 0.86rem;
+    color: var(--text);
+    cursor: default;
+    user-select: none;
+  }
+
+  .menu-item .icon {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    color: var(--text-muted);
+  }
+
+  .menu-item:hover {
+    background: var(--selected);
+  }
+
+  /* The selected row in the reference isn't a flat tint — it's a raised
+     chip: its own border, a soft shadow beneath it, and a bright hairline
+     along the top where it catches light. */
+  .menu-item.is-selected {
+    background: linear-gradient(180deg, var(--chip-top), var(--chip-bottom));
+    border: 1px solid var(--chip-border);
+    box-shadow:
+      inset 0 1px 0 var(--bevel-hi),
+      0 1px 2px rgba(15, 23, 42, 0.05),
+      0 6px 14px -8px rgba(15, 23, 42, 0.25);
+    margin: 0 -1px;
+  }
+
+  .menu-item.is-selected .icon { color: var(--text); }
+
+  .menu-item .shortcut {
+    margin-left: auto;
+    font-size: 0.74rem;
+    color: var(--text-faint);
+  }
+
+  .menu-item.is-destructive {
+    color: var(--destructive);
+  }
+
+  .menu-item.is-destructive .icon { color: var(--destructive); }
+
+  .menu-item.is-destructive:hover {
+    background: var(--destructive-hover);
+  }
+
+  .menu-separator {
+    height: 1px;
+    margin: 5px 6px;
+    background: var(--separator);
+  }
+
+  /* ---------- Panel with a recessed gutter (well) ---------- */
+
+  .card-group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-items: center;
+    width: 100%;
+  }
+
+  .card-caption {
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--text-faint);
+  }
+
+  /* The outer panel: a near-white surface whose only edge definition is a
+     hairline catching light along its top — no border elsewhere. */
+  .panel {
+    width: 100%;
+    max-width: 280px;
+    min-height: 150px;
+    background: linear-gradient(180deg, var(--surface-top), var(--surface-bottom));
+    backdrop-filter: blur(28px) saturate(1.8);
+    -webkit-backdrop-filter: blur(28px) saturate(1.8);
+    border-radius: 18px;
+    box-shadow:
+      inset 0 1px 0 var(--panel-top-edge),
+      0 1px 2px rgba(15, 23, 42, 0.06),
+      0 16px 32px -16px rgba(15, 23, 42, 0.3);
+    display: flex;
+    gap: 10px;
+    padding: 10px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .panel-body {
+    flex: 1;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  /* The gutter/well: a shallow recess carved into the panel — background
+     a touch darker than the panel, with an inset shadow on the edge
+     facing the light and an inset highlight on the edge facing away, so
+     it reads as a trench rather than a stripe. A narrow rail of controls
+     floats inside it, raised, with its own light top edge and shadow. */
+  .well {
+    width: 44px;
+    flex-shrink: 0;
+    border-radius: 12px;
+    background: var(--well-bg);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow:
+      inset 1px 1px 2px var(--well-shadow-dark),
+      inset -1px -1px 1px var(--well-shadow-light);
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .rail-item {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+    background: transparent;
+  }
+
+  .rail-item.is-active {
+    background: linear-gradient(180deg, var(--accent), var(--accent-strong));
+    color: var(--accent-contrast);
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,0.35),
+      0 4px 10px -3px rgba(47, 158, 88, 0.6);
+  }
+
+  .rail-item.is-raised {
+    background: linear-gradient(180deg, var(--rail-top), var(--rail-bottom));
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    color: var(--text);
+    box-shadow:
+      inset 0 1px 0 var(--bevel-hi),
+      0 1px 2px rgba(15, 23, 42, 0.12);
+  }
+
+  .rail-item svg { width: 16px; height: 16px; }
+
+  .panel-title {
+    font-size: 0.92rem;
+    font-weight: 650;
+  }
+
+  .panel-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    padding: 6px 8px;
+    margin: 0 -8px;
+    border-radius: 8px;
+  }
+
+  .panel-row.is-active {
+    background: linear-gradient(180deg, var(--chip-top), var(--chip-bottom));
+    border: 1px solid var(--chip-border);
+    color: var(--text);
+    box-shadow: inset 0 1px 0 var(--bevel-hi), 0 2px 6px -3px rgba(15, 23, 42, 0.3);
+  }
+
+  .panel-row .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex-shrink: 0;
+  }
+
+  .panel-divider {
+    height: 1px;
+    background: var(--separator);
+    margin: 2px -8px;
+  }
+</style>
+</head>
+<body>
+  <h1>Menu &amp; gutter palette prototype</h1>
+  <p class="intro">
+    Isolated windowing elements only — context menu and panel-gutter borders —
+    so the aesthetic can be tuned here before touching the real app.
+    Tokens pull from the macOS vibrancy menu (blur, hairline border, blue
+    selection) and the Hugeicons sidebar comp (soft rounded surfaces, green
+    accent, grooved dividers).
+  </p>
+
+  <div class="toggle-row" role="group" aria-label="Theme">
+    <button type="button" data-theme-btn="light" aria-pressed="true">Light</button>
+    <button type="button" data-theme-btn="dark" aria-pressed="false">Dark</button>
+    <button type="button" data-theme-btn="both" aria-pressed="false">Both</button>
+  </div>
+
+  <div class="stage" id="stage">
+    <div class="pane" data-pane="light" data-theme="light">
+      <span class="pane-label">Light</span>
+      <div class="menu">
+        <div class="menu-item">
+          <svg class="icon" viewBox="0 0 16 16" fill="none"><path d="M3 4h10M3 8h10M3 12h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+          Open
+        </div>
+        <div class="menu-item">
+          <svg class="icon" viewBox="0 0 16 16" fill="none"><rect x="3" y="3" width="10" height="10" rx="2" stroke="currentColor" stroke-width="1.4"/></svg>
+          Rename
+          <span class="shortcut">⌘R</span>
+        </div>
+        <div class="menu-item is-selected">
+          <svg class="icon" viewBox="0 0 16 16" fill="none"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+          Duplicate
+        </div>
+        <div class="menu-separator"></div>
+        <div class="menu-item">
+          <svg class="icon" viewBox="0 0 16 16" fill="none"><path d="M8 2v8m0 0l-3-3m3 3l3-3M3 13h10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Export…
+        </div>
+        <div class="menu-separator"></div>
+        <div class="menu-item is-destructive">
+          <svg class="icon" viewBox="0 0 16 16" fill="none"><path d="M4 5h8M6.5 5V3.5h3V5M5 5l.5 8h5l.5-8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Move to Trash
+        </div>
+      </div>
+
+      <div class="card-group">
+        <span class="card-caption">LEFT WELL</span>
+        <div class="panel">
+          <div class="well">
+            <div class="rail-item is-active">
+              <svg viewBox="0 0 16 16" fill="none"><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </div>
+            <div class="rail-item is-raised">
+              <svg viewBox="0 0 16 16" fill="none"><rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/></svg>
+            </div>
+            <div class="rail-item">
+              <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="1.2"/></svg>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="panel-title">Outline</div>
+            <div class="panel-row is-active"><span class="dot"></span>Introduction</div>
+            <div class="panel-row">Chapter 1</div>
+            <div class="panel-divider"></div>
+            <div class="panel-row">Chapter 2</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card-group">
+        <span class="card-caption">RIGHT WELL</span>
+        <div class="panel">
+          <div class="panel-body">
+            <div class="panel-title">Outline</div>
+            <div class="panel-row is-active"><span class="dot"></span>Introduction</div>
+            <div class="panel-row">Chapter 1</div>
+            <div class="panel-divider"></div>
+            <div class="panel-row">Chapter 2</div>
+          </div>
+          <div class="well">
+            <div class="rail-item is-active">
+              <svg viewBox="0 0 16 16" fill="none"><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </div>
+            <div class="rail-item is-raised">
+              <svg viewBox="0 0 16 16" fill="none"><rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/></svg>
+            </div>
+            <div class="rail-item">
+              <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="1.2"/></svg>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card-group">
+        <span class="card-caption">BOTH WELLS</span>
+        <div class="panel">
+          <div class="well">
+            <div class="rail-item is-active">
+              <svg viewBox="0 0 16 16" fill="none"><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </div>
+            <div class="rail-item is-raised">
+              <svg viewBox="0 0 16 16" fill="none"><rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/></svg>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="panel-title">Outline</div>
+            <div class="panel-row is-active"><span class="dot"></span>Introduction</div>
+            <div class="panel-row">Chapter 1</div>
+          </div>
+          <div class="well">
+            <div class="rail-item is-raised">
+              <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="1.2"/></svg>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pane" data-pane="dark" data-theme="dark">
+      <span class="pane-label">Dark</span>
+      <div class="menu">
+        <div class="menu-item">
+          <svg class="icon" viewBox="0 0 16 16" fill="none"><path d="M3 4h10M3 8h10M3 12h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+          Open
+        </div>
+        <div class="menu-item">
+          <svg class="icon" viewBox="0 0 16 16" fill="none"><rect x="3" y="3" width="10" height="10" rx="2" stroke="currentColor" stroke-width="1.4"/></svg>
+          Rename
+          <span class="shortcut">⌘R</span>
+        </div>
+        <div class="menu-item is-selected">
+          <svg class="icon" viewBox="0 0 16 16" fill="none"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+          Duplicate
+        </div>
+        <div class="menu-separator"></div>
+        <div class="menu-item">
+          <svg class="icon" viewBox="0 0 16 16" fill="none"><path d="M8 2v8m0 0l-3-3m3 3l3-3M3 13h10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Export…
+        </div>
+        <div class="menu-separator"></div>
+        <div class="menu-item is-destructive">
+          <svg class="icon" viewBox="0 0 16 16" fill="none"><path d="M4 5h8M6.5 5V3.5h3V5M5 5l.5 8h5l.5-8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Move to Trash
+        </div>
+      </div>
+
+      <div class="card-group">
+        <span class="card-caption">LEFT WELL</span>
+        <div class="panel">
+          <div class="well">
+            <div class="rail-item is-active">
+              <svg viewBox="0 0 16 16" fill="none"><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </div>
+            <div class="rail-item is-raised">
+              <svg viewBox="0 0 16 16" fill="none"><rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/></svg>
+            </div>
+            <div class="rail-item">
+              <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="1.2"/></svg>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="panel-title">Outline</div>
+            <div class="panel-row is-active"><span class="dot"></span>Introduction</div>
+            <div class="panel-row">Chapter 1</div>
+            <div class="panel-divider"></div>
+            <div class="panel-row">Chapter 2</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card-group">
+        <span class="card-caption">RIGHT WELL</span>
+        <div class="panel">
+          <div class="panel-body">
+            <div class="panel-title">Outline</div>
+            <div class="panel-row is-active"><span class="dot"></span>Introduction</div>
+            <div class="panel-row">Chapter 1</div>
+            <div class="panel-divider"></div>
+            <div class="panel-row">Chapter 2</div>
+          </div>
+          <div class="well">
+            <div class="rail-item is-active">
+              <svg viewBox="0 0 16 16" fill="none"><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </div>
+            <div class="rail-item is-raised">
+              <svg viewBox="0 0 16 16" fill="none"><rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/></svg>
+            </div>
+            <div class="rail-item">
+              <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="1.2"/></svg>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card-group">
+        <span class="card-caption">BOTH WELLS</span>
+        <div class="panel">
+          <div class="well">
+            <div class="rail-item is-active">
+              <svg viewBox="0 0 16 16" fill="none"><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </div>
+            <div class="rail-item is-raised">
+              <svg viewBox="0 0 16 16" fill="none"><rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/></svg>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="panel-title">Outline</div>
+            <div class="panel-row is-active"><span class="dot"></span>Introduction</div>
+            <div class="panel-row">Chapter 1</div>
+          </div>
+          <div class="well">
+            <div class="rail-item is-raised">
+              <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4"/><path d="M8 2v12M2 8h12" stroke="currentColor" stroke-width="1.2"/></svg>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const stage = document.getElementById('stage');
+    const panes = Array.from(stage.querySelectorAll('.pane'));
+    const buttons = Array.from(document.querySelectorAll('[data-theme-btn]'));
+
+    function setMode(mode) {
+      buttons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeBtn === mode)));
+      if (mode === 'both') {
+        panes.forEach(p => p.style.display = '');
+        stage.style.gridTemplateColumns = '';
+      } else {
+        panes.forEach(p => {
+          p.style.display = p.dataset.pane === mode ? '' : 'none';
+        });
+        stage.style.gridTemplateColumns = '1fr';
+        stage.style.maxWidth = '420px';
+      }
+      if (mode === 'both') stage.style.maxWidth = '920px';
+    }
+
+    buttons.forEach(b => b.addEventListener('click', () => setMode(b.dataset.themeBtn)));
+    setMode('both');
+  </script>
+</body>
+</html>
