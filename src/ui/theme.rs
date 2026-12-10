@@ -930,8 +930,8 @@ const MENU_POPUP_ALPHA: f32 = 0.96;
 /// A menu/popup surface distinct from the card `surface` it floats above
 /// (TASK-045 — menus used `c.surface` directly, the same shade as the panels
 /// behind them, so a popup didn't read as a separate floating surface). A
-/// subtle linear gradient, brightest at the center and tilted slightly off
-/// vertical, reads as more of a distinct floating panel than a flat fill, and
+/// subtle straight horizontal gradient, lightest on the right edge, reads as
+/// more of a distinct floating panel than a flat fill, and
 /// [`MENU_POPUP_ALPHA`] gives it a glass-like translucency (TASK-047).
 pub fn menu_popup(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
@@ -948,10 +948,10 @@ pub fn menu_popup(appearance: Appearance) -> container::Style {
         a: MENU_POPUP_ALPHA,
         ..lighten(base, 0.08)
     };
-    let gradient = Linear::new(Radians(1.75))
+    // Straight horizontal (90°), lightest on the right — not tilted.
+    let gradient = Linear::new(Radians(std::f32::consts::FRAC_PI_2))
         .add_stop(0.0, edge)
-        .add_stop(0.5, bright)
-        .add_stop(1.0, edge);
+        .add_stop(1.0, bright);
     container::Style {
         background: Some(Background::Gradient(Gradient::Linear(gradient))),
         border: Border {
