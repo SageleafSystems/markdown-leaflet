@@ -29,6 +29,8 @@ colors:
   folder-icon-light: "#B45309"
   utility-icon-dark: "#9FC4AE"
   utility-icon-light: "#0E7490"
+  menu-popup-alpha: 0.96
+  menu-chip-border-lighten: 0.14
 typography:
   chromeScale: 1.12
   title:
@@ -64,6 +66,13 @@ components:
     backgroundColor: "{colors.accent-dark}"
     rounded: "{rounded.sm}"
     padding: "8px"
+  menu-row-chip:
+    backgroundColor: "gradient(surface-alt lightened 10%, surface-alt darkened 2%)"
+    border: "1px, surface-alt lightened {colors.menu-chip-border-lighten}"
+    rounded: "5px"
+  menu-row-destructive:
+    textColor: "{colors.danger}"
+    backgroundColor: "surface mixed 10% toward danger (hover only)"
   search-pill:
     backgroundColor: "{colors.surface-alt-dark}"
     rounded: "{rounded.pill}"
@@ -153,10 +162,12 @@ The left gutter sits in a 8px `background`-colored gap along the window's left e
 Flat by design — no `box-shadow`/blur anywhere in the system except floating menus (a soft 16px shadow). Every panel boundary is a 1px `border` color, not a shadow. Depth between panels comes from the Background → Surface → Surface Alt lightness steps, not from elevation.
 
 ### Shadow Vocabulary
-- **Overlay** (dark: `rgba(0,0,0,0.22)`, offset `0 6px`, blur `16px`): dropdown menus only.
+- **Overlay** (dark: `rgba(0,0,0,0.22)`, offset `0 6px`, blur `16px`): dropdown and context menu panels only.
+- **Raised chip** (`rgba(0,0,0,0.18)`, offset `0 2px`, blur `6px`): a menu row's hovered/pressed state (see **Menu Rows**, below).
 
 ### Named Rules
 **The Flat-Panel Rule.** Toolbar, sidebars, inspector, and search pill are bordered, not shadowed. The gutter cards' gradient border (or fill) is not a shadow, and their small accent glow is the one sanctioned halo. Any other shadow on a panel (as opposed to a transient overlay) is a bug, not a style choice.
+**The Glass-Menu Exception.** Menu and context-menu popups are translucent (`menu-popup-alpha`, 0.96) rather than opaque, approximating the backdrop-blur look of the macOS reference menu doc-002 prototyped. `iced` 0.14 has no backdrop-blur primitive (only `Shadow::blur_radius` for drop shadows), so this alpha blend against whatever renders underneath is the achievable subset — not a literal gaussian blur. It is never applied to a persistent panel (toolbar, sidebars, inspector), only to a transient floating popup.
 
 ## Motion
 
@@ -213,6 +224,13 @@ A toolbar icon button for a setting with a short, fixed list of choices (the The
 - **Tooltip suppression:** while any dropdown or right-click menu is open, no control anywhere in the toolbar or a gutter header shows its tooltip — a hovering tooltip tends to cover the menu that just opened beside or under it. This applies app-wide, not just to Cycle Buttons.
 - **Tooltip:** the active choice (see **Tooltips**), e.g. "Theme: Harbor", not the click action — the icon already says what the button does. No chord unless the action has a keybinding. The right-click dropdown is signaled by the marker alone, not by tooltip text.
 - **Building one:** wrap the button in `with_dropdown_mark` and then `AnchorArea::on_right_press` (`src/ui/anchor_area.rs`), which reports the button's bounds; add an `Open<Thing>Dropdown(Rectangle)` message, route it in `update/mod.rs`, and fill a `ContextMenu` from a `<thing>_entries` builder in `update/context_menu.rs`, as `theme_entries` and `font_entries` do.
+
+### Menu Rows (context menu / dropdown entries)
+- **Shape:** 5px radius, full width, flat and borderless at rest.
+- **Hovered/pressed — raised chip:** not a flat tint. A top-lit gradient a touch lighter than the panel, its own 1px border lighter than the panel's (`menu-chip-border-lighten`), and a soft downward shadow (see Shadow Vocabulary) lifting it off the row list beneath, per doc-002's raised-chip reference (TASK-047). This replaces the flat `surface-alt` highlight an ordinary button hover uses elsewhere in the app — menu rows read as floating chips, sidebar rows as a flat selection fill.
+- **Destructive (e.g. Move to Trash):** color only — `danger` text and icon, a `danger`-tinted flat hover fill — and never the raised-chip treatment above. A destructive row stays distinguished by color alone; giving it extra border or weight would conflate "dangerous" with "selected" (doc-002).
+- **Checked:** a leading checkmark in place of an icon (menus with no icon column), unaffected by hover/chip state.
+- **Panel:** see **The Glass-Menu Exception** (Elevation & Depth) for the popup surface itself.
 
 ### Sidebar Rows (file list / outline entries)
 - **Shape:** 6px radius, full width.

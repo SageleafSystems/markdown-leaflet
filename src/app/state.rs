@@ -483,6 +483,9 @@ pub(crate) enum ContextEntry {
         message: Option<Message>,
         /// Why the row is disabled; drawn as an (i) icon whose tooltip says it.
         info: Option<std::borrow::Cow<'static, str>>,
+        /// Color-only danger treatment (TASK-047, doc-002): never the raised-chip
+        /// hover/press state other rows get.
+        destructive: bool,
     },
     Divider,
 }
