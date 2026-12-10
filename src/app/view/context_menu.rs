@@ -31,6 +31,7 @@ impl State {
                     checked,
                     message,
                     info,
+                    destructive,
                 } => menu_row_with_info(
                     label,
                     *icon,
@@ -38,6 +39,7 @@ impl State {
                     *checked,
                     message.as_ref().map(|_| Message::ContextMenuPick(index)),
                     info.as_deref(),
+                    *destructive,
                     appearance,
                 ),
                 ContextEntry::Divider => menu_divider(appearance),

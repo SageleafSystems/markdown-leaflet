@@ -42,11 +42,16 @@ pub(crate) fn menu_row<'a>(
     message: Option<Message>,
     appearance: Appearance,
 ) -> Element<'a, Message> {
-    menu_row_with_info(label, None, shortcut, checked, message, None, appearance)
+    menu_row_with_info(
+        label, None, shortcut, checked, message, None, false, appearance,
+    )
 }
 
 /// A menu row whose leading column shows an icon instead of a check mark. With `info`, an (i)
 /// icon ends the row and hovering it shows the text, which says why the row is disabled.
+/// `destructive` rows (e.g. Move to Trash) stay color-only — `danger` text/icon over a
+/// `danger`-tinted hover, never the raised-chip highlight other rows get (doc-002, TASK-047 AC5).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn menu_row_with_info<'a>(
     label: &str,
     icon: Option<&str>,
@@ -54,13 +59,16 @@ pub(crate) fn menu_row_with_info<'a>(
     checked: bool,
     message: Option<Message>,
     info: Option<&str>,
+    destructive: bool,
     appearance: Appearance,
 ) -> Element<'a, Message> {
     let colors = theme::colors(appearance);
-    let label_color = if message.is_some() {
-        colors.text
-    } else {
+    let label_color = if message.is_none() {
         colors.text_muted
+    } else if destructive {
+        colors.danger
+    } else {
+        colors.text
     };
     let lead: Element<'a, Message> = match icon {
         Some(fragment) => container(svg_icon(fragment, label_color, 14.0))
@@ -105,7 +113,13 @@ pub(crate) fn menu_row_with_info<'a>(
     button(content)
         .width(Fill)
         .padding(spacing::menu::ROW_PAD)
-        .style(move |t, s| theme::menu_item(appearance)(t, s))
+        .style(move |t, s| {
+            if destructive {
+                theme::menu_item_destructive(appearance)(t, s)
+            } else {
+                theme::menu_item(appearance)(t, s)
+            }
+        })
         .on_press_maybe(message)
         .into()
 }

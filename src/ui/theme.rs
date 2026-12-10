@@ -919,11 +919,20 @@ pub fn tooltip_panel(appearance: Appearance) -> container::Style {
 /// added per nested groove ring around it, so the rings stay concentric.
 pub const MENU_POPUP_RADIUS: f32 = 8.0;
 
+/// How opaque the menu popup surface is (TASK-047 — doc-002 calls for a glass
+/// panel over a real `backdrop-filter: blur()`; iced 0.14 has no backdrop-blur
+/// primitive, only `Shadow::blur_radius` for drop shadows, so this alpha is the
+/// achievable subset of that effect: the popup blends with whatever is drawn
+/// beneath it in the same frame rather than rendering fully opaque. It stays
+/// high enough that row text and icons keep full contrast against it).
+const MENU_POPUP_ALPHA: f32 = 0.96;
+
 /// A menu/popup surface distinct from the card `surface` it floats above
 /// (TASK-045 — menus used `c.surface` directly, the same shade as the panels
 /// behind them, so a popup didn't read as a separate floating surface). A
 /// subtle linear gradient, brightest at the center and tilted slightly off
-/// vertical, reads as more of a distinct floating panel than a flat fill.
+/// vertical, reads as more of a distinct floating panel than a flat fill, and
+/// [`MENU_POPUP_ALPHA`] gives it a glass-like translucency (TASK-047).
 pub fn menu_popup(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
     let base = if is_dark(appearance) {
@@ -931,8 +940,14 @@ pub fn menu_popup(appearance: Appearance) -> container::Style {
     } else {
         darken(c.surface, 0.04)
     };
-    let edge = darken(base, 0.05);
-    let bright = lighten(base, 0.08);
+    let edge = Color {
+        a: MENU_POPUP_ALPHA,
+        ..darken(base, 0.05)
+    };
+    let bright = Color {
+        a: MENU_POPUP_ALPHA,
+        ..lighten(base, 0.08)
+    };
     let gradient = Linear::new(Radians(1.75))
         .add_stop(0.0, edge)
         .add_stop(0.5, bright)
@@ -1009,18 +1024,87 @@ pub fn groove_frame<'a, Message: 'a>(
     .style(move |_| groove_ring(highlight, inner_radius + 2.0))
 }
 
-pub fn menu_item(appearance: Appearance) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+/// The hovered/pressed menu row's own corner radius — [`MENU_POPUP_RADIUS`]
+/// minus the panel's padding would collide with the panel's own rounding, so
+/// this is a smaller, independent radius matching the prototype's chip shape.
+const MENU_CHIP_RADIUS: f32 = 5.0;
+
+/// A hovered or pressed menu row reads as a raised chip (doc-002), not a flat
+/// tint: its own gradient fill a touch lighter than the panel, a border a
+/// shade lighter than the panel's own, and a soft shadow lifting it off the
+/// row list beneath — the opposite bevel direction from the recessed well
+/// gutter cards use. iced has no inset shadow, so the prototype's bright
+/// top-edge hairline is folded into the gradient (brightest at the top
+/// stop) rather than drawn as a separate inset highlight.
+fn menu_chip(appearance: Appearance) -> button::Style {
+    let c = colors(appearance);
+    let base = if is_dark(appearance) {
+        lighten(c.surface_alt, 0.05)
+    } else {
+        c.surface_alt
+    };
+    let top = lighten(base, 0.1);
+    let bottom = darken(base, 0.02);
+    let gradient = Linear::new(Radians(std::f32::consts::PI))
+        .add_stop(0.0, top)
+        .add_stop(1.0, bottom);
+    button::Style {
+        background: Some(Background::Gradient(Gradient::Linear(gradient))),
+        text_color: c.text,
+        border: Border {
+            color: lighten(base, 0.14),
+            width: 1.0,
+            radius: MENU_CHIP_RADIUS.into(),
+        },
+        shadow: iced::Shadow {
+            color: Color {
+                a: 0.18,
+                ..Color::BLACK
+            },
+            offset: iced::Vector::new(0.0, 2.0),
+            blur_radius: 6.0,
+        },
+        ..button::Style::default()
+    }
+}
+
+/// A hovered or pressed destructive row (e.g. Move to Trash): color only —
+/// `danger` text/icon over a `danger`-tinted flat fill — never the raised
+/// chip, so a destructive row stays distinguished by color alone and never
+/// gains the extra border or weight a selection chip carries (doc-002, AC5).
+pub fn menu_item_destructive(
+    appearance: Appearance,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     let c = colors(appearance);
     move |_theme, status| {
         let highlighted = matches!(status, button::Status::Hovered | button::Status::Pressed);
         button::Style {
-            background: highlighted.then_some(Background::Color(c.surface_alt)),
-            text_color: c.text,
+            background: highlighted.then_some(Background::Color(mix(c.surface, c.danger, 0.1))),
+            text_color: c.danger,
             border: Border {
-                radius: 5.0.into(),
+                radius: MENU_CHIP_RADIUS.into(),
                 ..Border::default()
             },
             ..button::Style::default()
+        }
+    }
+}
+
+pub fn menu_item(appearance: Appearance) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    move |_theme, status| {
+        let highlighted = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        if highlighted {
+            menu_chip(appearance)
+        } else {
+            button::Style {
+                background: None,
+                text_color: colors(appearance).text,
+                border: Border {
+                    radius: MENU_CHIP_RADIUS.into(),
+                    ..Border::default()
+                },
+                ..button::Style::default()
+            }
         }
     }
 }

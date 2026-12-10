@@ -175,6 +175,25 @@ fn item(
         checked: false,
         message,
         info: None,
+        destructive: false,
+    }
+}
+
+/// A destructive row with no disabled/blocked state, such as a file's unblocked Move to Trash.
+fn destructive_item(
+    label: &'static str,
+    icon: &'static str,
+    shortcut: Option<&'static str>,
+    message: Option<Message>,
+) -> ContextEntry {
+    ContextEntry::Item {
+        label: label.into(),
+        icon: Some(icon),
+        shortcut,
+        checked: false,
+        message,
+        info: None,
+        destructive: true,
     }
 }
 
@@ -189,6 +208,7 @@ fn show_text_entry(shown: bool) -> ContextEntry {
         checked: shown,
         message: Some(Message::ToggleShowTextFiles),
         info: None,
+        destructive: false,
     }
 }
 
@@ -227,6 +247,7 @@ fn change_item(
     shortcut: &'static str,
     message: Message,
     blocker: Option<&String>,
+    destructive: bool,
 ) -> ContextEntry {
     ContextEntry::Item {
         label: label.into(),
@@ -235,6 +256,7 @@ fn change_item(
         checked: false,
         message: blocker.is_none().then_some(message),
         info: blocker.cloned().map(Into::into),
+        destructive,
     }
 }
 
@@ -269,6 +291,7 @@ fn folder_entries(path: PathBuf, blocker: Option<String>) -> Vec<ContextEntry> {
             "F2",
             Message::RenameItem(path.clone()),
             blocker.as_ref(),
+            false,
         ),
         change_item(
             "Move to Trash",
@@ -276,6 +299,7 @@ fn folder_entries(path: PathBuf, blocker: Option<String>) -> Vec<ContextEntry> {
             "Delete",
             Message::DeleteItem(path),
             blocker.as_ref(),
+            true,
         ),
     ]);
     entries
@@ -323,7 +347,7 @@ fn file_entries(path: PathBuf) -> Vec<ContextEntry> {
             Some(Message::CopyRelativePath(path.clone())),
         ),
         ContextEntry::Divider,
-        item(
+        destructive_item(
             "Move to Trash",
             icons::TRASH,
             Some("Delete"),
@@ -342,6 +366,7 @@ fn open_entries() -> Vec<ContextEntry> {
             checked: false,
             message: Some(Message::OpenFileClicked),
             info: None,
+            destructive: false,
         },
         ContextEntry::Item {
             label: "Open Folder…".into(),
@@ -350,6 +375,7 @@ fn open_entries() -> Vec<ContextEntry> {
             checked: false,
             message: Some(Message::OpenFolderClicked),
             info: None,
+            destructive: false,
         },
     ]
 }
@@ -436,6 +462,7 @@ fn layout_entries(current: NavLayout) -> Vec<ContextEntry> {
         checked: layout == current,
         message: Some(Message::SetNavLayout(layout)),
         info: None,
+        destructive: false,
     })
     .collect()
 }
@@ -450,6 +477,7 @@ fn exclude_patterns_entry() -> ContextEntry {
         checked: false,
         message: Some(Message::OpenExcludeDialog),
         info: None,
+        destructive: false,
     }
 }
 
@@ -481,6 +509,7 @@ fn plugin_status_entries(element: usize, current: crate::plugin::StatusKind) -> 
         checked: status == current,
         message: Some(Message::PluginStatusSet(element, status)),
         info: None,
+        destructive: false,
     })
     .collect()
 }
@@ -496,6 +525,7 @@ fn editor_entries() -> Vec<ContextEntry> {
             checked: false,
             message: Some(Message::OpenWith(editor.clone())),
             info: None,
+            destructive: false,
         })
         .collect()
 }
@@ -511,6 +541,7 @@ fn font_entries(current: FontChoice) -> Vec<ContextEntry> {
             checked: choice == current,
             message: Some(Message::MenuAction(MenuAction::PreviewFont(choice))),
             info: None,
+            destructive: false,
         })
         .collect()
 }
@@ -526,6 +557,7 @@ fn theme_entries(current: AppearanceChoice) -> Vec<ContextEntry> {
             checked: choice == current,
             message: Some(Message::MenuAction(MenuAction::Appearance(choice))),
             info: None,
+            destructive: false,
         })
         .collect()
 }
@@ -542,6 +574,7 @@ fn metrics_format_entries(current: StatsFormat) -> Vec<ContextEntry> {
             checked: format == current,
             message: Some(Message::CopyAllStats(format)),
             info: None,
+            destructive: false,
         })
         .collect()
 }
@@ -561,6 +594,7 @@ fn item_with_reason(
         checked: false,
         message: reason.is_none().then_some(message),
         info: reason.map(Into::into),
+        destructive: false,
     }
 }
 
@@ -770,6 +804,7 @@ fn load_remote_images_entry(enabled: bool) -> ContextEntry {
         checked: enabled,
         message: Some(Message::ToggleLoadRemoteImages),
         info: None,
+        destructive: false,
     }
 }
 
@@ -809,6 +844,18 @@ mod tests {
                 "Move to Trash"
             ]
         );
+    }
+
+    #[test]
+    fn only_move_to_trash_is_marked_destructive() {
+        let is_destructive =
+            |entry: &ContextEntry| matches!(entry, ContextEntry::Item { destructive, .. } if *destructive);
+        let folder = folder_entries(PathBuf::from("/a/docs"), None);
+        assert!(!is_destructive(&folder[7])); // Rename…
+        assert!(is_destructive(&folder[8])); // Move to Trash
+        let file = file_entries(PathBuf::from("/a/docs/x.md"));
+        assert!(!is_destructive(&file[5])); // Rename…
+        assert!(is_destructive(&file[9])); // Move to Trash
     }
 
     #[test]
