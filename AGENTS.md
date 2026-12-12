@@ -46,6 +46,10 @@ Refs #26
 
 Keep filesystem and folder rules in their existing modules. Add a `Message` in `src/app/message.rs` for new user actions, and handle it in the matching `src/app/update/` module (route it in `update/mod.rs`). Keep `src/app/view/` free of state transitions; keep `src/domain/` free of `iced` widgets. Keep the `iced` views focused on rendering current state.
 
+## Worktrees and the backlog
+
+The backlog lives outside this repo, in a standalone `markdown-leaflet.backlog` repo, symlinked in as `.backlog/` (never `backlog/`, and never committed). A new worktree — whether made with `EnterWorktree` or `git worktree add` directly — has no `.backlog` until it's linked. Before trusting `backlog board`, `backlog overview`, or any other `backlog` command inside a worktree, run `./scripts/link-backlog.sh <worktree-path>` once (idempotent, safe to rerun). `./scripts/worktree-add.sh <name>` creates a worktree and does this automatically; use it for worktrees made outside `EnterWorktree`.
+
 <!-- groma:start -->
 ## Groma
 

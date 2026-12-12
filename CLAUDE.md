@@ -20,3 +20,7 @@ Do not edit Backlog task, draft, document, decision, or milestone markdown files
 
 </CRITICAL_INSTRUCTION>
 <!-- BACKLOG.MD GUIDELINES END -->s
+
+## Worktrees and the backlog
+
+The backlog lives outside this repo, in a standalone `markdown-leaflet.backlog` repo, symlinked in as `.backlog/` (never `backlog/`, and never committed). A new worktree — whether made with `EnterWorktree` or `git worktree add` directly — has no `.backlog` until it's linked. Before trusting `backlog board`, `backlog overview`, or any other `backlog` command inside a worktree, run `./scripts/link-backlog.sh <worktree-path>` once (idempotent, safe to rerun). `./scripts/worktree-add.sh <name>` creates a worktree and does this automatically; use it for worktrees made outside `EnterWorktree`.
