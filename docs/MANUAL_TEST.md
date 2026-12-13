@@ -4,6 +4,17 @@ Checks that need a real desktop session — a GPU display, a live `git` binary, 
 emulator to launch — rather than `cargo test`. Add a new section here when a feature's behavior
 can't be covered by a unit test, instead of claiming it's verified from code alone.
 
+## Windows release archive (STORY-052)
+
+On a Windows x86-64 desktop, download the versioned `.zip` and matching `.sha256` from a GitHub release. Follow the checksum and extraction steps in [Installing](INSTALLING.md).
+
+1. Confirm the archive contains `markdown-leaflet.exe` and `LICENSE`, and that `markdown-leaflet.exe --version` prints the release version.
+2. Launch the extracted executable from Explorer. If Windows warns about an unsigned app, approve the launch and confirm the main window appears.
+3. Open a Markdown file and a folder from the app. Relaunch with a Markdown file path on the command line and confirm it opens.
+4. Close and reopen the app. Confirm it still starts and can open a file without the source tree or Rust installed.
+
+Record the Windows version and results when performing this check. CI verifies archive extraction and the `--version` command on a Windows runner; it does not verify the graphical window, Explorer integration, or SmartScreen behavior.
+
 ## Git status footer (TASK-014, gitea #77)
 
 Covers the single-row footer under the Files tab's file list, its actions menu, and its three

@@ -71,3 +71,17 @@ Put the chosen `bin/` directory on your `PATH` to launch `markdown-leaflet` by n
 ## Linux packages
 
 `scripts/bundle-linux.sh` builds a portable AppImage; `scripts/bundle-linux-deb.sh` and `scripts/bundle-linux-rpm.sh` build `.deb`/`.rpm` packages (the latter two need `cargo-deb`/`cargo-generate-rpm` on `PATH`). CI builds and verifies all three on every push — see `docs/CI_ROADMAP.md`.
+
+## Windows portable download
+
+Download `markdown-leaflet-v<VERSION>-windows-x86_64.zip` and its `.sha256` file from the [GitHub release](https://github.com/SageleafSystems/markdown-leaflet/releases) for the version you want. In PowerShell, verify the download before extracting it:
+
+```powershell
+$archive = 'markdown-leaflet-v<VERSION>-windows-x86_64.zip'
+$expected = (Get-Content "$archive.sha256").Split(' ')[0]
+$actual = (Get-FileHash $archive -Algorithm SHA256).Hash
+if ($actual -ne $expected) { throw 'Checksum mismatch' }
+Expand-Archive $archive -DestinationPath 'Markdown Leaflet'
+```
+
+Run `Markdown Leaflet\markdown-leaflet.exe` from the extracted folder, or pass a Markdown file or folder as an argument. This is a portable x86-64 executable, not an installer; it does not add a Start menu entry or file association. Windows may ask you to approve an unsigned app on first launch. The CI smoke test checks `--version` on a Windows runner; the graphical interface still needs a manual desktop check.

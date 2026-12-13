@@ -9,6 +9,56 @@ on:
         default: false
 
 jobs:
+  bundle-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build and package the executable
+        shell: pwsh
+        run: |
+          cargo build --release --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages |
+            Where-Object name -eq 'markdown-leaflet' |
+            Select-Object -ExpandProperty version
+          if ($LASTEXITCODE -ne 0 -or -not $version) { throw 'Could not read the package version' }
+          $archive = "markdown-leaflet-v$version-windows-x86_64.zip"
+          New-Item -ItemType Directory -Path target/windows | Out-Null
+          Copy-Item target/release/markdown-leaflet.exe target/windows/
+          Copy-Item LICENSE target/windows/
+          Compress-Archive -Path target/windows/markdown-leaflet.exe,target/windows/LICENSE -DestinationPath "target/windows/$archive"
+          Remove-Item target/windows/markdown-leaflet.exe,target/windows/LICENSE
+          "ARCHIVE=$archive" >> $env:GITHUB_ENV
+          "VERSION=$version" >> $env:GITHUB_ENV
+      - name: Verify the packaged executable launches
+        shell: pwsh
+        run: |
+          Expand-Archive "target/windows/$env:ARCHIVE" -DestinationPath target/windows/smoke
+          $output = & target/windows/smoke/markdown-leaflet.exe --version
+          if ($LASTEXITCODE -ne 0 -or $output -ne "markdown-leaflet $env:VERSION") {
+            throw "Packaged executable failed --version smoke test: $output"
+          }
+          Write-Host $output
+      - name: Checksum the archive
+        if: inputs.upload-artifacts
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash "target/windows/$env:ARCHIVE" -Algorithm SHA256).Hash.ToLowerInvariant()
+          [System.IO.File]::WriteAllText("target/windows/$env:ARCHIVE.sha256", "$hash  $env:ARCHIVE`n")
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: inputs.upload-artifacts
+        with:
+          name: release-windows-x86_64
+          path: |
+            target/windows/*.zip
+            target/windows/*.zip.sha256
+          if-no-files-found: error
+
   bundle-macos:
     strategy:
       fail-fast: false

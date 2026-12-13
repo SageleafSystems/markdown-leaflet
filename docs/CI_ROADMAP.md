@@ -9,10 +9,11 @@ packages published in a release are built from the exact same steps.
 
 | Job | What it checks |
 | --- | --- |
-| `check` (`ubuntu-latest`, `macos-latest`) | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, `cargo build --release`. |
+| `check` (`ubuntu-latest`, `macos-latest`, `windows-latest`) | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, and a build. On `main`, the build is a release build. |
 | `msrv` | Builds with the exact MSRV toolchain (`1.93.0`) pinned in `Cargo.toml`, so a newer language or library feature can't silently slip in. |
 | `deny` | `cargo-deny` advisories/licenses/sources scan. |
 | `docs` | `cargo doc --document-private-items` with warnings as errors. |
+| `bundle` → `bundle-windows` | Builds a Windows x86-64 release executable, archives it with the license, then extracts it and checks `--version` on the Windows runner. The GUI needs a separate desktop test. |
 | `bundle` → `bundle-macos` (`aarch64-apple-darwin`, `x86_64-apple-darwin`) | Builds and verifies the ad-hoc-signed `.app`/`.dmg`. `x86_64-apple-darwin` is cross-compiled on the arm64 runner — GitHub has no Intel macOS hosted runner, so this leg builds and packages the binary but never runs it; treat x86_64 macOS as unverified on real hardware until it's tested there. |
 | `bundle` → `bundle-linux` | Builds the AppImage and smoke-tests it under Xvfb. |
 | `bundle` → `bundle-linux-deb` | Builds the `.deb` with `cargo-deb` and installs it in a Debian container. |
@@ -33,6 +34,8 @@ them, renders that version's changelog section with `git cliff --latest`,
 and runs `gh release create` to publish the GitHub release with every
 package and its `.sha256` attached. A tag with a `-` in it (e.g.
 `-alpha.N`) is published as a prerelease automatically.
+
+The Windows asset is `markdown-leaflet-v<VERSION>-windows-x86_64.zip` with a matching `.zip.sha256`. It is a portable executable archive; see [Installing](INSTALLING.md) for checksum and launch steps and [Manual test notes](MANUAL_TEST.md) for the desktop check.
 
 Watch it with `gh run list --workflow=release.yml` / `gh run watch`. If a
 leg fails, fix the problem and re-push — `gh release create` on an existing
