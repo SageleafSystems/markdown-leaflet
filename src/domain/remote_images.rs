@@ -233,8 +233,9 @@ mod tests {
         cache_write(&cache, "https://x.test/a.png", false, &png_bytes(1, 1));
         let path = cache_path(&cache, "https://x.test/a.png");
         let old = std::time::SystemTime::now() - CACHE_TTL - Duration::from_secs(1);
-        let file = std::fs::File::open(&path).unwrap();
+        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
         file.set_modified(old).unwrap();
+        drop(file);
         assert!(cache_read(&cache, "https://x.test/a.png").is_none());
         assert!(!path.exists());
     }
@@ -247,9 +248,13 @@ mod tests {
             cache_write(&cache, &format!("https://x.test/{name}.png"), false, &entry);
         }
         let oldest = cache_path(&cache, "https://x.test/a.png");
-        let file = std::fs::File::open(&oldest).unwrap();
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&oldest)
+            .unwrap();
         file.set_modified(std::time::SystemTime::UNIX_EPOCH)
             .unwrap();
+        drop(file);
         let entry_size = std::fs::metadata(&oldest).unwrap().len();
         enforce_budget(&cache, entry_size * 2);
         assert!(!oldest.exists());

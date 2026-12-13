@@ -384,7 +384,12 @@ mod tests {
     fn names(root: &Path, rules: &ScanRules) -> Vec<String> {
         let mut names: Vec<String> = collect_markdown_files(root, rules)
             .iter()
-            .map(|p| p.strip_prefix(root).unwrap().to_string_lossy().into_owned())
+            .map(|p| {
+                p.strip_prefix(root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace(std::path::MAIN_SEPARATOR, "/")
+            })
             .collect();
         names.sort();
         names
@@ -436,17 +441,7 @@ mod tests {
     #[test]
     fn the_text_fixture_folder_lists_by_setting() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/text");
-        let names = |rules: &ScanRules| -> Vec<String> {
-            collect_markdown_files(&root, rules)
-                .iter()
-                .map(|p| {
-                    p.strip_prefix(&root)
-                        .unwrap()
-                        .to_string_lossy()
-                        .into_owned()
-                })
-                .collect()
-        };
+        let names = |rules: &ScanRules| names(&root, rules);
         assert_eq!(names(&ScanRules::default()), ["notes.md"]);
         let on = names(&ScanRules::default().with_text(true));
         for expected in [
