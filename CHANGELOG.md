@@ -2,6 +2,25 @@
 
 All notable changes to this project are listed here, generated from the git log.
 
+## v0.1.0-alpha.5 - 2026-12-13
+
+### Features
+
+- Exclude-patterns dialog and content search (#125, #33) (#20) ([32bab3e](https://github.com/SageleafSystems/markdown-leaflet/commit/32bab3e8a7666f64330b66ffe8a0416be71b1b28))
+- **ui:** Git status footer + actions menu, layout/design iteration, auto-refresh (TASK-014) (#21) ([b4f3f46](https://github.com/SageleafSystems/markdown-leaflet/commit/b4f3f46e1ab14ff73334d11c73efc6f9b45481d1))
+- **search:** Highlight content-search matches in the open document (TASK-038) (#22) ([6b391d1](https://github.com/SageleafSystems/markdown-leaflet/commit/6b391d18e297f20d1636ff7c72f0a1a727d0922d))
+- **dx:** Instrument remaining subsystems and add size-based log rotation (TASK-008) (#27) ([cee0c06](https://github.com/SageleafSystems/markdown-leaflet/commit/cee0c069f632de382b8cae2b8a4a8d10d58854d8))
+- **print:** Export the current document to PDF and hand it to the OS (TASK-023) (#30) ([9f726a4](https://github.com/SageleafSystems/markdown-leaflet/commit/9f726a48d198bf7116b574d2aceb90aac0af16a3))
+- **scripts:** Add headless screenshot capture for agent use (#33) ([22eb022](https://github.com/SageleafSystems/markdown-leaflet/commit/22eb02203d2aa6131d7582010bc8e4daa9542ed1))
+- **theme:** Unify light and dark themes and polish menus (#34) ([342f9b8](https://github.com/SageleafSystems/markdown-leaflet/commit/342f9b8ed5c5e24bae84a17317c9ff4b6b8589f3))
+
+### Fixes
+
+- **scripts:** Push release tags to origin only, not nonexistent github remote ([655d85b](https://github.com/SageleafSystems/markdown-leaflet/commit/655d85be4b1a3c7a3fcc774f3ea6693ebb29d908))
+- **preview:** Enable remote image fetch on macOS and Windows (TASK-009) (#23) ([b1372f8](https://github.com/SageleafSystems/markdown-leaflet/commit/b1372f8497fe497625db336b561cad4643aadcdd))
+- **deps:** Bump serde_json to 1.0.157, resolving RUSTSEC-2026-0649/0650 (TASK-042) (#24) ([dcc6049](https://github.com/SageleafSystems/markdown-leaflet/commit/dcc6049ebae36d5a98b84d4266baf2711c286212))
+- **test:** Canonicalize the worktree-toplevel test's expected path for macOS (TASK-043) (#25) ([bc612f8](https://github.com/SageleafSystems/markdown-leaflet/commit/bc612f818c4784c61990d9087e4fc49e45d70f27))
+- **test:** Isolate per-test Config paths by worker thread, not one shared file (TASK-044) (#26) ([7dfa271](https://github.com/SageleafSystems/markdown-leaflet/commit/7dfa271cbe53179aa0785c3dd8d4eb8dd6937210))
 ## v0.1.0-alpha.4 - 2026-12-04
 
 ### Features
