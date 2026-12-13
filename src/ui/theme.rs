@@ -258,36 +258,48 @@ pub fn theme(appearance: Appearance) -> iced::Theme {
     iced::Theme::custom(name.to_string(), palette(appearance))
 }
 
-/// The gap kept around a floating gutter card is left transparent on
-/// purpose: the card now sits over the toolbar, so its margin should show
-/// the toolbar's own surface and border coming through underneath — the
-/// "floating on top of a continuous topbar" illusion — rather than paint
-/// over them with a flat well color. Below the toolbar's height the same
-/// transparency just reveals the window's background, as a recessed well
-/// did before. The resize handle still disappears into this gap when idle,
-/// since it only paints a color while its hover/drag opacity is above zero.
-pub fn sidebar_well(_appearance: Appearance) -> container::Style {
-    container::Style::default()
+/// The shared recessed surface behind a gutter's content card and optional git card.
+pub fn sidebar_well(appearance: Appearance) -> container::Style {
+    let c = colors(appearance);
+    container::Style {
+        background: Some(Background::Color(c.surface_alt)),
+        border: Border {
+            color: c.border,
+            width: CARD_BORDER,
+            radius: (CARD_RADIUS + crate::layout::spacing::GAP).into(),
+        },
+        ..container::Style::default()
+    }
 }
 
-/// `c.border` softened toward `c.surface`, for a card's own inner border
-/// now that the groove frame around it (see [`groove_frame`]) carries the
-/// card's outer edge — the plain theme border read too strong right next
-/// to that outer ring, so the two competed instead of the groove alone
-/// drawing the eye (TASK-045 feedback).
-fn card_inner_border(c: &Colors) -> Color {
-    mix(c.border, c.surface, 0.45)
+/// Recess dark gutter cards into the surrounding window. Light themes keep
+/// their bright card surface so the same treatment does not look dirty.
+fn gutter_card_surface(appearance: Appearance) -> Color {
+    let surface = colors(appearance).surface;
+    if is_dark(appearance) {
+        darken(surface, 0.30)
+    } else {
+        surface
+    }
+}
+
+/// `c.border` softened toward the card fill for a quiet single-color edge.
+fn card_inner_border(appearance: Appearance) -> Color {
+    mix(
+        colors(appearance).border,
+        gutter_card_surface(appearance),
+        0.45,
+    )
 }
 
 /// A rounded sidebar card inside a [`sidebar_well`], shared by the file
 /// list, outline, and document details.
 pub fn sidebar_card(appearance: Appearance) -> container::Style {
-    let c = colors(appearance);
     container::Style {
-        background: Some(Background::Color(c.surface)),
+        background: Some(Background::Color(gutter_card_surface(appearance))),
         border: Border {
-            color: card_inner_border(&c),
-            width: 1.0,
+            color: card_inner_border(appearance),
+            width: CARD_BORDER,
             radius: CARD_RADIUS.into(),
         },
         ..container::Style::default()
@@ -299,18 +311,17 @@ pub fn sidebar_card(appearance: Appearance) -> container::Style {
 const ACCENT_FADE_START: f32 = 0.6;
 
 /// How far the end of the `fill` style's fade leans toward the accent per unit of opacity.
-/// A whole fill needs far less than a 1px ring to be noticed, and a small share keeps every
-/// row's contrast unchanged. The ring itself leans by the opacity directly.
+/// A whole fill needs less tint than a 1px border to be noticed, and a small share keeps every
+/// row's contrast unchanged.
 const ACCENT_FILL_MIX_PER_OPACITY: f32 = 0.2;
 
-/// Where the ring has fully returned to flat `border` after the start, and where it begins to
-/// lean toward the accent again, as fractions along the gradient line.
-const ACCENT_RING_FLAT: (f32, f32) = (0.35, 0.65);
+/// The solid border picks up a restrained share of the configured accent.
+const ACCENT_BORDER_MIX_PER_OPACITY: f32 = 0.18;
 
-/// The card's corner radius.
-pub const CARD_RADIUS: f32 = 10.0;
+/// The card's corner radius follows the well's curve across its 8px inset.
+pub const CARD_RADIUS: f32 = 18.0;
 
-/// The card's border width, and so the ring's thickness.
+/// The card's border width.
 const CARD_BORDER: f32 = 1.0;
 
 /// Peak alpha of the accent glow at full strength, and how far it spreads in pixels.
@@ -323,131 +334,39 @@ fn gradient_angle(settings: GradientConfig) -> Radians {
     Radians(std::f32::consts::PI - settings.angle.to_radians())
 }
 
-/// An accent card's outer container. In the default [`GradientStyle::Border`] it is a ring of
-/// gradient (`border`, leaning toward the accent at both ends) around the card, with a faint
-/// accent glow; the card's own fill goes in [`accent_card_inner`]. In [`GradientStyle::Fill`] it is the
-/// plain bordered card with a fill that fades toward the accent at one end, and the inner
-/// container is transparent.
+/// A gutter card with a uniform border in the default [`GradientStyle::Border`].
+/// [`GradientStyle::Fill`] retains the optional fade across the card's surface.
 pub fn accent_card(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
     let settings = appearance.gradient;
     match settings.style {
         GradientStyle::Fill => {
             let tint = mix(
-                c.surface,
+                gutter_card_surface(appearance),
                 c.accent,
                 settings.opacity * ACCENT_FILL_MIX_PER_OPACITY,
             );
             let gradient = Linear::new(gradient_angle(settings))
-                .add_stop(0.0, c.surface)
-                .add_stop(ACCENT_FADE_START, c.surface)
+                .add_stop(0.0, gutter_card_surface(appearance))
+                .add_stop(ACCENT_FADE_START, gutter_card_surface(appearance))
                 .add_stop(1.0, tint);
             container::Style {
                 background: Some(Background::Gradient(Gradient::Linear(gradient))),
                 ..sidebar_card(appearance)
             }
         }
-        GradientStyle::Border => {
-            let flat = card_inner_border(&c);
-            let tint = mix(flat, c.accent, settings.opacity);
-            let gradient = Linear::new(gradient_angle(settings))
-                .add_stop(0.0, tint)
-                .add_stop(ACCENT_RING_FLAT.0, flat)
-                .add_stop(ACCENT_RING_FLAT.1, flat)
-                .add_stop(1.0, tint);
-            container::Style {
-                background: Some(Background::Gradient(Gradient::Linear(gradient))),
-                border: Border {
-                    radius: CARD_RADIUS.into(),
-                    ..Border::default()
-                },
-                shadow: card_glow(appearance),
-                ..container::Style::default()
-            }
-        }
-    }
-}
-
-/// The padding between [`accent_card`]'s outer edge and its inner container: the ring's thickness
-/// in [`GradientStyle::Border`], none in [`GradientStyle::Fill`].
-pub fn accent_card_ring(appearance: Appearance) -> f32 {
-    match appearance.gradient.style {
-        GradientStyle::Border => CARD_BORDER,
-        GradientStyle::Fill => 0.0,
-    }
-}
-
-/// The inner container of an accent card: the flat `surface` fill inside the ring. Its radius
-/// is the outer radius less the ring so the two curves stay concentric.
-pub fn accent_card_inner(appearance: Appearance) -> container::Style {
-    match appearance.gradient.style {
         GradientStyle::Border => container::Style {
-            background: Some(Background::Color(colors(appearance).surface)),
             border: Border {
-                radius: (CARD_RADIUS - CARD_BORDER).into(),
-                ..Border::default()
+                color: mix(
+                    card_inner_border(appearance),
+                    c.accent,
+                    settings.opacity * ACCENT_BORDER_MIX_PER_OPACITY,
+                ),
+                ..sidebar_card(appearance).border
             },
-            ..container::Style::default()
+            shadow: card_glow(appearance),
+            ..sidebar_card(appearance)
         },
-        GradientStyle::Fill => container::Style::default(),
-    }
-}
-
-/// How far a status card's border and fill lean toward its tint at full `strength`, and the
-/// peak alpha/spread of its glow. Kept well under `accent_card`'s own numbers: this is a state
-/// signal, not decoration, and several states can be true at once in the same session, so none
-/// of them should shout.
-const STATUS_BORDER_MIX: f32 = 0.85;
-const STATUS_FILL_MIX: f32 = 0.22;
-const STATUS_GLOW_ALPHA: f32 = 0.22;
-const STATUS_GLOW_BLUR: f32 = 4.0;
-
-/// A tint and how strongly it should read, for a card whose color communicates a state rather
-/// than decorating it. `strength` is 0.0–1.0; both dial together so a low-urgency state (clean,
-/// synced) can still carry a whisper of its color without competing with a high-urgency one
-/// (conflicted).
-#[derive(Clone, Copy)]
-pub struct CardTint {
-    pub color: Color,
-    pub strength: f32,
-}
-
-impl CardTint {
-    pub fn new(color: Color, strength: f32) -> Self {
-        Self { color, strength }
-    }
-}
-
-/// A card that leans toward `tint.color` by `tint.strength` in its border, fill and glow — used
-/// for the git status card so clean/dirty/diverged/conflicted states read as distinct at a
-/// glance, and so the card has its own identity next to the plain `accent_card` used for the
-/// file nav beside it (same radius and border width, so the two still read as siblings).
-/// Ignores `appearance.gradient`: that setting is the user's decorative accent preference, not a
-/// state signal, so it does not gate whether git state is visible.
-pub fn status_card(appearance: Appearance, tint: CardTint) -> container::Style {
-    let c = colors(appearance);
-    let border = mix(card_inner_border(&c), tint.color, STATUS_BORDER_MIX * tint.strength);
-    let fill = mix(c.surface, tint.color, STATUS_FILL_MIX * tint.strength);
-    let gradient = Linear::new(gradient_angle(appearance.gradient))
-        .add_stop(0.0, c.surface)
-        .add_stop(ACCENT_FADE_START, c.surface)
-        .add_stop(1.0, fill);
-    container::Style {
-        background: Some(Background::Gradient(Gradient::Linear(gradient))),
-        border: Border {
-            color: border,
-            width: CARD_BORDER,
-            radius: CARD_RADIUS.into(),
-        },
-        shadow: iced::Shadow {
-            color: Color {
-                a: STATUS_GLOW_ALPHA * tint.strength,
-                ..tint.color
-            },
-            offset: iced::Vector::ZERO,
-            blur_radius: STATUS_GLOW_BLUR,
-        },
-        ..container::Style::default()
     }
 }
 
@@ -1004,17 +923,22 @@ pub fn groove_ring(color: Color, radius: f32) -> container::Style {
     }
 }
 
-/// Wraps `content` — already drawn with a rounded corner of `inner_radius`
-/// — in two concentric 1px rings: a lighter highlight just outside it, and
-/// a darker shadow between the two, for the beveled "groove" look shared by
-/// menu popups ([`menu_panel`](crate::app::view::menu_list::menu_panel))
-/// and gutter cards (TASK-045 design polish).
+/// Wraps `content` in two concentric 1px rings for menu popups.
 pub fn groove_frame<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     base: Color,
     inner_radius: f32,
 ) -> container::Container<'a, Message> {
     let (highlight, shadow) = groove_colors(base);
+    groove_frame_with_colors(content, highlight, shadow, inner_radius)
+}
+
+fn groove_frame_with_colors<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    highlight: Color,
+    shadow: Color,
+    inner_radius: f32,
+) -> container::Container<'a, Message> {
     container(
         container(content)
             .padding(1)
@@ -1588,42 +1512,30 @@ mod accent_card_tests {
     }
 
     #[test]
-    fn border_style_ring_fades_to_accent_at_both_ends() {
+    fn border_style_has_one_color_and_a_flat_card_surface() {
         for kind in KINDS {
             let a = appearance(kind, GradientConfig::DEFAULT);
-            let c = colors(a);
-            let flat = card_inner_border(&c);
-            let g = linear(accent_card(a));
-            let stops: Vec<_> = g.stops.iter().flatten().collect();
-            assert_eq!(stops.len(), 4, "{kind:?}");
-            let (first, last) = (stops[0], stops[3]);
-            assert_eq!((first.offset, last.offset), (0.0, 1.0));
-            assert_eq!(first.color, last.color, "{kind:?}: ends match");
-            assert_ne!(first.color, flat, "{kind:?}: ends are tinted");
-            assert_eq!(stops[1].color, flat);
-            assert_eq!(stops[2].color, flat);
-            // The tint moves the border toward the accent, never past it.
-            for (t, b, ac) in [
-                (first.color.r, flat.r, c.accent.r),
-                (first.color.g, flat.g, c.accent.g),
-                (first.color.b, flat.b, c.accent.b),
-            ] {
-                assert!(t >= b.min(ac) - 1e-4 && t <= b.max(ac) + 1e-4, "{kind:?}");
-            }
+            let card = accent_card(a);
+            assert_eq!(card.background, sidebar_card(a).background, "{kind:?}");
+            assert_eq!(card.border.width, CARD_BORDER, "{kind:?}");
+            assert_eq!(
+                card.border.radius,
+                sidebar_card(a).border.radius,
+                "{kind:?}"
+            );
         }
     }
 
     #[test]
-    fn border_style_inner_card_is_flat_surface_with_a_concentric_radius() {
+    fn the_well_is_distinct_from_its_cards() {
         let a = appearance(AppearanceKind::Slate, GradientConfig::DEFAULT);
-        let inner = accent_card_inner(a);
-        assert_eq!(inner.background, Some(Background::Color(colors(a).surface)));
-        assert_eq!(accent_card_ring(a), CARD_BORDER);
+        assert_ne!(sidebar_well(a).background, accent_card(a).background);
+        assert_eq!(sidebar_well(a).border.width, 1.0);
+        assert_eq!(accent_card(a).border.radius.top_left, CARD_RADIUS);
         assert_eq!(
-            inner.border.radius,
-            (accent_card(a).border.radius.top_left - accent_card_ring(a)).into()
+            sidebar_well(a).border.radius.top_left,
+            CARD_RADIUS + crate::layout::spacing::GAP
         );
-        assert_eq!(inner.border.width, 0.0);
     }
 
     #[test]
@@ -1652,19 +1564,19 @@ mod accent_card_tests {
     fn fill_style_fades_from_flat_surface_to_accent_tint() {
         for kind in KINDS {
             let a = appearance(kind, fill());
-            let c = colors(a);
             let g = linear(accent_card(a));
             let stops: Vec<_> = g.stops.iter().flatten().collect();
-            assert_eq!(stops.first().unwrap().color, c.surface, "{kind:?}");
+            let surface = gutter_card_surface(a);
+            assert_eq!(stops.first().unwrap().color, surface, "{kind:?}");
             assert_eq!(stops.first().unwrap().offset, 0.0);
             assert_eq!(stops.last().unwrap().offset, 1.0);
             let bottom = stops.last().unwrap().color;
-            assert_ne!(bottom, c.surface, "{kind:?}: end should be tinted");
+            assert_ne!(bottom, surface, "{kind:?}: end should be tinted");
             // Subtle: every channel stays within the mix fraction of the surface.
             for (b, s) in [
-                (bottom.r, c.surface.r),
-                (bottom.g, c.surface.g),
-                (bottom.b, c.surface.b),
+                (bottom.r, surface.r),
+                (bottom.g, surface.g),
+                (bottom.b, surface.b),
             ] {
                 assert!(
                     (b - s).abs()
@@ -1676,12 +1588,10 @@ mod accent_card_tests {
     }
 
     #[test]
-    fn fill_style_keeps_the_shared_card_border_and_no_ring() {
+    fn fill_style_keeps_the_shared_card_border() {
         let a = appearance(AppearanceKind::Slate, fill());
         assert_eq!(accent_card(a).border, sidebar_card(a).border);
         assert_eq!(accent_card(a).shadow, iced::Shadow::default());
-        assert_eq!(accent_card_ring(a), 0.0);
-        assert_eq!(accent_card_inner(a).background, None);
     }
 
     #[test]
@@ -1693,13 +1603,23 @@ mod accent_card_tests {
         assert!((gradient_angle(straight).0 - std::f32::consts::PI).abs() < 1e-6);
         let tilted = gradient_angle(GradientConfig::DEFAULT).0;
         assert!((tilted - std::f32::consts::PI * 0.75).abs() < 1e-6);
-        let a = appearance(AppearanceKind::Slate, GradientConfig::DEFAULT);
-        assert_eq!(linear(accent_card(a)).angle.0, tilted);
+        assert_eq!(
+            linear(accent_card(appearance(
+                AppearanceKind::Slate,
+                GradientConfig {
+                    style: GradientStyle::Fill,
+                    ..GradientConfig::DEFAULT
+                }
+            )))
+            .angle
+            .0,
+            tilted
+        );
     }
 
     #[test]
-    fn opacity_scales_how_far_the_ring_leans_toward_the_accent() {
-        let ends = |opacity: f32| {
+    fn opacity_scales_the_uniform_border_tint() {
+        let edge = |opacity: f32| {
             let a = appearance(
                 AppearanceKind::Slate,
                 GradientConfig {
@@ -1707,15 +1627,22 @@ mod accent_card_tests {
                     ..GradientConfig::DEFAULT
                 },
             );
-            linear(accent_card(a)).stops[0].unwrap().color
+            accent_card(a).border.color
         };
         let c = colors(appearance(AppearanceKind::Slate, GradientConfig::DEFAULT));
-        assert_eq!(ends(0.0), card_inner_border(&c));
         assert_eq!(
-            ends(1.0),
-            Color::from_rgb(c.accent.r, c.accent.g, c.accent.b)
+            edge(0.0),
+            card_inner_border(appearance(AppearanceKind::Slate, GradientConfig::DEFAULT))
         );
-        let (low, high) = (ends(0.2), ends(0.8));
+        assert_eq!(
+            edge(1.0),
+            mix(
+                card_inner_border(appearance(AppearanceKind::Slate, GradientConfig::DEFAULT)),
+                c.accent,
+                0.18
+            )
+        );
+        let (low, high) = (edge(0.2), edge(0.8));
         assert!((low.g - c.border.g).abs() < (high.g - c.border.g).abs());
     }
 

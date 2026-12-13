@@ -42,9 +42,8 @@ pub(crate) struct PanelBody<'a> {
     pub right_overlay: Option<Element<'a, Message>>,
 }
 
-/// The left gutter's git status card, when there is one: its content and the color it should
-/// lean toward (see `theme::CardTint`) for the current git state.
-type GitFooter<'a> = (Element<'a, Message>, theme::CardTint);
+/// The left gutter's git status card content, when there is one.
+type GitFooter<'a> = Element<'a, Message>;
 
 /// How a gutter card is drawn this frame: where, and at what width.
 #[derive(Clone, Copy)]
