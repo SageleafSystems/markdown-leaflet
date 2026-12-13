@@ -102,21 +102,39 @@ new_tag="v$new_version"
 tag_status() {
   local tag=$1 where=()
   git rev-parse -q --verify "refs/tags/$tag" >/dev/null && where+=(local)
-  if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+  local spinner='|/-\\' spinner_index=0
+  git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1 &
+  local lookup_pid=$!
+  printf 'Checking remote tag %s ' "$tag" >&2
+  while kill -0 "$lookup_pid" 2>/dev/null; do
+    printf '\rChecking remote tag %s %s' "$tag" "${spinner:spinner_index++%${#spinner}:1}" >&2
+    sleep 0.1
+  done
+  if wait "$lookup_pid"; then
     where+=(origin)
   fi
+  printf '\rChecking remote tag %s done.\n' "$tag" >&2
   if ((${#where[@]} > 0)); then
     printf ' (exists: %s)' "${where[*]}"
   fi
 }
 
-printf '\nRelease plan\n'
+printf '\n\nRelease plan\n'
 printf '  mode:            %s\n' "$mode"
 printf '  current version: %s\n' "$current_version"
 printf '  new version:     %s\n' "$new_version"
 printf '  tag:             %s%s\n' "$new_tag" "$(tag_status "$new_tag")"
 
 if ((write == 0)); then
+  release_notes=$(git cliff --unreleased --tag "$new_tag" --strip all)
+  printf '\n----------------------------------------\n'
+  printf 'Changelog additions for %s\n' "$new_tag"
+  printf '%s\n' '----------------------------------------'
+  if grep -q '^- ' <<<"$release_notes"; then
+    printf '%s\n' "$release_notes"
+  else
+    printf '  No changelog entries.\n'
+  fi
   printf '\n[DRY RUN] Pass --write to apply.\n\n'
   exit 0
 fi

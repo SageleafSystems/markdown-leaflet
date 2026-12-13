@@ -2,6 +2,11 @@
 
 All notable changes to this project are listed here, generated from the git log.
 
+## Unreleased
+
+### Features
+
+- **release:** Publish Windows executable archive (#37) ([aa5ad43](https://github.com/SageleafSystems/markdown-leaflet/commit/aa5ad43e4c14b3537836e657cd171f74abd360be))
 ## v0.1.0-alpha.5 - 2026-12-13
 
 ### Features
