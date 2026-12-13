@@ -198,7 +198,7 @@ pub(crate) const TOGGLE_EDGE_INSET: f32 = 4.0;
 /// A gutter header's padding. The edge facing the window is trimmed by [`HEADER_EDGE_TRIM`] and
 /// widened by [`TOGGLE_EDGE_INSET`] so the gutter's toggle lands where the toolbar's does when the
 /// gutter is closed (the card's margin and border otherwise push it inward when it opens; #36).
-fn header_padding(side: GutterSide) -> Padding {
+pub(super) fn header_padding(side: GutterSide) -> Padding {
     let outer = spacing::CONTROL_PAD_H - HEADER_EDGE_TRIM + TOGGLE_EDGE_INSET;
     let (left, right) = match side {
         GutterSide::Left => (outer, spacing::CONTROL_PAD_H),
@@ -246,10 +246,7 @@ fn panel_card<'a>(
     let content_height = if fill_height { Fill } else { Length::Shrink };
     let inner: Element<'a, Message> = match header {
         Some(header) => column![
-            // Same padding as the toolbar's own content (`State::toolbar`), not the card's usual
-            // `CARD_PAD`: with the card flush against the toolbar (`docked_margin`'s zero top), this
-            // is what lands the header's buttons at the exact same height as the toolbar's, so the
-            // two read as one continuous row instead of visibly jumping when a gutter toggles.
+            // Match the toolbar's control inset after the card's margin and well padding.
             container(header).width(Fill).padding(header_padding(side)),
             container(content)
                 .width(Fill)
