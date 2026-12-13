@@ -472,8 +472,11 @@ fn lighten(base: Color, amount: f32) -> Color {
     mix(base, Color::WHITE, amount)
 }
 
+/// Radius of the outer corners on buttons and tabs inside a control well.
+pub const CONTROL_END_RADIUS: f32 = 8.0;
+
 /// A recessed well behind a cluster of toolbar icon buttons: darker than the surface it sits on,
-/// with a thin, darker border.
+/// with a thin, darker border. Its corners follow the inset buttons.
 pub fn icon_well(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
     container::Style {
@@ -487,7 +490,7 @@ pub fn icon_well(appearance: Appearance) -> container::Style {
                 ..darken(c.surface, 0.3)
             },
             width: crate::layout::spacing::WELL_BORDER,
-            radius: 999.0.into(),
+            radius: (CONTROL_END_RADIUS + crate::layout::spacing::WELL_INSET).into(),
         },
         ..container::Style::default()
     }
@@ -1291,9 +1294,8 @@ pub fn sidebar_row(
     }
 }
 
-/// A [`sidebar_row`]-style tab in a segmented control: the edge facing the capsule well is
-/// rounded to `end_radius` (half the row's height makes it follow the well's own curve, so the
-/// fill reads as continuous with the pill rather than a rounded rectangle dropped inside it);
+/// A [`sidebar_row`]-style tab in a segmented control: the outer edge is
+/// rounded to `end_radius` to follow the well's curve;
 /// the edge facing the next tab keeps the tighter [`ROW_RADIUS`], so the two tabs still read as
 /// separate segments.
 pub fn segmented_tab(
@@ -1338,8 +1340,8 @@ pub fn segmented_tab(
     }
 }
 
-/// Which outer corners of an icon button are fully rounded, so the end buttons of a well follow
-/// its capsule shape. Inner corners keep the usual [`ICON_BUTTON_RADIUS`].
+/// Which outer corners of an icon button follow the well's rounded shape. Inner corners keep the
+/// usual [`ICON_BUTTON_RADIUS`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ends {
     None,
@@ -1360,8 +1362,7 @@ pub fn icon_button(
     icon_button_ends(appearance, active, Ends::None, 0.0)
 }
 
-/// [`icon_button`] whose `ends` corners are rounded by `end_radius` (half the button's height
-/// makes them follow a capsule well).
+/// [`icon_button`] whose `ends` corners are rounded by `end_radius` to follow the well.
 pub fn icon_button_ends(
     appearance: Appearance,
     active: bool,

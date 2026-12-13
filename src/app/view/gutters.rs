@@ -12,7 +12,7 @@ use crate::ui::theme::Appearance;
 use iced::widget::{Space, Stack, button, column, container, mouse_area, row, text, tooltip};
 use iced::{Alignment, Element, Fill, Length, Padding};
 
-/// One chip of a gutter's tab capsule: icon, label, whether the label shows, whether it is
+/// One chip of a gutter's segmented tabs: icon, label, whether the label shows, whether it is
 /// active, what a click sends, and, if it has one, the message a right-click sends with the
 /// chip's bounds.
 pub(crate) type TabChip = (
@@ -119,7 +119,7 @@ impl State {
             } else {
                 Padding::from(spacing::CONTROL_PAD_V)
             };
-            let end_radius = TOOLBAR_CONTROL_HEIGHT / 2.0;
+            let end_radius = theme::CONTROL_END_RADIUS;
             let chip = button(content)
                 .padding(padding)
                 .height(TOOLBAR_CONTROL_HEIGHT);
@@ -150,7 +150,7 @@ impl State {
             };
             tabs = tabs.push(chip);
         }
-        // A segmented control: every chip in one capsule well, the active one filled.
+        // A segmented control: every chip in one rounded well, the active one filled.
         container(tabs)
             .padding(spacing::WELL_PAD)
             .style(move |_| theme::icon_well(appearance))

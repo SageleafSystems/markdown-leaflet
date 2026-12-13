@@ -223,7 +223,7 @@ impl State {
         .padding(spacing::CONTROL_PAD_V)
         .height(TOOLBAR_CONTROL_HEIGHT)
         .style(move |t, s| {
-            theme::icon_button_ends(appearance, active, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+            theme::icon_button_ends(appearance, active, ends, theme::CONTROL_END_RADIUS)(t, s)
         })
         .on_press(Message::TogglePanel(GutterSide::Right));
         maybe_tooltip(
@@ -335,7 +335,7 @@ impl State {
         .padding(spacing::CONTROL_PAD_V)
         .height(TOOLBAR_CONTROL_HEIGHT)
         .style(move |t, s| {
-            theme::icon_button_ends(appearance, false, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+            theme::icon_button_ends(appearance, false, ends, theme::CONTROL_END_RADIUS)(t, s)
         })
         // The `AnchorArea` opens the dropdown; this press only gives hover and click feedback.
         .on_press(Message::ContextMenuInert);
@@ -360,7 +360,7 @@ impl State {
         .padding(spacing::CONTROL_PAD_V)
         .height(TOOLBAR_CONTROL_HEIGHT)
         .style(move |t, s| {
-            theme::icon_button_ends(appearance, false, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+            theme::icon_button_ends(appearance, false, ends, theme::CONTROL_END_RADIUS)(t, s)
         })
         .on_press(Message::MenuAction(MenuAction::Appearance(next)));
         let active = truncate_middle(self.config.theme.appearance.label(), 24);
@@ -387,7 +387,7 @@ impl State {
         .padding(spacing::CONTROL_PAD_V)
         .height(TOOLBAR_CONTROL_HEIGHT)
         .style(move |t, s| {
-            theme::icon_button_ends(appearance, false, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+            theme::icon_button_ends(appearance, false, ends, theme::CONTROL_END_RADIUS)(t, s)
         })
         .on_press(Message::MenuAction(MenuAction::PreviewFont(next)));
         let active = truncate_middle(self.config.preview.font.family(), 24);
@@ -413,7 +413,7 @@ impl State {
         .padding(spacing::CONTROL_PAD_V)
         .height(TOOLBAR_CONTROL_HEIGHT)
         .style(move |t, s| {
-            theme::icon_button_ends(appearance, on, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+            theme::icon_button_ends(appearance, on, ends, theme::CONTROL_END_RADIUS)(t, s)
         })
         .on_press(Message::MenuAction(MenuAction::ToggleMinimap));
         maybe_tooltip(
@@ -441,7 +441,7 @@ impl State {
         .padding(spacing::CONTROL_PAD_V)
         .height(TOOLBAR_CONTROL_HEIGHT)
         .style(move |t, s| {
-            theme::icon_button_ends(appearance, on, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+            theme::icon_button_ends(appearance, on, ends, theme::CONTROL_END_RADIUS)(t, s)
         })
         .on_press_maybe(
             (!self.is_text_document()).then_some(Message::MenuAction(MenuAction::ToggleSourceView)),
@@ -605,7 +605,7 @@ impl State {
         .padding(spacing::CONTROL_PAD_V)
         .height(TOOLBAR_CONTROL_HEIGHT)
         .style(move |t, s| {
-            theme::icon_button_ends(appearance, on, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+            theme::icon_button_ends(appearance, on, ends, theme::CONTROL_END_RADIUS)(t, s)
         })
         .on_press_maybe(has_document.then_some(if on {
             Message::ExitEdit
