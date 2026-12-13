@@ -12,7 +12,7 @@ use crate::config::{
 };
 use iced::gradient::Linear;
 use iced::widget::{button, container, text_editor};
-use iced::{Background, Border, Color, Element, Gradient, Radians};
+use iced::{Background, Border, Color, Gradient, Radians};
 
 /// Which palette is active. Detected once at launch from the
 /// OS setting (see `app::detect_appearance`); the app does not currently
@@ -200,13 +200,14 @@ fn gutter_card_surface(appearance: Appearance) -> Color {
     }
 }
 
-/// `c.border` softened toward the card fill for a quiet single-color edge.
+/// A dark edge separates recessed cards from the surrounding well.
 fn card_inner_border(appearance: Appearance) -> Color {
-    mix(
-        colors(appearance).border,
-        gutter_card_surface(appearance),
-        0.45,
-    )
+    let c = colors(appearance);
+    if is_dark(appearance) {
+        darken(c.background, 0.45)
+    } else {
+        darken(c.border, 0.20)
+    }
 }
 
 /// A rounded sidebar card inside a [`sidebar_well`], shared by the file
@@ -241,10 +242,6 @@ pub const CARD_RADIUS: f32 = 18.0;
 /// The card's border width.
 const CARD_BORDER: f32 = 1.0;
 
-/// Peak alpha of the accent glow at full strength, and how far it spreads in pixels.
-const ACCENT_GLOW_ALPHA: f32 = 0.22;
-const ACCENT_GLOW_BLUR: f32 = 5.0;
-
 /// The gradient's angle in iced's terms, where 180° runs straight down; the tilt leans it toward
 /// the bottom right.
 fn gradient_angle(settings: GradientConfig) -> Radians {
@@ -274,28 +271,19 @@ pub fn accent_card(appearance: Appearance) -> container::Style {
         }
         GradientStyle::Border => container::Style {
             border: Border {
-                color: mix(
-                    card_inner_border(appearance),
-                    c.accent,
-                    settings.opacity * ACCENT_BORDER_MIX_PER_OPACITY,
-                ),
+                color: if is_dark(appearance) {
+                    card_inner_border(appearance)
+                } else {
+                    mix(
+                        card_inner_border(appearance),
+                        c.accent,
+                        settings.opacity * ACCENT_BORDER_MIX_PER_OPACITY,
+                    )
+                },
                 ..sidebar_card(appearance).border
             },
-            shadow: card_glow(appearance),
             ..sidebar_card(appearance)
         },
-    }
-}
-
-/// A faint accent halo a few pixels wide around the card, scaled by the configured strength.
-fn card_glow(appearance: Appearance) -> iced::Shadow {
-    iced::Shadow {
-        color: Color {
-            a: ACCENT_GLOW_ALPHA * appearance.gradient.glow,
-            ..colors(appearance).accent
-        },
-        offset: iced::Vector::ZERO,
-        blur_radius: ACCENT_GLOW_BLUR,
     }
 }
 
@@ -392,20 +380,28 @@ fn lighten(base: Color, amount: f32) -> Color {
 /// Radius of the outer corners on buttons and tabs inside a control well.
 pub const CONTROL_END_RADIUS: f32 = 8.0;
 
-/// A recessed well behind a cluster of toolbar icon buttons: darker than the surface it sits on,
-/// with a thin, darker border. Its corners follow the inset buttons.
+/// A recessed well behind a cluster of toolbar or gutter-header icon buttons.
+/// Its corners follow the inset buttons.
 pub fn icon_well(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
-    container::Style {
-        background: Some(Background::Color(Color {
-            a: 0.5,
-            ..darken(c.surface, 0.12)
-        })),
-        border: Border {
-            color: Color {
+    let (background, border) = if is_dark(appearance) {
+        (c.surface_alt, c.border)
+    } else {
+        (
+            Color {
+                a: 0.5,
+                ..darken(c.surface, 0.12)
+            },
+            Color {
                 a: 0.5,
                 ..darken(c.surface, 0.3)
             },
+        )
+    };
+    container::Style {
+        background: Some(Background::Color(background)),
+        border: Border {
+            color: border,
             width: crate::layout::spacing::WELL_BORDER,
             radius: (CONTROL_END_RADIUS + crate::layout::spacing::WELL_INSET).into(),
         },
@@ -754,8 +750,7 @@ pub fn tooltip_panel(appearance: Appearance) -> container::Style {
     }
 }
 
-/// The menu popup's corner radius. [`MENU_GROOVE_WIDTH`] worth of radius is
-/// added per nested groove ring around it, so the rings stay concentric.
+/// The menu popup's corner radius.
 pub const MENU_POPUP_RADIUS: f32 = 8.0;
 
 /// How opaque the menu popup surface is (TASK-047 — doc-002 calls for a glass
@@ -766,35 +761,26 @@ pub const MENU_POPUP_RADIUS: f32 = 8.0;
 /// high enough that row text and icons keep full contrast against it).
 const MENU_POPUP_ALPHA: f32 = 0.96;
 
-/// A menu/popup surface distinct from the card `surface` it floats above
-/// (TASK-045 — menus used `c.surface` directly, the same shade as the panels
-/// behind them, so a popup didn't read as a separate floating surface). A
-/// subtle straight horizontal gradient, lightest on the right edge, reads as
-/// more of a distinct floating panel than a flat fill, and
-/// [`MENU_POPUP_ALPHA`] gives it a glass-like translucency (TASK-047).
+/// A flat, translucent menu surface with a clear edge against the window.
 pub fn menu_popup(appearance: Appearance) -> container::Style {
     let c = colors(appearance);
     let base = if is_dark(appearance) {
-        lighten(c.surface, 0.06)
+        lighten(c.surface, 0.14)
     } else {
-        darken(c.surface, 0.04)
+        darken(c.surface, 0.02)
     };
-    let edge = Color {
+    let fill = Color {
         a: MENU_POPUP_ALPHA,
-        ..darken(base, 0.05)
+        ..base
     };
-    let bright = Color {
-        a: MENU_POPUP_ALPHA,
-        ..lighten(base, 0.08)
-    };
-    // Straight horizontal (90°), lightest on the right — not tilted.
-    let gradient = Linear::new(Radians(std::f32::consts::FRAC_PI_2))
-        .add_stop(0.0, edge)
-        .add_stop(1.0, bright);
     container::Style {
-        background: Some(Background::Gradient(Gradient::Linear(gradient))),
+        background: Some(Background::Color(fill)),
         border: Border {
-            color: mix(c.border, Color::BLACK, 0.25),
+            color: if is_dark(appearance) {
+                lighten(c.border, 0.20)
+            } else {
+                darken(c.border, 0.12)
+            },
             width: 1.0,
             radius: MENU_POPUP_RADIUS.into(),
         },
@@ -810,103 +796,30 @@ pub fn menu_popup(appearance: Appearance) -> container::Style {
     }
 }
 
-/// A pair of 1px edge colors for a beveled "groove"/"ridge" frame: a lighter
-/// highlight and a darker shadow, blended off `base`. Prototype for
-/// TASK-045 — iced's [`Border`] takes one color for all four sides, so a
-/// true per-side bevel needs two nested 1px containers (one tinted with
-/// `highlight`, inset by one more with `shadow`) rather than a single
-/// `Border`; this just hands the caller the two colors to use for that.
-/// The outer (highlight) and inner (shadow) ring colors for a groove frame.
-/// The two are deliberately unbalanced: the highlight needs to read clearly
-/// against the window behind it, while the inner ring sits right against
-/// the panel's own border and only needs the faintest lift off it, or the
-/// two rings collapse into one even darker line instead of a bevel
-/// (TASK-045 feedback — the inner ring was darkened as much as the outer
-/// one was lightened, so neither read as distinct from the other).
-pub fn groove_colors(base: Color) -> (Color, Color) {
-    (lighten(base, 0.14), darken(base, 0.12))
-}
-
-/// A plain 1px ring of `color`, rounded to `radius` so the ring's corners
-/// stay concentric with the panel it frames instead of showing a square
-/// behind rounded corners (TASK-045 feedback — the groove rings had no
-/// radius of their own, so a flat-cornered square of color peeked out
-/// around the popup's rounded corners).
-pub fn groove_ring(color: Color, radius: f32) -> container::Style {
-    container::Style {
-        background: Some(Background::Color(color)),
-        border: Border {
-            radius: radius.into(),
-            ..Border::default()
-        },
-        ..container::Style::default()
-    }
-}
-
-/// Wraps `content` in two concentric 1px rings for menu popups.
-pub fn groove_frame<'a, Message: 'a>(
-    content: impl Into<Element<'a, Message>>,
-    base: Color,
-    inner_radius: f32,
-) -> container::Container<'a, Message> {
-    let (highlight, shadow) = groove_colors(base);
-    groove_frame_with_colors(content, highlight, shadow, inner_radius)
-}
-
-fn groove_frame_with_colors<'a, Message: 'a>(
-    content: impl Into<Element<'a, Message>>,
-    highlight: Color,
-    shadow: Color,
-    inner_radius: f32,
-) -> container::Container<'a, Message> {
-    container(
-        container(content)
-            .padding(1)
-            .style(move |_| groove_ring(shadow, inner_radius + 1.0)),
-    )
-    .padding(1)
-    .style(move |_| groove_ring(highlight, inner_radius + 2.0))
-}
-
 /// The hovered/pressed menu row's own corner radius — [`MENU_POPUP_RADIUS`]
 /// minus the panel's padding would collide with the panel's own rounding, so
 /// this is a smaller, independent radius matching the prototype's chip shape.
 const MENU_CHIP_RADIUS: f32 = 5.0;
 
-/// A hovered or pressed menu row reads as a raised chip (doc-002), not a flat
-/// tint: its own gradient fill a touch lighter than the panel, a border a
-/// shade lighter than the panel's own, and a soft shadow lifting it off the
-/// row list beneath — the opposite bevel direction from the recessed well
-/// gutter cards use. iced has no inset shadow, so the prototype's bright
-/// top-edge hairline is folded into the gradient (brightest at the top
-/// stop) rather than drawn as a separate inset highlight.
+/// A hovered or pressed menu row uses a flat fill and visible border.
 fn menu_chip(appearance: Appearance) -> button::Style {
     let c = colors(appearance);
     let base = if is_dark(appearance) {
-        lighten(c.surface_alt, 0.05)
+        lighten(c.surface_alt, 0.12)
     } else {
-        c.surface_alt
+        darken(c.surface_alt, 0.03)
     };
-    let top = lighten(base, 0.1);
-    let bottom = darken(base, 0.02);
-    let gradient = Linear::new(Radians(std::f32::consts::PI))
-        .add_stop(0.0, top)
-        .add_stop(1.0, bottom);
     button::Style {
-        background: Some(Background::Gradient(Gradient::Linear(gradient))),
+        background: Some(Background::Color(base)),
         text_color: c.text,
         border: Border {
-            color: lighten(base, 0.14),
+            color: if is_dark(appearance) {
+                lighten(c.border, 0.26)
+            } else {
+                darken(c.border, 0.08)
+            },
             width: 1.0,
             radius: MENU_CHIP_RADIUS.into(),
-        },
-        shadow: iced::Shadow {
-            color: Color {
-                a: 0.18,
-                ..Color::BLACK
-            },
-            offset: iced::Vector::new(0.0, 2.0),
-            blur_radius: 6.0,
         },
         ..button::Style::default()
     }
@@ -1430,9 +1343,18 @@ mod accent_card_tests {
     }
 
     #[test]
-    fn the_well_is_distinct_from_its_cards() {
+    fn gutter_well_keeps_its_shade_and_cards_have_a_dark_edge() {
         let a = appearance(AppearanceKind::Dark, GradientConfig::DEFAULT);
-        assert_ne!(sidebar_well(a).background, accent_card(a).background);
+        let Some(Background::Color(well)) = sidebar_well(a).background else {
+            panic!("expected flat well fill");
+        };
+        let Some(Background::Color(card)) = accent_card(a).background else {
+            panic!("expected flat card fill");
+        };
+        assert_eq!(well, colors(a).surface_alt);
+        assert!(well.r > card.r, "well must contrast with card");
+        assert!(accent_card(a).border.color.r < card.r, "dark card edge");
+        assert_eq!(sidebar_card(a).border.color, card_inner_border(a));
         assert_eq!(sidebar_well(a).border.width, 1.0);
         assert_eq!(accent_card(a).border.radius.top_left, CARD_RADIUS);
         assert_eq!(
@@ -1442,25 +1364,46 @@ mod accent_card_tests {
     }
 
     #[test]
-    fn glow_is_a_faint_accent_halo_scaled_by_strength() {
-        let a = appearance(AppearanceKind::Dark, GradientConfig::DEFAULT);
-        let glow = accent_card(a).shadow;
-        assert_eq!(glow.offset, iced::Vector::ZERO);
-        assert!(
-            glow.blur_radius > 0.0 && glow.blur_radius <= 8.0,
-            "a few pixels"
-        );
-        assert_eq!(glow.color.r, colors(a).accent.r);
-        assert!(glow.color.a > 0.0 && glow.color.a <= 0.3, "subtle");
+    fn dark_button_group_well_is_visible_in_toolbar_and_gutter_headers() {
+        let dark = appearance(AppearanceKind::Dark, GradientConfig::DEFAULT);
+        let light = appearance(AppearanceKind::Light, GradientConfig::DEFAULT);
+        let Some(Background::Color(fill)) = icon_well(dark).background else {
+            panic!("expected flat button-group well");
+        };
+        assert_eq!(fill, colors(dark).surface_alt);
+        assert_eq!(fill.a, 1.0);
+        assert_eq!(icon_well(dark).border.color, colors(dark).border);
+        assert!(fill.r > colors(dark).surface.r);
+        assert!(matches!(
+            icon_well(light).background,
+            Some(Background::Color(_))
+        ));
+    }
 
-        let off = appearance(
-            AppearanceKind::Dark,
-            GradientConfig {
-                glow: 0.0,
-                ..GradientConfig::DEFAULT
-            },
-        );
-        assert_eq!(accent_card(off).shadow.color.a, 0.0);
+    #[test]
+    fn gutter_cards_have_no_shadow_in_either_style_or_appearance() {
+        for kind in KINDS {
+            for gradient in [GradientConfig::DEFAULT, fill()] {
+                let a = appearance(kind, gradient);
+                assert_eq!(sidebar_card(a).shadow, iced::Shadow::default());
+                assert_eq!(accent_card(a).shadow, iced::Shadow::default());
+            }
+        }
+    }
+
+    #[test]
+    fn menus_have_flat_fills_and_visible_borders() {
+        for kind in KINDS {
+            let a = appearance(kind, GradientConfig::DEFAULT);
+            let popup = menu_popup(a);
+            let chip = menu_chip(a);
+            assert!(matches!(popup.background, Some(Background::Color(_))));
+            assert!(matches!(chip.background, Some(Background::Color(_))));
+            assert_eq!(popup.border.width, 1.0);
+            assert_eq!(chip.border.width, 1.0);
+            assert_ne!(popup.border.color, colors(a).surface);
+            assert_eq!(chip.shadow, iced::Shadow::default());
+        }
     }
 
     #[test]
@@ -1522,9 +1465,9 @@ mod accent_card_tests {
 
     #[test]
     fn opacity_scales_the_uniform_border_tint() {
-        let edge = |opacity: f32| {
+        let edge = |kind: AppearanceKind, opacity: f32| {
             let a = appearance(
-                AppearanceKind::Dark,
+                kind,
                 GradientConfig {
                     opacity,
                     ..GradientConfig::DEFAULT
@@ -1532,21 +1475,28 @@ mod accent_card_tests {
             );
             accent_card(a).border.color
         };
-        let c = colors(appearance(AppearanceKind::Dark, GradientConfig::DEFAULT));
+        let c = colors(appearance(AppearanceKind::Light, GradientConfig::DEFAULT));
         assert_eq!(
-            edge(0.0),
-            card_inner_border(appearance(AppearanceKind::Dark, GradientConfig::DEFAULT))
+            edge(AppearanceKind::Light, 0.0),
+            card_inner_border(appearance(AppearanceKind::Light, GradientConfig::DEFAULT))
         );
         assert_eq!(
-            edge(1.0),
+            edge(AppearanceKind::Light, 1.0),
             mix(
-                card_inner_border(appearance(AppearanceKind::Dark, GradientConfig::DEFAULT)),
+                card_inner_border(appearance(AppearanceKind::Light, GradientConfig::DEFAULT)),
                 c.accent,
                 0.18
             )
         );
-        let (low, high) = (edge(0.2), edge(0.8));
+        let (low, high) = (
+            edge(AppearanceKind::Light, 0.2),
+            edge(AppearanceKind::Light, 0.8),
+        );
         assert!((low.g - c.border.g).abs() < (high.g - c.border.g).abs());
+        assert_eq!(
+            edge(AppearanceKind::Dark, 0.0),
+            edge(AppearanceKind::Dark, 1.0)
+        );
     }
 
     #[test]

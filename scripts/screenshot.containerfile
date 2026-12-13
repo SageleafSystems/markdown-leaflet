@@ -6,7 +6,7 @@
 FROM fedora:44
 
 RUN dnf install -y --setopt=install_weak_deps=False \
-      sway grim mesa-vulkan-drivers mesa-libGL vulkan-loader \
+      sway grim git mesa-vulkan-drivers mesa-libGL vulkan-loader \
     && dnf clean all
 
 ENV WLR_BACKENDS=headless

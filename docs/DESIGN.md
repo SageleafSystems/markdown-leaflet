@@ -31,7 +31,7 @@ colors:
   utility-icon-dark: "#A6FF00"
   utility-icon-light: "#2F9E58"
   menu-popup-alpha: 0.96
-  menu-chip-border-lighten: 0.14
+  menu-chip-border-lighten: 0.26
 typography:
   chromeScale: 1.12
   title:
@@ -68,8 +68,8 @@ components:
     rounded: "{rounded.sm}"
     padding: "8px"
   menu-row-chip:
-    backgroundColor: "gradient(surface-alt lightened 10%, surface-alt darkened 2%)"
-    border: "1px, surface-alt lightened {colors.menu-chip-border-lighten}"
+    backgroundColor: "flat surface-alt, lightened in dark mode"
+    border: "1px, border lightened in dark mode and darkened in light mode"
     rounded: "5px"
   menu-row-destructive:
     textColor: "{colors.danger}"
@@ -151,20 +151,20 @@ Toolbar icon buttons show a hover tooltip below the control: a 6px-radius chip w
 A control whose state is worth naming — the Theme and Font Cycle Buttons — shows that value instead of an action label, e.g. "Theme: Dark", "Font: Source Code Pro". Long values are shortened from the middle (keeping the start and end, where a name's distinguishing part usually is) rather than the end, since the end of a font or theme name is rarely what tells it apart. The tooltip stays one line, like every other toolbar tooltip, and carries no "Cycle …" action text or "right-click for list" hint — the dropdown mark on the button is the only affordance for that.
 
 ### Sidebar Well
-The left gutter sits in an 8px `background`-colored gap along the window's left edge, top, and bottom. Its `surface-alt` well has a 26px radius and contains the file nav and Git status footer as separate cards, each with an 18px radius. The 8px inset lets each card's corners follow the well's curve. Both cards use the same fill and border, with 8px between them and the well border. The right gutter uses the same well and card geometry. An 8px full-height resize target lies over each well's edge facing the preview, clear of card content. It takes no layout width. The target is invisible at rest but always uses the horizontal resize cursor and accepts a press. Hover or drag reveals one full-height 2px orange line directly over the well border. The target and line are placed from `layout::budget::edge_spans`, which a test pins. The line fades in and out (see Motion) and remains visible through an active drag even after the pointer leaves the target. By default (`style = "border"`) a card's recessed fill stays flat and its 1px border is a single color, softly tinted toward `accent` by `opacity` (0.35 by default). A faint accent glow spreads about 5px outside it (`glow`, 0 to 1, default 0.5; 0 turns it off). It is the only place a panel carries a shadow-like halo. The alternative, `style = "fill"`, keeps the ordinary `border` and fades the fill from the flat card surface at 60% along the gradient into that surface mixed toward `accent` by a fifth of `opacity`.
+The left gutter sits in an 8px `background`-colored gap along the window's left edge, top, and bottom. Its `surface-alt` well has a 26px radius and contains the file nav and Git status footer as separate cards, each with an 18px radius. The 8px inset lets each card's corners follow the well's curve. Both cards use the same fill and dark 1px border, with 8px between them and the well border. The right gutter uses the same well and card geometry. An 8px full-height resize target lies over each well's edge facing the preview, clear of card content. It takes no layout width. The target is invisible at rest but always uses the horizontal resize cursor and accepts a press. Hover or drag reveals one full-height 2px orange line directly over the well border. The target and line are placed from `layout::budget::edge_spans`, which a test pins. The line fades in and out (see Motion) and remains visible through an active drag even after the pointer leaves the target. By default (`style = "border"`) a card's recessed fill stays flat. Its dark-mode border stays dark; its light-mode border is softly tinted toward `accent` by `opacity` (0.35 by default). Cards cast no shadow or glow. The alternative, `style = "fill"`, keeps the ordinary border and fades the fill from the flat card surface at 60% along the gradient into that surface mixed toward `accent` by a fifth of `opacity`.
 
 ## Elevation & Depth
 
-In dark themes, gutter cards use a recessed fill darker than their shared well. Each card has one quiet border; the well has its own border 8px away. Light themes keep the regular card surface. The same treatment applies to the left and right gutters; popup menus retain their lighter groove.
+In dark mode, gutter cards use a recessed fill darker than their shared well. Each card has one distinct dark border; the well has its own border 8px away. Light mode keeps the regular card surface. The same treatment applies to the left and right gutters; popup menus use a single border.
 
 Flat by design — no `box-shadow`/blur anywhere in the system except floating menus (a soft 16px shadow). Every panel boundary is a 1px `border` color, not a shadow. Depth between panels comes from the Background → Surface → Surface Alt lightness steps, not from elevation.
 
 ### Shadow Vocabulary
 - **Overlay** (dark: `rgba(0,0,0,0.22)`, offset `0 6px`, blur `16px`): dropdown and context menu panels only.
-- **Raised chip** (`rgba(0,0,0,0.18)`, offset `0 2px`, blur `6px`): a menu row's hovered/pressed state (see **Menu Rows**, below).
+- **Menu row:** a flat fill and 1px border on hover or press (see **Menu Rows**, below).
 
 ### Named Rules
-**The Flat-Panel Rule.** Toolbar, sidebars, inspector, and search pill are bordered, not shadowed. The gutter cards' solid border (or gradient fill) is not a shadow, and their small accent glow is the one sanctioned halo. Any other shadow on a panel (as opposed to a transient overlay) is a bug, not a style choice.
+**The Flat-Panel Rule.** Toolbar, sidebars, inspector, search pill, and gutter cards are bordered, not shadowed. Any shadow on a persistent panel (as opposed to a transient overlay) is a bug, not a style choice.
 **The Glass-Menu Exception.** Menu and context-menu popups are translucent (`menu-popup-alpha`, 0.96) rather than opaque, approximating the backdrop-blur look of the macOS reference menu doc-002 prototyped. `iced` 0.14 has no backdrop-blur primitive (only `Shadow::blur_radius` for drop shadows), so this alpha blend against whatever renders underneath is the achievable subset — not a literal gaussian blur. It is never applied to a persistent panel (toolbar, sidebars, inspector), only to a transient floating popup.
 
 ## Motion
@@ -212,6 +212,7 @@ Small, consistent corner radii: 6px on buttons and selectable rows (8px on the o
 - **Hover:** `surface-alt` fill.
 - **Pressed:** `border` fill.
 - **Active/toggled** (gutter shown): 16%-opacity accent fill, icon tinted accent.
+- **Grouped controls:** toolbar and gutter-header buttons share a rounded well. In dark mode its opaque `surface-alt` fill and `border` edge make the group visible; light mode keeps its softer translucent well.
 - **Where they live.** A control that opens or acts on a gutter sits in that gutter's card header while the gutter is open, and in the toolbar while it is closed, at the same pixel either way. Left: sidebar toggle, Back, Forward (Folder only), the combined Open button, and the Files/Recent tabs (Folder) or a plain "Recent" label (Welcome), all packed together at that end of the header rather than pushed apart — unlike the right header, nothing sits between them. The New button is the one exception: open-panel only, with no closed-toolbar copy. Right: Theme, Font, Minimap, Source, the document-actions button, and the right toggle, in a recessed rounded well, the toggle always last; Open With always stays in the toolbar. In a compact window the strip has no header, so the toolbar keeps the left cluster. As a card slides, the toolbar's copy fades (see Motion).
 
 ### Cycle Button
@@ -225,7 +226,7 @@ A toolbar icon button for a setting with a short, fixed list of choices (the The
 
 ### Menu Rows (context menu / dropdown entries)
 - **Shape:** 5px radius, full width, flat and borderless at rest.
-- **Hovered/pressed — raised chip:** not a flat tint. A top-lit gradient a touch lighter than the panel, its own 1px border lighter than the panel's (`menu-chip-border-lighten`), and a soft downward shadow (see Shadow Vocabulary) lifting it off the row list beneath, per doc-002's raised-chip reference (TASK-047). This replaces the flat `surface-alt` highlight an ordinary button hover uses elsewhere in the app — menu rows read as floating chips, sidebar rows as a flat selection fill.
+- **Hovered/pressed:** a flat fill lighter than the popup in dark mode and slightly darker in light mode, with a clear 1px border and no row shadow.
 - **Destructive (e.g. Move to Trash):** color only — `danger` text and icon, a `danger`-tinted flat hover fill — and never the raised-chip treatment above. A destructive row stays distinguished by color alone; giving it extra border or weight would conflate "dangerous" with "selected" (doc-002).
 - **Checked:** a leading checkmark in place of an icon (menus with no icon column), unaffected by hover/chip state.
 - **Panel:** see **The Glass-Menu Exception** (Elevation & Depth) for the popup surface itself.

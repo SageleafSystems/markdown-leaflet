@@ -29,8 +29,9 @@ The left and right gutter cards share an accent gradient you can adjust under `[
 style = "border" # "border" (default) fades the card's border; "fill" fades its fill instead
 angle = 45       # degrees of tilt from straight down
 opacity = 0.35   # how far the gradient leans toward the accent, 0 to 1
-glow = 0.5       # accent glow around the card, 0 (off) to 1
 ```
+
+Gutter cards no longer cast an accent glow. An existing `glow` value is accepted for compatibility but has no visual effect. In dark mode, the card border stays dark regardless of `opacity`; the light-mode border still responds to it.
 
 Colors are optional and accept `#RRGGBB`; missing roles fall back to the built-in palette. Available roles: `background`, `surface`, `surface_alt`, `border`, `text`, `text_muted`, `accent`, `on_accent`, `danger`, `warning`, `resize`, `file_icon`, `folder_icon`, `utility_icon`.
 
