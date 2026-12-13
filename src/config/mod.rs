@@ -16,11 +16,8 @@ use std::path::PathBuf;
 pub enum AppearanceChoice {
     #[default]
     System,
-    Slate,
-    Harbor,
-    Nightfall,
-    Linen,
-    Paper,
+    Light,
+    Dark,
 }
 
 impl<'de> serde::Deserialize<'de> for AppearanceChoice {
@@ -39,14 +36,7 @@ impl<'de> serde::Deserialize<'de> for AppearanceChoice {
 }
 
 impl AppearanceChoice {
-    pub const ALL: [Self; 6] = [
-        Self::System,
-        Self::Slate,
-        Self::Harbor,
-        Self::Nightfall,
-        Self::Linen,
-        Self::Paper,
-    ];
+    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
 
     /// The next choice in menu order, wrapping from the last back to the first.
     pub fn next(self) -> Self {
@@ -58,28 +48,26 @@ impl AppearanceChoice {
     pub fn label(self) -> &'static str {
         match self {
             Self::System => "System",
-            Self::Slate => "Slate",
-            Self::Harbor => "Harbor",
-            Self::Nightfall => "Nightfall",
-            Self::Linen => "Linen",
-            Self::Paper => "Paper",
+            Self::Light => "Light",
+            Self::Dark => "Dark",
         }
     }
 
     /// The choice named `name` (the config-file spelling), if there is one.
     pub fn from_name(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|choice| choice.as_str() == name)
+        match name {
+            "slate" | "harbor" | "nightfall" => Some(Self::Dark),
+            "linen" | "paper" => Some(Self::Light),
+            _ => Self::ALL.into_iter().find(|choice| choice.as_str() == name),
+        }
     }
 
     /// The config-file spelling, which `--theme` also takes.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::System => "system",
-            Self::Slate => "slate",
-            Self::Harbor => "harbor",
-            Self::Nightfall => "nightfall",
-            Self::Linen => "linen",
-            Self::Paper => "paper",
+            Self::Light => "light",
+            Self::Dark => "dark",
         }
     }
 }
@@ -302,6 +290,9 @@ impl Default for GradientConfig {
 pub struct ThemeConfig {
     pub appearance: AppearanceChoice,
     pub gradient: GradientConfig,
+    pub light: PaletteOverrides,
+    pub dark: PaletteOverrides,
+    // Accept old tables so existing config files still load. They no longer select a palette.
     pub slate: PaletteOverrides,
     pub harbor: PaletteOverrides,
     pub nightfall: PaletteOverrides,
@@ -358,7 +349,7 @@ pub enum UpdateError {
 }
 
 impl ThemeConfig {
-    /// Validates every palette, even those not currently visible.
+    /// Validates both selectable palettes, including the inactive one.
     pub fn parse(&self) -> Result<ParsedTheme, ThemeError> {
         let parse = |palette: &'static str, overrides: &PaletteOverrides| {
             overrides
@@ -366,11 +357,8 @@ impl ThemeConfig {
                 .map_err(|source| ThemeError { palette, source })
         };
         Ok(ParsedTheme {
-            slate: parse("slate", &self.slate)?,
-            harbor: parse("harbor", &self.harbor)?,
-            nightfall: parse("nightfall", &self.nightfall)?,
-            linen: parse("linen", &self.linen)?,
-            paper: parse("paper", &self.paper)?,
+            light: parse("light", &self.light)?,
+            dark: parse("dark", &self.dark)?,
         })
     }
 }
@@ -709,7 +697,7 @@ mod tests {
         assert!(updated.contains("# body"));
         let config: Config = toml::from_str(&updated).unwrap();
         assert_eq!(config.preview.font, FontChoice::Serif);
-        assert_eq!(config.theme.appearance, AppearanceChoice::Slate);
+        assert_eq!(config.theme.appearance, AppearanceChoice::Dark);
     }
 
     #[test]
@@ -720,7 +708,7 @@ mod tests {
         assert!(updated.contains("# note"));
         let config: Config = toml::from_str(&updated).unwrap();
         assert_eq!(config.exclude, vec!["node_modules", ".claude"]);
-        assert_eq!(config.theme.appearance, AppearanceChoice::Slate);
+        assert_eq!(config.theme.appearance, AppearanceChoice::Dark);
     }
 
     #[test]
@@ -733,7 +721,7 @@ mod tests {
 
     #[test]
     fn unrecognized_appearance_falls_back_to_system_without_failing_the_file() {
-        let raw = "[preview]\nfont = 'serif'\n\n[theme]\nappearance = 'dark'\n";
+        let raw = "[preview]\nfont = 'serif'\n\n[theme]\nappearance = 'unknown'\n";
         let config: Config = toml::from_str(raw).unwrap();
         assert_eq!(config.theme.appearance, AppearanceChoice::System);
         assert_eq!(config.preview.font, FontChoice::Serif);
@@ -840,13 +828,13 @@ mod tests {
     #[test]
     fn changing_appearance_preserves_comments_and_scan_rules() {
         let raw = "# user's note\ninclude = ['target']\n\n[theme]\nappearance = 'system' # follow OS\n\n[theme.slate]\naccent = '#123456'\n";
-        let updated = update_appearance(raw, AppearanceChoice::Paper).unwrap();
+        let updated = update_appearance(raw, AppearanceChoice::Light).unwrap();
         assert!(updated.contains("# user's note"));
         assert!(updated.contains("include = ['target']"));
         assert!(updated.contains("# follow OS"));
         assert!(updated.contains("accent = '#123456'"));
         let config: Config = toml::from_str(&updated).unwrap();
-        assert_eq!(config.theme.appearance, AppearanceChoice::Paper);
+        assert_eq!(config.theme.appearance, AppearanceChoice::Light);
     }
 
     #[test]
@@ -874,18 +862,18 @@ mod tests {
     #[test]
     fn changing_appearance_creates_missing_theme_table_and_key() {
         for raw in ["", "[theme]\n", "[theme.slate]\naccent = '#123456'\n"] {
-            let updated = update_appearance(raw, AppearanceChoice::Nightfall).unwrap();
+            let updated = update_appearance(raw, AppearanceChoice::Dark).unwrap();
             let config: Config = toml::from_str(&updated).unwrap();
-            assert_eq!(config.theme.appearance, AppearanceChoice::Nightfall);
+            assert_eq!(config.theme.appearance, AppearanceChoice::Dark);
         }
     }
 
     #[test]
     fn changing_appearance_rejects_invalid_file() {
         assert!(
-            update_appearance("[theme.slate]\naccent = 'red'\n", AppearanceChoice::Paper).is_err()
+            update_appearance("[theme.dark]\naccent = 'red'\n", AppearanceChoice::Light).is_err()
         );
-        assert!(update_appearance("[theme\n", AppearanceChoice::Paper).is_err());
+        assert!(update_appearance("[theme\n", AppearanceChoice::Light).is_err());
     }
 
     #[test]
@@ -900,7 +888,7 @@ mod tests {
         assert!(updated.contains("# keep") && updated.contains("# why"));
         let config: Config = toml::from_str(&updated).unwrap();
         assert_eq!(config.links.external_markdown, ExternalLinkAction::Document);
-        assert_eq!(config.theme.appearance, AppearanceChoice::Slate);
+        assert_eq!(config.theme.appearance, AppearanceChoice::Dark);
         let back = update_external_link_action(&updated, ExternalLinkAction::Ask).unwrap();
         let config: Config = toml::from_str(&back).unwrap();
         assert_eq!(config.links.external_markdown, ExternalLinkAction::Ask);

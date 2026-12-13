@@ -5,10 +5,33 @@
 //! actual print dialog and printer picker.
 
 use std::collections::HashMap;
+use std::io;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::app::{ErrorNotice, Message, State};
 use crate::domain::{images, print};
 use iced::Task;
+
+static NEXT_PRINT_ID: AtomicU64 = AtomicU64::new(0);
+
+fn save_print_pdf(title: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+    let directory = loop {
+        let id = NEXT_PRINT_ID.fetch_add(1, Ordering::Relaxed);
+        let directory = std::env::temp_dir().join(format!(
+            "markdown-leaflet-print-{}-{id}",
+            std::process::id()
+        ));
+        match std::fs::create_dir(&directory) {
+            Ok(()) => break directory,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    };
+    let destination = directory.join(format!("{title}.pdf"));
+    std::fs::write(&destination, bytes)?;
+    Ok(destination)
+}
 
 impl State {
     pub(crate) fn print_current_document(&mut self) -> Task<Message> {
@@ -35,15 +58,16 @@ impl State {
         }
 
         let pdf_bytes = print::render(&title, &doc.items, &resolved_images);
-        let destination = std::env::temp_dir().join(format!("{title}.pdf"));
-
-        if let Err(error) = std::fs::write(&destination, pdf_bytes) {
-            self.error = Some(ErrorNotice::new(
-                format!("Couldn't prepare “{title}” for printing: {error}"),
-                None,
-            ));
-            return Task::none();
-        }
+        let destination = match save_print_pdf(&title, &pdf_bytes) {
+            Ok(destination) => destination,
+            Err(error) => {
+                self.error = Some(ErrorNotice::new(
+                    format!("Couldn't prepare “{title}” for printing: {error}"),
+                    None,
+                ));
+                return Task::none();
+            }
+        };
         if let Err(error) = self.opener.open_link(&destination.to_string_lossy()) {
             self.error = Some(ErrorNotice::new(
                 format!("Couldn't open “{title}” for printing: {error}"),
@@ -91,7 +115,28 @@ mod tests {
         assert!(path.ends_with("a.pdf"), "{path:?}");
         let bytes = std::fs::read(&path).unwrap();
         assert!(bytes.starts_with(b"%PDF"));
-        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn repeated_prints_of_the_same_document_use_distinct_paths() {
+        let (mut state, _dir) = state_with_document();
+        let opener = RecordingOpener::default();
+        state.opener = Box::new(opener.clone());
+
+        let _ = state.print_current_document();
+        let _ = state.print_current_document();
+
+        let calls = opener.calls();
+        let [OpenerCall::Link(first), OpenerCall::Link(second)] = calls.as_slice() else {
+            panic!("expected two Link calls, got {calls:?}");
+        };
+        assert_ne!(first, second);
+        for path in [first, second] {
+            let path = std::path::Path::new(path);
+            assert!(std::fs::read(path).unwrap().starts_with(b"%PDF"));
+            let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        }
     }
 
     #[test]

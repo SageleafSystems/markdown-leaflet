@@ -483,6 +483,9 @@ pub(crate) enum ContextEntry {
         message: Option<Message>,
         /// Why the row is disabled; drawn as an (i) icon whose tooltip says it.
         info: Option<std::borrow::Cow<'static, str>>,
+        /// Color-only danger treatment (TASK-047, doc-002): never the raised-chip
+        /// hover/press state other rows get.
+        destructive: bool,
     },
     Divider,
 }
@@ -532,8 +535,8 @@ impl ErrorNotice {
 /// headless Linux/CI environments included.
 pub(crate) fn detect_appearance() -> AppearanceKind {
     match dark_light::detect() {
-        Ok(dark_light::Mode::Light) => AppearanceKind::Paper,
-        _ => AppearanceKind::Slate,
+        Ok(dark_light::Mode::Light) => AppearanceKind::Light,
+        _ => AppearanceKind::Dark,
     }
 }
 
@@ -561,11 +564,8 @@ impl State {
             Ok(appearance) => (appearance, config_error),
             Err(error) => (
                 match system {
-                    AppearanceKind::Slate => Appearance::SLATE,
-                    AppearanceKind::Harbor => Appearance::HARBOR,
-                    AppearanceKind::Nightfall => Appearance::NIGHTFALL,
-                    AppearanceKind::Linen => Appearance::LINEN,
-                    AppearanceKind::Paper => Appearance::PAPER,
+                    AppearanceKind::Dark => Appearance::DARK,
+                    AppearanceKind::Light => Appearance::LIGHT,
                 },
                 Some(ConfigError::from(error)),
             ),
@@ -725,7 +725,7 @@ impl State {
             git_commit_error: None,
             git_op_in_flight: None,
             mock_git_status: None,
-            appearance: Appearance::SLATE,
+            appearance: Appearance::DARK,
             gutters: GutterState::default(),
             search_focused: false,
             dialog_restores_search: false,

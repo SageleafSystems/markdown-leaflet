@@ -184,11 +184,8 @@ pub fn install(recents: &[RecentItem]) {
         view.append(&PredefinedMenuItem::separator())?;
         let appearance = Submenu::new("Appearance", true);
         appearance.append(&item("appearance_system", "System"))?;
-        appearance.append(&item("appearance_slate", "Slate"))?;
-        appearance.append(&item("appearance_harbor", "Harbor"))?;
-        appearance.append(&item("appearance_nightfall", "Nightfall"))?;
-        appearance.append(&item("appearance_linen", "Linen"))?;
-        appearance.append(&item("appearance_paper", "Paper"))?;
+        appearance.append(&item("appearance_light", "Light"))?;
+        appearance.append(&item("appearance_dark", "Dark"))?;
         view.append(&appearance)?;
         let font = Submenu::new("Preview Font", true);
         font.append(&item("font_system", "System"))?;
@@ -301,11 +298,8 @@ pub fn next_action(recents: &[RecentItem]) -> Option<MenuAction> {
         "toggle_minimap" => MenuAction::ToggleMinimap,
         "view_source" => MenuAction::ToggleSourceView,
         "appearance_system" => MenuAction::Appearance(AppearanceChoice::System),
-        "appearance_slate" => MenuAction::Appearance(AppearanceChoice::Slate),
-        "appearance_harbor" => MenuAction::Appearance(AppearanceChoice::Harbor),
-        "appearance_nightfall" => MenuAction::Appearance(AppearanceChoice::Nightfall),
-        "appearance_linen" => MenuAction::Appearance(AppearanceChoice::Linen),
-        "appearance_paper" => MenuAction::Appearance(AppearanceChoice::Paper),
+        "appearance_light" => MenuAction::Appearance(AppearanceChoice::Light),
+        "appearance_dark" => MenuAction::Appearance(AppearanceChoice::Dark),
         "font_system" => MenuAction::PreviewFont(FontChoice::System),
         "font_sans" => MenuAction::PreviewFont(FontChoice::Sans),
         "font_serif" => MenuAction::PreviewFont(FontChoice::Serif),

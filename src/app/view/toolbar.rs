@@ -116,6 +116,20 @@ const DROPDOWN_MARK_SIZE: f32 = 7.0;
 /// either side: one unit.
 const CONTENT_GAP: f32 = spacing::UNIT;
 
+/// Space above controls shared by the toolbar and an open gutter header.
+const CONTROL_TOP: f32 = spacing::UNIT + budget::OUTER_MARGIN + spacing::GAP;
+
+/// Keep the toolbar's border at one height as controls move into a gutter header.
+fn toolbar_height(density: ToolbarDensity) -> f32 {
+    let first_row = CONTROL_TOP + TOOLBAR_CONTROL_HEIGHT + spacing::UNIT;
+    match density {
+        ToolbarDensity::Full => first_row,
+        ToolbarDensity::TwoRow | ToolbarDensity::Stacked => {
+            first_row + TOOLBAR_CONTROL_HEIGHT + spacing::GAP
+        }
+    }
+}
+
 /// A full-window layer holding `content` at `align` with `padding`, for pinning a ghost.
 fn ghost_layer(
     content: Element<'_, Message>,
@@ -209,7 +223,7 @@ impl State {
         .padding(spacing::CONTROL_PAD_V)
         .height(TOOLBAR_CONTROL_HEIGHT)
         .style(move |t, s| {
-            theme::icon_button_ends(appearance, active, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+            theme::icon_button_ends(appearance, active, ends, theme::CONTROL_END_RADIUS)(t, s)
         })
         .on_press(Message::TogglePanel(GutterSide::Right));
         maybe_tooltip(
@@ -321,7 +335,7 @@ impl State {
         .padding(spacing::CONTROL_PAD_V)
         .height(TOOLBAR_CONTROL_HEIGHT)
         .style(move |t, s| {
-            theme::icon_button_ends(appearance, false, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+            theme::icon_button_ends(appearance, false, ends, theme::CONTROL_END_RADIUS)(t, s)
         })
         // The `AnchorArea` opens the dropdown; this press only gives hover and click feedback.
         .on_press(Message::ContextMenuInert);
@@ -333,8 +347,7 @@ impl State {
         )
     }
 
-    /// Cycles the active theme to the next choice in menu order (System, Slate, Harbor,
-    /// Nightfall, Linen, Paper), saving it like the Appearance menu does.
+    /// Cycles the appearance choice (System, Light, Dark), saving it like the menu does.
     pub(crate) fn theme_button(&self, ends: Ends) -> Element<'_, Message> {
         let appearance = self.appearance;
         let next = self.config.theme.appearance.next();
@@ -346,7 +359,7 @@ impl State {
         .padding(spacing::CONTROL_PAD_V)
         .height(TOOLBAR_CONTROL_HEIGHT)
         .style(move |t, s| {
-            theme::icon_button_ends(appearance, false, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+            theme::icon_button_ends(appearance, false, ends, theme::CONTROL_END_RADIUS)(t, s)
         })
         .on_press(Message::MenuAction(MenuAction::Appearance(next)));
         let active = truncate_middle(self.config.theme.appearance.label(), 24);
@@ -373,7 +386,7 @@ impl State {
         .padding(spacing::CONTROL_PAD_V)
         .height(TOOLBAR_CONTROL_HEIGHT)
         .style(move |t, s| {
-            theme::icon_button_ends(appearance, false, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+            theme::icon_button_ends(appearance, false, ends, theme::CONTROL_END_RADIUS)(t, s)
         })
         .on_press(Message::MenuAction(MenuAction::PreviewFont(next)));
         let active = truncate_middle(self.config.preview.font.family(), 24);
@@ -399,7 +412,7 @@ impl State {
         .padding(spacing::CONTROL_PAD_V)
         .height(TOOLBAR_CONTROL_HEIGHT)
         .style(move |t, s| {
-            theme::icon_button_ends(appearance, on, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+            theme::icon_button_ends(appearance, on, ends, theme::CONTROL_END_RADIUS)(t, s)
         })
         .on_press(Message::MenuAction(MenuAction::ToggleMinimap));
         maybe_tooltip(
@@ -427,7 +440,7 @@ impl State {
         .padding(spacing::CONTROL_PAD_V)
         .height(TOOLBAR_CONTROL_HEIGHT)
         .style(move |t, s| {
-            theme::icon_button_ends(appearance, on, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+            theme::icon_button_ends(appearance, on, ends, theme::CONTROL_END_RADIUS)(t, s)
         })
         .on_press_maybe(
             (!self.is_text_document()).then_some(Message::MenuAction(MenuAction::ToggleSourceView)),
@@ -591,7 +604,7 @@ impl State {
         .padding(spacing::CONTROL_PAD_V)
         .height(TOOLBAR_CONTROL_HEIGHT)
         .style(move |t, s| {
-            theme::icon_button_ends(appearance, on, ends, TOOLBAR_CONTROL_HEIGHT / 2.0)(t, s)
+            theme::icon_button_ends(appearance, on, ends, theme::CONTROL_END_RADIUS)(t, s)
         })
         .on_press_maybe(has_document.then_some(if on {
             Message::ExitEdit
@@ -670,7 +683,7 @@ impl State {
         ghost_layer(
             self.faded(cluster, visibility),
             Padding {
-                top: spacing::UNIT + budget::OUTER_MARGIN,
+                top: CONTROL_TOP,
                 left: spacing::CONTROL_PAD_H + super::gutters::TOGGLE_EDGE_INSET,
                 ..Padding::ZERO
             },
@@ -1086,20 +1099,46 @@ impl State {
                     )
                 })
         };
-        // The extra top padding matches a docked gutter card's own `OUTER_MARGIN` (see
-        // `gutters::docked_margin`): the card now sits that same gap below the window's top edge,
-        // so growing the toolbar by it here is what keeps its content lined up with a header's,
-        // rather than the header drifting lower once the card stopped being flush with the top.
+        // The card header sits inside both the outer margin and the new well's padding.
+        // Match both offsets so its controls land at the toolbar controls' height.
         container(content)
             .padding(Padding {
-                top: spacing::UNIT + budget::OUTER_MARGIN - top_trim,
+                top: toolbar_top_padding(top_trim),
                 right: right_padding,
                 bottom: spacing::UNIT - bottom_trim,
                 // Same inset as a gutter header's left padding, so the toggle sits at one pixel either way.
                 left: left_padding,
             })
             .width(Fill)
+            .height(toolbar_height(plan.toolbar))
             .style(move |_| theme::toolbar_panel(appearance))
             .into()
+    }
+}
+
+fn toolbar_top_padding(well_trim: f32) -> f32 {
+    CONTROL_TOP - well_trim
+}
+
+#[cfg(test)]
+mod alignment_tests {
+    use super::*;
+    use crate::app::view::gutters::{docked_margin, header_padding};
+
+    #[test]
+    fn gutter_header_controls_align_with_toolbar_controls() {
+        let toolbar_control_top = toolbar_top_padding(spacing::WELL_INSET) + spacing::WELL_INSET;
+        assert_eq!(toolbar_control_top, CONTROL_TOP);
+        for side in [GutterSide::Left, GutterSide::Right] {
+            let header = header_padding(side);
+            let header_well_inset = if side == GutterSide::Right {
+                spacing::WELL_INSET
+            } else {
+                0.0
+            };
+            let header_control_top =
+                docked_margin(side).top + spacing::GAP + header.top + header_well_inset;
+            assert_eq!(toolbar_control_top, header_control_top);
+        }
     }
 }

@@ -1,22 +1,23 @@
 ---
 name: Markdown Leaflet
-description: A native, macOS-Finder-inspired Markdown viewer with five themes — Slate, Harbor, Nightfall, Linen, and Paper
+description: A native, macOS-Finder-inspired Markdown viewer with one light and one dark theme
 colors:
-  background-dark: "#1A1B24"
-  surface-dark: "#1F2029"
-  surface-alt-dark: "#262736"
-  border-dark: "#363748"
-  text-dark: "#E9E9EE"
-  text-muted-dark: "#9A9AA8"
-  background-light: "#FDFDFE"
+  background-dark: "#151515"
+  surface-dark: "#1B1B1B"
+  surface-alt-dark: "#303030"
+  border-dark: "#3B3B3B"
+  text-dark: "#F3F3F3"
+  text-muted-dark: "#ABABAB"
+  background-light: "#E3E7ED"
   surface-light: "#FFFFFF"
-  surface-alt-light: "#ECEFF5"
-  border-light: "#D7DCE6"
-  text-light: "#3A3E48"
+  surface-alt-light: "#F1F3F6"
+  border-light: "#C6C9D0"
+  text-light: "#1B1F27"
   text-muted-light: "#6B7280"
-  accent-dark: "#30D158"
-  accent-light: "#2F6FED"
-  on-accent: "#121610"
+  accent-dark: "#A6FF00"
+  accent-light: "#2F9E58"
+  on-accent-dark: "#151515"
+  on-accent-light: "#FFFFFF"
   resize-dark: "#FF9F43"
   resize-light: "#C2410C"
   danger-dark: "#FF6B6B"
@@ -27,8 +28,10 @@ colors:
   file-icon-light: "#2563EB"
   folder-icon-dark: "#EDBB67"
   folder-icon-light: "#B45309"
-  utility-icon-dark: "#9FC4AE"
-  utility-icon-light: "#0E7490"
+  utility-icon-dark: "#A6FF00"
+  utility-icon-light: "#2F9E58"
+  menu-popup-alpha: 0.96
+  menu-chip-border-lighten: 0.26
 typography:
   chromeScale: 1.12
   title:
@@ -64,6 +67,13 @@ components:
     backgroundColor: "{colors.accent-dark}"
     rounded: "{rounded.sm}"
     padding: "8px"
+  menu-row-chip:
+    backgroundColor: "flat surface-alt, lightened in dark mode"
+    border: "1px, border lightened in dark mode and darkened in light mode"
+    rounded: "5px"
+  menu-row-destructive:
+    textColor: "{colors.danger}"
+    backgroundColor: "surface mixed 10% toward danger (hover only)"
   search-pill:
     backgroundColor: "{colors.surface-alt-dark}"
     rounded: "{rounded.pill}"
@@ -76,41 +86,36 @@ components:
 
 **Creative North Star: "A Finder Window That Only Shows You Markdown"**
 
-This is a native desktop app (Rust + [iced](https://iced.rs), not a web view), with a unified toolbar strip and rounded sidebar cards with 1px borders. The OS owns the window chrome. All five themes share the same layout.
+This is a native desktop app (Rust + [iced](https://iced.rs), not a web view), with a unified toolbar strip and rounded sidebar cards with 1px borders. The OS owns the window chrome. Both themes share the same layout.
 
-The palette has five coordinated color themes: **Slate** and **Nightfall** (dark, cool), **Harbor** (dark, warm), **Linen** (light, warm), and **Paper** (light, cool). Colors can be overridden by the config file for each theme; layout stays fixed.
+The palette has **Light**, based on `docs/prototypes/menu-palette/menu-and-gutter-wells.html`, and **Dark**, based on the charcoal and bright green reference image. Colors can be overridden by the config file for each theme; layout stays fixed.
 
 **Key Characteristics:**
 - Rounded, bordered sidebar cards — no shadows on persistent panels.
 - Each theme's accent color marks selection and active toggle state.
 - Icons are hand-drawn inline SVG line icons, one consistent stroke weight, never emoji.
 - File, folder, and utility icons use separate color roles. Selected rows use `on-accent` so their icons remain legible.
-- Appearance follows the OS by default (Slate at night, Paper by day), or the user can select Slate, Harbor, Nightfall, Linen, or Paper in View. The menu persists the choice in TOML. Reload Theme applies palette edits without restarting. The preview body font is a separate choice (System, Sans, Serif, Mono; View → Preview Font) that applies only to the rendered document, never to the app chrome; code stays monospace.
+- Appearance follows the OS by default (Dark at night, Light by day), or the user can select Light or Dark in View. The menu persists the choice in TOML. Reload Theme applies palette edits without restarting. The preview body font is a separate choice (System, Sans, Serif, Mono; View → Preview Font) that applies only to the rendered document, never to the app chrome; code stays monospace.
 
 ## Colors
 
-Each theme has a neutral ramp and semantic roles. The config file can override any role independently in `[theme.slate]`, `[theme.harbor]`, `[theme.nightfall]`, `[theme.linen]`, or `[theme.paper]`.
+Each theme has a neutral ramp and semantic roles. The config file can override any role independently in `[theme.light]` or `[theme.dark]`.
 
 ### Primary
-- **Accent:** Finder Green for Slate, cyan-teal for Harbor, Frost Blue for Nightfall, deep teal for Linen, and a clear blue for Paper. Each accent drives selected sidebar/outline rows, active toolbar buttons, and `iced`'s built-in `primary`/`success` roles.
+- **Accent:** `#2F9E58` in Light and `#A6FF00` in Dark. The accent drives selection, active controls, and primary actions.
 
 ### Neutral
-- **Background** (`#1A1B24` Slate / `#FDFDFE` Paper): the window's base fill, one step darker/lighter than Surface so panels read as raised-but-flat.
-- **Surface** (`#1F2029` Slate / `#FFFFFF` Paper): toolbar, sidebar, inspector, and outline panel fill.
-- **Surface Alt** (`#262736` Slate / `#ECEFF5` Paper): hover state for list rows and the search pill's resting fill.
-- **Border** (`#363748` Slate / `#D7DCE6` Paper): the only separator the system uses — 1px, flat, between toolbar/content and around pills/menus. No shadows stand in for this role.
-- **Text** (`#E9E9EE` Slate / `#3A3E48` Paper): primary reading color, body and row labels.
-- **Text Muted** (`#9A9AA8` Slate / `#6B7280` Paper): placeholder text, section labels, icon default color.
-- **On Accent:** theme-specific readable text/icon color placed on top of the accent fill.
-- **Resize Cue** (`#FF9F43` Slate / `#C2410C` Paper, 30% opacity): a single full-height line while hovering or dragging a resize zone.
-- **File Icon** (`#81B8EB` Slate / `#2563EB` Paper): document and file glyphs.
-- **Folder Icon** (`#EDBB67` Slate / `#B45309` Paper): folder glyphs.
-- **Utility Icon** (`#9FC4AE` Slate / `#0E7490` Paper): secondary utility actions such as editing.
-
-Harbor, Nightfall, and Linen each tune danger/warning/resize/icon hues to their own background rather than reusing Slate's or Paper's flat values, since a shared red or amber fails contrast against at least one of the five backgrounds. See `src/ui/theme.rs` for every theme's exact values.
+- **Background:** `#E3E7ED` Light / `#151515` Dark.
+- **Surface:** `#FFFFFF` Light / `#1B1B1B` Dark.
+- **Surface Alt:** `#F1F3F6` Light / `#303030` Dark.
+- **Border:** `#C6C9D0` Light / `#3B3B3B` Dark.
+- **Text:** `#1B1F27` Light / `#F3F3F3` Dark.
+- **Text Muted:** `#6B7280` Light / `#ABABAB` Dark.
+- **On Accent:** white in Light and charcoal in Dark.
+- **File, folder, and utility icons:** distinct semantic roles. See `src/ui/theme.rs` for exact values.
 
 ### Named Rules
-**The Dark-on-Accent Rule.** Selected rows use the `on-accent` foreground configured for the active theme.
+**On Accent Rule.** Selected rows use the `on-accent` foreground configured for the active theme.
 
 **Selection Rule.** Accent fill marks selection and active state. Colored glyphs may appear without selection, but they remain small and semantic.
 
@@ -136,27 +141,31 @@ App chrome and navigation use `CHROME_FONT_SCALE` (currently `1.12`) in `src/app
 
 The base spacing unit is 8px (`layout/spacing.rs`: `UNIT`), with 4px (`HALF`) as the finest step; every new gap, margin, or inset is a multiple of 4px and named from that module or a constant built on it, never a bare pixel literal. Structural gaps are one unit: the well around a gutter card and the space between the preview's scrollbar and a docked right card are both 8px, so they always match. The preview text inset is 12px (1.5 units) and the space beside the scrollbar 16px (2 units). Controls share named sizes in `layout/spacing.rs`: icon buttons, pills, search, and gutter tabs pad 8px × 12px; sibling controls and icon-to-label gaps are 8px, tightly related controls 4px, and groups of related content 16px; gutter cards pad 12px, except the file list's card, which pads 8px because its rows already carry 8px of their own (rows sit one unit from the card edge, icons two). Menus and lists are the exception: their rows are deliberately dense, so each keeps its own named set (`spacing::menu`, `spacing::list`) and does not follow the grid. Menu rows are 1px apart with 6px × 8px padding in a panel padded 5px; file and folder rows are 4px apart with 4px × 8px padding and a 16px indent per level, and a file's icon lines up with the folder icons (the chevron's slot stays blank and sits outside the highlight, so a file's highlight stays close to its icon and text at every depth, root included); outline rows pad 7px × 8px, nested under 13px-wide guide lines, one per level. Take a menu or list size from its set, never from a literal.
 
-The document has a left and a right gutter. Both have permanent tabs and show one at a time: the left gutter's Files and Recent (icon only, no label — there's no room beside its other header controls for text too — and highlighted the same subtle way the sidebar toggle is, a tinted fill rather than the right gutter's bolder filled segment), the right gutter's Outline and Details (icon and label). A single toolbar button reveals or hides the right gutter without changing its tab. Ctrl+Page Up and Ctrl+Page Down cycle the right tabs and reveal the gutter; Ctrl+Shift+Page Up/Down do the same for the left gutter's Files/Recent tabs. Opening a single file shows its parent folder in Files, with that file highlighted. Both gutters are resizable, the left from 300–480px and the right from 340–480px, each with 12px internal padding and 8px surrounding wells. The document fills the remaining width with 12px internal padding. Below 1120px, or when the adjusted gutter widths would leave less than 420px for the preview, only the most recently activated gutter appears when both are open. Two docked gutters, once shown, hold down to 1088px before one gives way, so resizing around 1120px does not flicker. Closing the visible gutter in a window that shows only one closes the other too, so a hidden panel never appears in its place. Typing the first character in the toolbar search reveals Files; later keystrokes and clearing the field leave the panels alone. Below 720px the Files gutter, if open, becomes a mini-nav strip above the document: one horizontally scrolling row of file chips (relative path, selected chip in the accent pill) on a `surface-alt` fill with a 1px divider beneath, following the toolbar search filter. The right gutter overlays the document there so it remains reachable without squeezing the preview, and the strip stays above it. A gutter's stored width shrinks to keep 420px for the preview and returns when the window widens. All thresholds are defined once in `src/layout/breakpoint.rs`. Dragging stays continuous and preserves at least 420px for the side-by-side preview. On release, widths within 14px of an eligible 180, 220, 260, 320, 360, 400, or 480px anchor settle there; other widths remain exact. The toolbar is pinned above all content and never scrolls. It uses one row in wide windows. Below 900px, search spans a second row while actions remain visible in the first. The search field fills the width available to it in these compact layouts. Back and Forward are separate icon buttons, following the sidebar toggle in that order. Open File and Open Folder collapse into one button: a left-click opens a file (the common case), a right-click opens a dropdown of both choices, the same pattern Theme and Font use. This combined Open button follows Back/Forward, in the nav header while the left gutter is open and in the toolbar otherwise (including the welcome screen), so it is available in every mode. A New button — a plain "+" — sits in the nav header only (no closed-toolbar copy, since creating something needs an open destination to create it into): a left-click creates a new Markdown file, a right-click opens the same File/Folder menu a footer button here used to, now positioned under this button rather than flipped upward to clear the nav's bottom edge. Recent has no toolbar button of its own at all, in either mode, open or closed — only the left gutter reaches it, and the gutter itself is one toggle press away. In a folder, that means switching the gutter's Files/Recent tab; clicking the tabs' already-active one closes the gutter — this doubling as the toggle is why the left tabs, unlike the right, close on a reclick. The welcome screen shares that same left gutter — same `layout_plan`, same resizing, same docked/overlay behavior — except it has no Files tab: before a folder is open there's nothing for Files to show, so the panel always holds Recent, and its header is lighter than Folder's (toggle, Open, and a plain "Recent" label — no tab capsule, no Back/Forward). Recent, in both modes, lists the same remembered files and folders as sidebar rows: file or folder icon, name, and the muted parent path beneath it; opening one works exactly like Open Recent always has. With nothing remembered yet, the panel reads "No recent items" in place of a blank list. The left gutter's floor is 300px, not the general 180px, so its header — toggle, Back, Forward (Folder) or just toggle and Open (Welcome), the combined Open button, New, and the Files/Recent tabs where there are any — always has room. Whenever a dropdown or right-click menu is open, every tooltip in the toolbar and gutter headers is suppressed app-wide, rather than risk one hanging over the menu it just opened. A Theme button (a half-filled circle) and a Font button (a capital T) sit just left of the document-actions button, in the toolbar while the right gutter is closed and in that gutter's header while it is open. Both are Cycle Buttons (see **Cycle Button**): a click steps to the next theme or font, and a right-click opens the same style of dropdown, one row per choice with the current one checked (fonts as "Name · face"). Recent entries in the in-window File menu use short labels so long paths do not widen the controls; the macOS system menu retains full path context. A subtle footer surface with a thin top divider shows file and heading counts on the left, and the app name and version on the right. When the open file's frontmatter block fails to parse, a small `warning`-colored triangle glyph sits beside those counts, with a tooltip naming why — a status note, not an error banner, since the document still renders.
+The document has a left and a right gutter. Both have permanent tabs and show one at a time: the left gutter's Files and Recent (icon only, no label — there's no room beside its other header controls for text too — and highlighted the same subtle way the sidebar toggle is, a tinted fill rather than the right gutter's bolder filled segment), the right gutter's Outline and Details (icon and label). A single toolbar button reveals or hides the right gutter without changing its tab. Ctrl+Page Up and Ctrl+Page Down cycle the right tabs and reveal the gutter; Ctrl+Shift+Page Up/Down do the same for the left gutter's Files/Recent tabs. Opening a single file shows its parent folder in Files, with that file highlighted. Both gutters are resizable, the left from 300–480px and the right from 340–480px, each with 12px internal padding and 8px surrounding wells. The document fills the remaining width with 12px internal padding. Below 1120px, or when the adjusted gutter widths would leave less than 420px for the preview, only the most recently activated gutter appears when both are open. Two docked gutters, once shown, hold down to 1088px before one gives way, so resizing around 1120px does not flicker. Closing the visible gutter in a window that shows only one closes the other too, so a hidden panel never appears in its place. Typing the first character in the toolbar search reveals Files; later keystrokes and clearing the field leave the panels alone. Below 720px the Files gutter, if open, becomes a mini-nav strip above the document: one horizontally scrolling row of file chips (relative path, selected chip in the accent pill) on a `surface-alt` fill with a 1px divider beneath, following the toolbar search filter. The right gutter overlays the document there so it remains reachable without squeezing the preview, and the strip stays above it. A gutter's stored width shrinks to keep 420px for the preview and returns when the window widens. All thresholds are defined once in `src/layout/breakpoint.rs`. Dragging stays continuous and preserves at least 420px for the side-by-side preview. On release, widths within 14px of an eligible 180, 220, 260, 320, 360, 400, or 480px anchor settle there; other widths remain exact. The toolbar is pinned above all content and never scrolls. It uses one row in wide windows. Below 900px, search spans a second row while actions remain visible in the first. The search field fills the width available to it in these compact layouts. Back and Forward are separate icon buttons, following the sidebar toggle in that order. Open File and Open Folder collapse into one button: a left-click opens a file (the common case), a right-click opens a dropdown of both choices, the same pattern Theme and Font use. This combined Open button follows Back/Forward, in the nav header while the left gutter is open and in the toolbar otherwise (including the welcome screen), so it is available in every mode. A New button — a plain "+" — sits in the nav header only (no closed-toolbar copy, since creating something needs an open destination to create it into): a left-click creates a new Markdown file, a right-click opens the same File/Folder menu a footer button here used to, now positioned under this button rather than flipped upward to clear the nav's bottom edge. Recent has no toolbar button of its own at all, in either mode, open or closed — only the left gutter reaches it, and the gutter itself is one toggle press away. In a folder, that means switching the gutter's Files/Recent tab; clicking the tabs' already-active one closes the gutter — this doubling as the toggle is why the left tabs, unlike the right, close on a reclick. The welcome screen shares that same left gutter — same `layout_plan`, same resizing, same docked/overlay behavior — except it has no Files tab: before a folder is open there's nothing for Files to show, so the panel always holds Recent, and its header is lighter than Folder's (toggle, Open, and a plain "Recent" label — no tab control, no Back/Forward). Recent, in both modes, lists the same remembered files and folders as sidebar rows: file or folder icon, name, and the muted parent path beneath it; opening one works exactly like Open Recent always has. With nothing remembered yet, the panel reads "No recent items" in place of a blank list. The left gutter's floor is 300px, not the general 180px, so its header — toggle, Back, Forward (Folder) or just toggle and Open (Welcome), the combined Open button, New, and the Files/Recent tabs where there are any — always has room. Whenever a dropdown or right-click menu is open, every tooltip in the toolbar and gutter headers is suppressed app-wide, rather than risk one hanging over the menu it just opened. A Theme button (a half-filled circle) and a Font button (a capital T) sit just left of the document-actions button, in the toolbar while the right gutter is closed and in that gutter's header while it is open. Both are Cycle Buttons (see **Cycle Button**): a click steps to the next theme or font, and a right-click opens the same style of dropdown, one row per choice with the current one checked (fonts as "Name · face"). Recent entries in the in-window File menu use short labels so long paths do not widen the controls; the macOS system menu retains full path context. A subtle footer surface with a thin top divider shows file and heading counts on the left, and the app name and version on the right. When the open file's frontmatter block fails to parse, a small `warning`-colored triangle glyph sits beside those counts, with a tooltip naming why — a status note, not an error banner, since the document still renders.
 
 On macOS, the application menu bar groups About and Quit under the app name, opening and recent locations under File, panels and appearance under View, and shortcuts under Help. On Linux, compact File, View, and Help titles sit above the toolbar and open 230px floating command menus with separators, checkmarks, and shortcuts. Once a menu is open, hovering another title switches to it. Hovering Open Recent opens its submenu, which sits beside File or replaces it in windows narrower than 490px. Recent names stay on one line inside the panel. Clicking outside or pressing Escape closes the menu. Reload Theme reads the configured palette from disk; appearance choices are saved in the TOML config.
 
 ### Tooltips
 Toolbar icon buttons show a hover tooltip below the control: a 6px-radius chip with a 1px `border`, `surface-alt` fill, `text` color, 4px × 8px padding, an 8px gap from the button, and a soft shadow so it reads over any content. Text is 11px × chrome scale, one line. When the control has a keybinding, its chord is appended after two spaces, e.g. "Hide file list  ⌘B" — both the label and the chord come from `domain::keymap`, never a literal string at the call site.
 
-A control whose state is worth naming — the Theme and Font Cycle Buttons — shows that value instead of an action label, e.g. "Theme: Harbor", "Font: Source Code Pro". Long values are shortened from the middle (keeping the start and end, where a name's distinguishing part usually is) rather than the end, since the end of a font or theme name is rarely what tells it apart. The tooltip stays one line, like every other toolbar tooltip, and carries no "Cycle …" action text or "right-click for list" hint — the dropdown mark on the button is the only affordance for that.
+A control whose state is worth naming — the Theme and Font Cycle Buttons — shows that value instead of an action label, e.g. "Theme: Dark", "Font: Source Code Pro". Long values are shortened from the middle (keeping the start and end, where a name's distinguishing part usually is) rather than the end, since the end of a font or theme name is rarely what tells it apart. The tooltip stays one line, like every other toolbar tooltip, and carries no "Cycle …" action text or "right-click for list" hint — the dropdown mark on the button is the only affordance for that.
 
 ### Sidebar Well
-The left gutter sits in a 8px `background`-colored gap along the window's left edge, top, and bottom — a "well" — rather than flush against them. An 8px full-height resize target is laid over the card's own right edge, on its inner padding, so it takes no layout width and never covers content. The target is invisible at rest but always uses the horizontal resize cursor and accepts a press. Hover or drag reveals one full-height 2px orange line, drawn directly over the card's own border on the edge facing the preview: its outer edge is flush with the card's outer edge, so it covers the 1px border and 1px of fill, and nothing — least of all the 8px well margin — lies between the line and the border. The target and line are placed from `layout::budget::edge_spans`, which a test pins. The cursor change and that line are the only cues. The line fades in and out (see Motion) and remains visible through an active drag even after the pointer leaves the target. The card keeps its normal border throughout. The right gutter uses the same line and rounded card in an 8px well, with its resize target over the card's left edge. Both sides use identical geometry, mirrored. Both cards carry the same accent gradient, tilted 45° from straight down by default (`[theme.gradient] angle`). By default (`style = "border"`) a card's `surface` fill stays flat and its 1px border is the gradient: `border` through the middle, leaning toward `accent` at both ends by `opacity` (0.35 by default; 0 is no tint, 1 is pure accent). A faint accent glow spreads about 5px outside it (`glow`, 0 to 1, default 0.5; 0 turns it off). It is the only place a panel carries a shadow-like halo. The alternative, `style = "fill"`, keeps the ordinary `border` and fades the fill from flat `surface` at 60% along the gradient into `surface` mixed toward `accent` by a fifth of `opacity`.
+The left gutter sits in an 8px `background`-colored gap along the window's left edge, top, and bottom. Its `surface-alt` well has a 26px radius and contains the file nav and Git status footer as separate cards, each with an 18px radius. The 8px inset lets each card's corners follow the well's curve. Both cards use the same fill and dark 1px border, with 8px between them and the well border. The right gutter uses the same well and card geometry. An 8px full-height resize target lies over each well's edge facing the preview, clear of card content. It takes no layout width. The target is invisible at rest but always uses the horizontal resize cursor and accepts a press. Hover or drag reveals one full-height 2px orange line directly over the well border. The target and line are placed from `layout::budget::edge_spans`, which a test pins. The line fades in and out (see Motion) and remains visible through an active drag even after the pointer leaves the target. By default (`style = "border"`) a card's recessed fill stays flat. Its dark-mode border stays dark; its light-mode border is softly tinted toward `accent` by `opacity` (0.35 by default). Cards cast no shadow or glow. The alternative, `style = "fill"`, keeps the ordinary border and fades the fill from the flat card surface at 60% along the gradient into that surface mixed toward `accent` by a fifth of `opacity`.
 
 ## Elevation & Depth
+
+In dark mode, gutter cards use a recessed fill darker than their shared well. Each card has one distinct dark border; the well has its own border 8px away. Light mode keeps the regular card surface. The same treatment applies to the left and right gutters; popup menus use a single border.
 
 Flat by design — no `box-shadow`/blur anywhere in the system except floating menus (a soft 16px shadow). Every panel boundary is a 1px `border` color, not a shadow. Depth between panels comes from the Background → Surface → Surface Alt lightness steps, not from elevation.
 
 ### Shadow Vocabulary
-- **Overlay** (dark: `rgba(0,0,0,0.22)`, offset `0 6px`, blur `16px`): dropdown menus only.
+- **Overlay** (dark: `rgba(0,0,0,0.22)`, offset `0 6px`, blur `16px`): dropdown and context menu panels only.
+- **Menu row:** a flat fill and 1px border on hover or press (see **Menu Rows**, below).
 
 ### Named Rules
-**The Flat-Panel Rule.** Toolbar, sidebars, inspector, and search pill are bordered, not shadowed. The gutter cards' gradient border (or fill) is not a shadow, and their small accent glow is the one sanctioned halo. Any other shadow on a panel (as opposed to a transient overlay) is a bug, not a style choice.
+**The Flat-Panel Rule.** Toolbar, sidebars, inspector, search pill, and gutter cards are bordered, not shadowed. Any shadow on a persistent panel (as opposed to a transient overlay) is a bug, not a style choice.
+**The Glass-Menu Exception.** Menu and context-menu popups are translucent (`menu-popup-alpha`, 0.96) rather than opaque, approximating the backdrop-blur look of the macOS reference menu doc-002 prototyped. `iced` 0.14 has no backdrop-blur primitive (only `Shadow::blur_radius` for drop shadows), so this alpha blend against whatever renders underneath is the achievable subset — not a literal gaussian blur. It is never applied to a persistent panel (toolbar, sidebars, inspector), only to a transient floating popup.
 
 ## Motion
 
@@ -193,7 +202,7 @@ The line fades in on hover or drag and out on leave or release (130ms ease-in, b
 
 ## Shapes
 
-Small, consistent corner radii: 6px on buttons and selectable rows, 7px on the "Open With" control, 8px on floating menus, 10px on gutter cards (see **Sidebar Well**, above), and a full pill (999px) on the search field only. The toolbar stays square-cornered.
+Small, consistent corner radii: 6px on buttons and selectable rows (8px on the outer ends of gutter controls, inside 11px wells), 7px on the "Open With" control, 8px on floating menus, 10px on gutter cards (see **Sidebar Well**, above), and a full pill (999px) on the search field only. The toolbar stays square-cornered.
 
 ## Components
 
@@ -203,7 +212,8 @@ Small, consistent corner radii: 6px on buttons and selectable rows, 7px on the "
 - **Hover:** `surface-alt` fill.
 - **Pressed:** `border` fill.
 - **Active/toggled** (gutter shown): 16%-opacity accent fill, icon tinted accent.
-- **Where they live.** A control that opens or acts on a gutter sits in that gutter's card header while the gutter is open, and in the toolbar while it is closed, at the same pixel either way. Left: sidebar toggle, Back, Forward (Folder only), the combined Open button, and the Files/Recent tabs (Folder) or a plain "Recent" label (Welcome), all packed together at that end of the header rather than pushed apart — unlike the right header, nothing sits between them. The New button is the one exception: open-panel only, with no closed-toolbar copy. Right: Theme, Font, Minimap, Source, the document-actions button, and the right toggle, in a recessed capsule well, the toggle always last; Open With always stays in the toolbar. In a compact window the strip has no header, so the toolbar keeps the left cluster. As a card slides, the toolbar's copy fades (see Motion).
+- **Grouped controls:** toolbar and gutter-header buttons share a rounded well. In dark mode its opaque `surface-alt` fill and `border` edge make the group visible; light mode keeps its softer translucent well.
+- **Where they live.** A control that opens or acts on a gutter sits in that gutter's card header while the gutter is open, and in the toolbar while it is closed, at the same pixel either way. Left: sidebar toggle, Back, Forward (Folder only), the combined Open button, and the Files/Recent tabs (Folder) or a plain "Recent" label (Welcome), all packed together at that end of the header rather than pushed apart — unlike the right header, nothing sits between them. The New button is the one exception: open-panel only, with no closed-toolbar copy. Right: Theme, Font, Minimap, Source, the document-actions button, and the right toggle, in a recessed rounded well, the toggle always last; Open With always stays in the toolbar. In a compact window the strip has no header, so the toolbar keeps the left cluster. As a card slides, the toolbar's copy fades (see Motion).
 
 ### Cycle Button
 A toolbar icon button for a setting with a short, fixed list of choices (the Theme and Font buttons). It makes the common case one click and keeps the full list one right-click away.
@@ -211,8 +221,15 @@ A toolbar icon button for a setting with a short, fixed list of choices (the The
 - **Right-click:** opens a dropdown flush beneath the button, styled like the Open With dropdown: one row per choice, the current one checked (where there is a current choice), picking one applies it.
 - **Marker:** a small triangle (7px, `text` at 55% alpha) in the button's bottom-right corner says a right-click does more. It takes no events, so the click still lands on the button. Only buttons with a right-click dropdown carry it; a button whose left-click opens the dropdown instead (Open With) does not.
 - **Tooltip suppression:** while any dropdown or right-click menu is open, no control anywhere in the toolbar or a gutter header shows its tooltip — a hovering tooltip tends to cover the menu that just opened beside or under it. This applies app-wide, not just to Cycle Buttons.
-- **Tooltip:** the active choice (see **Tooltips**), e.g. "Theme: Harbor", not the click action — the icon already says what the button does. No chord unless the action has a keybinding. The right-click dropdown is signaled by the marker alone, not by tooltip text.
+- **Tooltip:** the active choice (see **Tooltips**), e.g. "Theme: Dark", not the click action — the icon already says what the button does. No chord unless the action has a keybinding. The right-click dropdown is signaled by the marker alone, not by tooltip text.
 - **Building one:** wrap the button in `with_dropdown_mark` and then `AnchorArea::on_right_press` (`src/ui/anchor_area.rs`), which reports the button's bounds; add an `Open<Thing>Dropdown(Rectangle)` message, route it in `update/mod.rs`, and fill a `ContextMenu` from a `<thing>_entries` builder in `update/context_menu.rs`, as `theme_entries` and `font_entries` do.
+
+### Menu Rows (context menu / dropdown entries)
+- **Shape:** 5px radius, full width, flat and borderless at rest.
+- **Hovered/pressed:** a flat fill lighter than the popup in dark mode and slightly darker in light mode, with a clear 1px border and no row shadow.
+- **Destructive (e.g. Move to Trash):** color only — `danger` text and icon, a `danger`-tinted flat hover fill — and never the raised-chip treatment above. A destructive row stays distinguished by color alone; giving it extra border or weight would conflate "dangerous" with "selected" (doc-002).
+- **Checked:** a leading checkmark in place of an icon (menus with no icon column), unaffected by hover/chip state.
+- **Panel:** see **The Glass-Menu Exception** (Elevation & Depth) for the popup surface itself.
 
 ### Sidebar Rows (file list / outline entries)
 - **Shape:** 6px radius, full width.
@@ -241,8 +258,8 @@ A toolbar icon button for a setting with a short, fixed list of choices (the The
 - **Menu:** `surface` background, 8px radius, 1px `border`, the one shadow in the system (see Elevation & Depth). Selected-row highlight is a solid accent fill with `on-accent` text, matching sidebar rows.
 
 ### Inspector Panel
-- **Shape:** 220px default card width, resizable from 180–480px, 10px radius, 1px border, 12px internal padding, 8px outer well, 16px row spacing.
-- **Content:** a FILE section label over one rounded group (10px radius, `surface-alt` fill, faint border) of hairline-separated rows: File Name, Full Path, File Size, Modified. Name and size are a 13px label with a `text-muted` value at the right; Full Path and Modified put the value under the label, and Full Path carries a copy button (tooltip "Copy full path") that copies the absolute path. When the open file starts with a YAML frontmatter block, a FRONTMATTER section label (with a field-count badge, matching OUTLINE's) sits between FILE and CONTENT, over its own rounded group: each field is a row in file order, a long value dropping to the label-over-value shape Modified uses; a nested map or list becomes a row showing a field or item count instead of a value, followed by its own rows indented one guide line deeper, the way OUTLINE nests headings. No block, or one that doesn't parse, means no FRONTMATTER section at all. A CONTENT section label then heads a 3×2 grid of stat tiles (Words, Characters, Lines; Headings, Links, Images), each a bold 17px figure over an 11px muted label — these count the document body only, not a frontmatter block. The Outline/Details tabs sit in a capsule well as a segmented control, the active segment filled with the accent — the same capsule the left gutter's Files/Recent tabs use, at the opposite (inner) end of that header.
+- **Shape:** 220px default card width, resizable from 180–480px, 18px radius, 1px border, 12px internal padding, 8px outer well, 16px row spacing.
+- **Content:** a FILE section label over one rounded group (10px radius, `surface-alt` fill, faint border) of hairline-separated rows: File Name, Full Path, File Size, Modified. Name and size are a 13px label with a `text-muted` value at the right; Full Path and Modified put the value under the label, and Full Path carries a copy button (tooltip "Copy full path") that copies the absolute path. When the open file starts with a YAML frontmatter block, a FRONTMATTER section label (with a field-count badge, matching OUTLINE's) sits between FILE and CONTENT, over its own rounded group: each field is a row in file order, a long value dropping to the label-over-value shape Modified uses; a nested map or list becomes a row showing a field or item count instead of a value, followed by its own rows indented one guide line deeper, the way OUTLINE nests headings. No block, or one that doesn't parse, means no FRONTMATTER section at all. A CONTENT section label then heads a 3×2 grid of stat tiles (Words, Characters, Lines; Headings, Links, Images), each a bold 17px figure over an 11px muted label — these count the document body only, not a frontmatter block. The Outline/Details tabs sit in a rounded well as a segmented control, the active segment filled with the accent — the same well the left gutter's Files/Recent tabs use, at the opposite (inner) end of that header.
 - **Outline:** an OUTLINE label with a count badge, then heading rows nested under thin guide lines, one per level below the shallowest heading present. The top level is bold, the next regular, deeper levels 12px and muted.
 - **Width:** the right gutter's floor is 340px and its default 360px, so the header's tabs and buttons never clip.
 

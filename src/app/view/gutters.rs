@@ -12,7 +12,7 @@ use crate::ui::theme::Appearance;
 use iced::widget::{Space, Stack, button, column, container, mouse_area, row, text, tooltip};
 use iced::{Alignment, Element, Fill, Length, Padding};
 
-/// One chip of a gutter's tab capsule: icon, label, whether the label shows, whether it is
+/// One chip of a gutter's segmented tabs: icon, label, whether the label shows, whether it is
 /// active, what a click sends, and, if it has one, the message a right-click sends with the
 /// chip's bounds.
 pub(crate) type TabChip = (
@@ -25,9 +25,8 @@ pub(crate) type TabChip = (
 );
 
 impl State {
-    /// Overlays `well` (a docked card and the margins around it, `width` wide inside) with its
-    /// resize strip, placed from [`budget::edge_spans`] so the target and the cue line lie on the
-    /// card's own inner edge rather than in the margin beside it.
+    /// Overlays `well` with its resize strip, placed from [`budget::edge_spans`] so the target
+    /// and cue line lie on the well's inner edge rather than in the margin beside it.
     pub(crate) fn with_resize_strip<'a>(
         &self,
         well: impl Into<Element<'a, Message>>,
@@ -40,15 +39,15 @@ impl State {
             .into()
     }
 
-    /// The full-height resize target laid over a gutter card's inner edge, on the side facing the
-    /// preview. It costs no layout width and sits on the card's padding, clear of its content.
-    /// Hovering or dragging it fades in one full-height line along the card's edge, over its
+    /// The full-height resize target laid over a gutter well's inner edge, facing the preview.
+    /// It costs no layout width and sits clear of the cards' content.
+    /// Hovering or dragging fades in one full-height line along the well's edge, over its
     /// border; global events continue the drag.
     fn resize_strip<'a>(&self, side: GutterSide, width: f32) -> Element<'a, Message> {
         let appearance = self.appearance;
         let opacity = self.gutters.cue_opacity(side);
         let spans = budget::edge_spans(side, width);
-        // The line hugs the card's edge, which is the edge of the target.
+        // The line hugs the well's edge, which is the edge of the target.
         let edge = match side {
             GutterSide::Left => Alignment::End,
             GutterSide::Right => Alignment::Start,
@@ -120,7 +119,7 @@ impl State {
             } else {
                 Padding::from(spacing::CONTROL_PAD_V)
             };
-            let end_radius = TOOLBAR_CONTROL_HEIGHT / 2.0;
+            let end_radius = theme::CONTROL_END_RADIUS;
             let chip = button(content)
                 .padding(padding)
                 .height(TOOLBAR_CONTROL_HEIGHT);
@@ -151,7 +150,7 @@ impl State {
             };
             tabs = tabs.push(chip);
         }
-        // A segmented control: every chip in one capsule well, the active one filled.
+        // A segmented control: every chip in one rounded well, the active one filled.
         container(tabs)
             .padding(spacing::WELL_PAD)
             .style(move |_| theme::icon_well(appearance))
@@ -199,7 +198,7 @@ pub(crate) const TOGGLE_EDGE_INSET: f32 = 4.0;
 /// A gutter header's padding. The edge facing the window is trimmed by [`HEADER_EDGE_TRIM`] and
 /// widened by [`TOGGLE_EDGE_INSET`] so the gutter's toggle lands where the toolbar's does when the
 /// gutter is closed (the card's margin and border otherwise push it inward when it opens; #36).
-fn header_padding(side: GutterSide) -> Padding {
+pub(super) fn header_padding(side: GutterSide) -> Padding {
     let outer = spacing::CONTROL_PAD_H - HEADER_EDGE_TRIM + TOGGLE_EDGE_INSET;
     let (left, right) = match side {
         GutterSide::Left => (outer, spacing::CONTROL_PAD_H),
@@ -219,10 +218,7 @@ fn header_padding(side: GutterSide) -> Padding {
     }
 }
 
-/// The styling a gutter's ringed box(es) share: everything about *how* they are drawn, as
-/// opposed to the margin around them (which only the outer well needs). Bundled so
-/// [`gutter_card`] and [`ring_card`] stay under clippy's argument-count limit as a `footer` box
-/// was added alongside the existing content/header.
+/// The styling a gutter's cards share, separate from the outer well margin.
 #[derive(Clone, Copy)]
 pub(crate) struct CardMetrics {
     pub appearance: Appearance,
@@ -231,25 +227,15 @@ pub(crate) struct CardMetrics {
     pub content_pad: f32,
 }
 
-/// How a [`ring_card`] paints itself: the decorative, user-configurable accent ring every gutter
-/// card used before this (the file nav, the outline/details panel, …), or a state-reactive
-/// [`theme::status_card`] wash for a card whose color is signal, not decoration (the git status
-/// card) — see [`theme::CardTint`].
-enum CardSkin {
-    Accent,
-    Status(theme::CardTint),
-}
-
 /// One bordered box at `metrics.width`: a gutter card's own content area, with an optional
 /// header zone sitting above the content with no divider between them. `fill_height` is `true`
 /// for a box that should absorb the slot's remaining height (the nav card) and `false` for one
 /// that should size to its content (a footer card stacked below it).
-fn ring_card<'a>(
+fn panel_card<'a>(
     content: impl Into<Element<'a, Message>>,
     header: Option<Element<'a, Message>>,
     metrics: CardMetrics,
     fill_height: bool,
-    skin: CardSkin,
 ) -> Element<'a, Message> {
     let CardMetrics {
         appearance,
@@ -260,10 +246,7 @@ fn ring_card<'a>(
     let content_height = if fill_height { Fill } else { Length::Shrink };
     let inner: Element<'a, Message> = match header {
         Some(header) => column![
-            // Same padding as the toolbar's own content (`State::toolbar`), not the card's usual
-            // `CARD_PAD`: with the card flush against the toolbar (`docked_margin`'s zero top), this
-            // is what lands the header's buttons at the exact same height as the toolbar's, so the
-            // two read as one continuous row instead of visibly jumping when a gutter toggles.
+            // Match the toolbar's control inset after the card's margin and well padding.
             container(header).width(Fill).padding(header_padding(side)),
             container(content)
                 .width(Fill)
@@ -278,35 +261,18 @@ fn ring_card<'a>(
             .padding(content_pad)
             .into(),
     };
-    match skin {
-        // The accent gradient is a ring: an outer container that paints it, padded by the
-        // ring's thickness, around the flat-filled card.
-        CardSkin::Accent => container(
-            container(inner)
-                .width(Fill)
-                .height(content_height)
-                .style(move |_| theme::accent_card_inner(appearance)),
-        )
+    container(inner)
         .width(width)
         .height(content_height)
-        .padding(theme::accent_card_ring(appearance))
         .style(move |_| theme::accent_card(appearance))
-        .into(),
-        // A status card paints its border, fill and glow together in one container — there is
-        // no separate ring to inset from, since its color is not the decorative accent.
-        CardSkin::Status(tint) => container(inner)
-            .width(width)
-            .height(content_height)
-            .style(move |_| theme::status_card(appearance, tint))
-            .into(),
-    }
+        .into()
 }
 
-/// A gutter's floating card (rounded, bordered, `surface`-filled, at the
-/// current drag-adjusted width), with an optional header zone — the
+/// A gutter's shared well (rounded, bordered, at the current drag-adjusted width), containing
+/// a main card with an optional header zone — the
 /// gutter's own show/hide toggle and, for the right gutter, its Outline/
 /// Details tabs — sitting above the content with no divider between them.
-/// `margin` is the gap kept around the card
+/// `margin` is the gap kept around the well
 /// inside its `width`-plus-margin slot: callers flush the edges that should
 /// bump into the window or the topbar and keep a small gap only on the edge
 /// that carries the resize handle (see [`State::with_resize_strip`]). `content_pad` insets the
@@ -316,21 +282,23 @@ fn ring_card<'a>(
 /// `footer` is a second, independent box stacked below the main card with a gap — not nested
 /// inside it — for content that belongs to the gutter slot but not to the main card (the git
 /// status row below the file nav). It shares the main card's width, radius and border width,
-/// has no header, sizes to its own content rather than filling the slot, and paints with the
-/// state-reactive [`theme::status_card`] wash (its [`theme::CardTint`]) rather than the main
-/// card's decorative accent ring, so it reads as its own thing next to the nav card.
+/// has no header and sizes to its own content rather than filling the slot.
 pub(crate) fn gutter_card<'a>(
     content: impl Into<Element<'a, Message>>,
     header: Option<Element<'a, Message>>,
-    footer: Option<(Element<'a, Message>, theme::CardTint)>,
+    footer: Option<Element<'a, Message>>,
     metrics: CardMetrics,
     margin: Padding,
 ) -> Element<'a, Message> {
     let appearance = metrics.appearance;
-    let main = ring_card(content, header, metrics, true, CardSkin::Accent);
+    let card_metrics = CardMetrics {
+        width: metrics.width - 2.0 * spacing::GAP,
+        ..metrics
+    };
+    let main = panel_card(content, header, card_metrics, true);
     let stacked: Element<'a, Message> = match footer {
-        Some((footer, tint)) => {
-            let footer_card = ring_card(footer, None, metrics, false, CardSkin::Status(tint));
+        Some(footer) => {
+            let footer_card = panel_card(footer, None, card_metrics, false);
             column![main, footer_card]
                 .spacing(spacing::GAP)
                 .height(Fill)
@@ -338,11 +306,12 @@ pub(crate) fn gutter_card<'a>(
         }
         None => main,
     };
-    container(stacked)
-        .padding(margin)
+    let well = container(stacked)
+        .width(metrics.width)
         .height(Fill)
-        .style(move |_| theme::sidebar_well(appearance))
-        .into()
+        .padding(spacing::GAP)
+        .style(move |_| theme::sidebar_well(appearance));
+    container(well).padding(margin).height(Fill).into()
 }
 
 #[cfg(test)]

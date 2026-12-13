@@ -73,11 +73,8 @@ palette_roles!(
 /// Validated overrides for every built-in palette.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct ParsedTheme {
-    pub slate: ParsedPalette,
-    pub harbor: ParsedPalette,
-    pub nightfall: ParsedPalette,
-    pub linen: ParsedPalette,
-    pub paper: ParsedPalette,
+    pub light: ParsedPalette,
+    pub dark: ParsedPalette,
 }
 
 fn parse_color(value: &str) -> Result<Rgb, ColorError> {

@@ -8,7 +8,8 @@
 </p>
 
 <p align="center">
-  <img src="assets/brand/readme-hero-orderly.png" alt="Markdown Leaflet in Slate, with Paper, Linen, Harbor, and Nightfall theme previews" width="1200">
+  <img src="docs/screenshots/theme-light.png" alt="Markdown Leaflet light theme" width="49%">
+  <img src="docs/screenshots/theme-dark.png" alt="Markdown Leaflet dark theme" width="49%">
 </p>
 
 [![CI](https://github.com/SageleafSystems/markdown-leaflet/actions/workflows/ci.yml/badge.svg)](https://github.com/SageleafSystems/markdown-leaflet/actions/workflows/ci.yml)
@@ -38,7 +39,7 @@ See [Installing](docs/INSTALLING.md) for command-line options, the `install.sh` 
 - Open a Markdown file or browse a whole folder of them, with live reload as files change.
 - A heading outline and a Details panel for quick navigation.
 - Full-text folder search, find-in-document, and selectable/copyable rendered text.
-- Light/dark and several built-in themes, with colors and accent gradients configurable in `config.toml`.
+- One light and one dark theme, with colors and accent gradients configurable in `config.toml`.
 - A lightweight edit mode for `.md`/`.txt` files alongside the read-only preview.
 
 ## Use cases
