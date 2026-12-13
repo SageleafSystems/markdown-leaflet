@@ -14,12 +14,12 @@
 
 [![CI](https://github.com/SageleafSystems/markdown-leaflet/actions/workflows/ci.yml/badge.svg)](https://github.com/SageleafSystems/markdown-leaflet/actions/workflows/ci.yml)
 [![License: GPL v3 or later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
-![Platforms: Linux | macOS](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-lightgrey.svg)
+![Platforms: Linux | macOS | Windows](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg)
 ![Rust: 1.93+](https://img.shields.io/badge/rust-1.93%2B-orange.svg)
 
 A native desktop viewer for reading Markdown files and browsing folders of Markdown. Open a file, follow its heading outline, or search a folder without moving into an editor.
 
-The app can be built from source on Linux and macOS. Windows has not been verified. This is an early alpha: expect rough edges.
+The app builds on Linux, macOS, and Windows. Windows CI checks the command-line launch; the graphical interface still needs manual verification. This is an early alpha: expect rough edges.
 
 This application is inspired by the most excellent Markdown Preview for MacOS https://github.com/pluk-inc/markdown-preview.
 
@@ -32,7 +32,7 @@ cargo run --locked
 cargo run --locked -- path/to/notes
 ```
 
-See [Installing](docs/INSTALLING.md) for command-line options, the `install.sh` launcher, the macOS app bundle, and Linux packages.
+See [Installing](docs/INSTALLING.md) for command-line options, the `install.sh` launcher, and macOS, Linux, and Windows downloads.
 
 ## Features
 
