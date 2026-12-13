@@ -29,6 +29,7 @@ topo_order = false
 sort_commits = "oldest"
 commit_parsers = [
   { message = "^feat", group = "Features" },
+  { message = "^build\\(release\\): publish Windows executable archive", group = "Features" },
   { message = "^fix", group = "Fixes" },
   { message = "^perf", group = "Performance" },
   { message = "^refactor", group = "Refactoring" },

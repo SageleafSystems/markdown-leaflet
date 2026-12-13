@@ -117,6 +117,15 @@ printf '  new version:     %s\n' "$new_version"
 printf '  tag:             %s%s\n' "$new_tag" "$(tag_status "$new_tag")"
 
 if ((write == 0)); then
+  release_notes=$(git cliff --unreleased --tag "$new_tag" --strip all)
+  printf '\n----------------------------------------\n'
+  printf 'Changelog additions for %s\n' "$new_tag"
+  printf '%s\n' '----------------------------------------'
+  if grep -q '^- ' <<<"$release_notes"; then
+    printf '%s\n' "$release_notes"
+  else
+    printf '  No changelog entries.\n'
+  fi
   printf '\n[DRY RUN] Pass --write to apply.\n\n'
   exit 0
 fi
