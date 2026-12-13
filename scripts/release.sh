@@ -110,15 +110,33 @@ tag_status() {
   fi
 }
 
-printf '\nRelease plan\n'
+printf '\n\nRelease plan\n'
 printf '  mode:            %s\n' "$mode"
 printf '  current version: %s\n' "$current_version"
 printf '  new version:     %s\n' "$new_version"
 printf '  tag:             %s%s\n' "$new_tag" "$(tag_status "$new_tag")"
 
 if ((write == 0)); then
-  printf '\nGenerating changelog preview...\n' >&2
-  release_notes=$(git cliff --unreleased --tag "$new_tag" --strip all)
+  notes_file=$(mktemp)
+  git cliff --unreleased --tag "$new_tag" --strip all >"$notes_file" &
+  cliff_pid=$!
+  spinner='|/-\\'
+  spinner_index=0
+  printf 'Generating changelog preview '
+  while kill -0 "$cliff_pid" 2>/dev/null; do
+    printf '\rGenerating changelog preview %s' "${spinner:spinner_index++%${#spinner}:1}"
+    sleep 0.1
+  done
+  if wait "$cliff_pid"; then
+    release_notes=$(<"$notes_file")
+    printf '\rGenerating changelog preview done.\n'
+  else
+    cliff_status=$?
+    rm -f "$notes_file"
+    printf '\rGenerating changelog preview failed.\n' >&2
+    exit "$cliff_status"
+  fi
+  rm -f "$notes_file"
   printf '\n----------------------------------------\n'
   printf 'Changelog additions for %s\n' "$new_tag"
   printf '%s\n' '----------------------------------------'
