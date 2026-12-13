@@ -602,7 +602,10 @@ mod tests {
         // `git rev-parse --show-toplevel` (what `repo_root` comes from) always resolves
         // symlinks; canonicalize `target` too so this holds on macOS, where the system temp
         // dir is under `/var`, itself a symlink to `/private/var`.
-        assert_eq!(status.repo_root, target.canonicalize().unwrap());
+        assert_eq!(
+            status.repo_root.canonicalize().unwrap(),
+            target.canonicalize().unwrap()
+        );
         assert_eq!(status.branch, GitHead::Branch("feature".into()));
         assert_eq!(status.untracked, 1);
     }

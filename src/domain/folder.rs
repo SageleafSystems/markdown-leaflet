@@ -338,7 +338,7 @@ mod tests {
         let root = Path::new("/notes");
         assert_eq!(
             super::relative_to(root, Path::new("/notes/a/b.md")),
-            Path::new("a").join("b.md").display().to_string()
+            Path::new("a/b.md").display().to_string()
         );
         assert_eq!(
             super::relative_to(root, Path::new("/elsewhere/c.md")),

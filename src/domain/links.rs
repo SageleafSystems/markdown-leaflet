@@ -15,7 +15,12 @@ fn local_path(uri: &str, doc_dir: &Path) -> Option<PathBuf> {
         None if has_scheme(uri) => return None,
         None => uri,
     };
-    let local = local.split(['#', '?']).next().unwrap_or_default();
+    // Windows verbatim paths start with `\\?\`; that `?` is part of the path.
+    let query_start = if local.starts_with(r"\\?\") { 4 } else { 0 };
+    let end = local[query_start..]
+        .find(['#', '?'])
+        .map_or(local.len(), |index| query_start + index);
+    let local = &local[..end];
     if local.is_empty() {
         return None;
     }
