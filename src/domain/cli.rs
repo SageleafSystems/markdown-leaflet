@@ -88,7 +88,9 @@ fn parse_theme(name: Option<&str>) -> Result<AppearanceChoice, Invocation> {
     let invalid = |why: String| Invocation::Invalid(format!("{why} (one of: {})", theme_names()));
     match name {
         None => Err(invalid("--theme needs a name".into())),
-        Some(name) => AppearanceChoice::from_name(name)
+        Some(name) => AppearanceChoice::ALL
+            .into_iter()
+            .find(|choice| choice.as_str() == name)
             .ok_or_else(|| invalid(format!("unknown theme: {name}"))),
     }
 }
@@ -434,15 +436,15 @@ mod tests {
             Invocation::Run(
                 Launch {
                     path: path.map(Into::into),
-                    theme: Some(AppearanceChoice::Paper),
+                    theme: Some(AppearanceChoice::Light),
                     mock_git_status: None,
                 },
                 LogOptions::default(),
             )
         };
-        assert_eq!(run(&["--theme", "paper"]), themed(None));
-        assert_eq!(run(&["--theme=paper", "a.md"]), themed(Some("a.md")));
-        assert_eq!(run(&["a.md", "--theme", "paper"]), themed(Some("a.md")));
+        assert_eq!(run(&["--theme", "light"]), themed(None));
+        assert_eq!(run(&["--theme=light", "a.md"]), themed(Some("a.md")));
+        assert_eq!(run(&["a.md", "--theme", "light"]), themed(Some("a.md")));
     }
 
     #[test]
@@ -451,7 +453,8 @@ mod tests {
             let Invocation::Invalid(why) = run(args) else {
                 panic!("{args:?}")
             };
-            assert!(why.contains("slate") && why.contains("paper"), "{why}");
+            assert!(why.contains("light") && why.contains("dark"), "{why}");
+            assert!(!why.contains("slate") && !why.contains("paper"), "{why}");
         }
     }
 
@@ -620,7 +623,7 @@ mod tests {
     fn a_child_gets_the_same_launch_back() {
         let launch = Launch {
             path: Some("-odd.md".into()),
-            theme: Some(AppearanceChoice::Slate),
+            theme: Some(AppearanceChoice::Dark),
             mock_git_status: None,
         };
         let args: Vec<String> = launch
@@ -635,7 +638,7 @@ mod tests {
     fn detached_child_args_relaunch_as_a_foreground_run_with_the_same_log_options() {
         let launch = Launch {
             path: Some("a.md".into()),
-            theme: Some(AppearanceChoice::Harbor),
+            theme: Some(AppearanceChoice::Dark),
             mock_git_status: None,
         };
         let log = LogOptions {

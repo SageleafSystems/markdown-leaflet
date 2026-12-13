@@ -848,8 +848,7 @@ mod tests {
 
     #[test]
     fn only_move_to_trash_is_marked_destructive() {
-        let is_destructive =
-            |entry: &ContextEntry| matches!(entry, ContextEntry::Item { destructive, .. } if *destructive);
+        let is_destructive = |entry: &ContextEntry| matches!(entry, ContextEntry::Item { destructive, .. } if *destructive);
         let folder = folder_entries(PathBuf::from("/a/docs"), None);
         assert!(!is_destructive(&folder[7])); // Rename…
         assert!(is_destructive(&folder[8])); // Move to Trash
@@ -979,7 +978,7 @@ mod tests {
 
     #[test]
     fn theme_dropdown_lists_every_theme_and_checks_only_the_current_one() {
-        let entries = theme_entries(AppearanceChoice::Nightfall);
+        let entries = theme_entries(AppearanceChoice::Dark);
         assert_eq!(entries.len(), AppearanceChoice::ALL.len());
         let checked: Vec<_> = entries
             .iter()
@@ -988,7 +987,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(checked, ["Nightfall"]);
+        assert_eq!(checked, ["Dark"]);
     }
 
     #[test]

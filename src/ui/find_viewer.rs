@@ -654,7 +654,7 @@ mod tests {
         let source = "# Find\n\nA **fi**nd and FIND.\n\n- find in a list\n\n| Name |\n| --- |\n| find |\n\n```text\nfind\n```";
         let items: Vec<_> = markdown::parse(source).collect();
         let settings = markdown::Settings::with_style(markdown::Style::from_palette(
-            theme::palette(Appearance::SLATE),
+            theme::palette(Appearance::DARK),
         ));
         let counts: Vec<_> = items
             .iter()
@@ -663,7 +663,7 @@ mod tests {
                 let viewer = FindViewer::new(
                     "find",
                     None,
-                    Appearance::SLATE,
+                    Appearance::DARK,
                     item_index,
                     None,
                     Drag::default(),
@@ -681,7 +681,7 @@ mod tests {
     fn leaf_texts_cover_headings_paragraphs_lists_and_code() {
         let source = "# Title\n\nA paragraph.\n\n- one\n- two\n\n```text\nline one\nline two\n```";
         let items: Vec<_> = markdown::parse(source).collect();
-        let leaves = leaf_texts(&items, Appearance::SLATE);
+        let leaves = leaf_texts(&items, Appearance::DARK);
         let texts: Vec<&str> = leaves.iter().map(|(_, text)| text.as_str()).collect();
         assert_eq!(
             texts,

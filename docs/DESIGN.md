@@ -1,22 +1,23 @@
 ---
 name: Markdown Leaflet
-description: A native, macOS-Finder-inspired Markdown viewer with five themes — Slate, Harbor, Nightfall, Linen, and Paper
+description: A native, macOS-Finder-inspired Markdown viewer with one light and one dark theme
 colors:
-  background-dark: "#1A1B24"
-  surface-dark: "#1F2029"
-  surface-alt-dark: "#262736"
-  border-dark: "#363748"
-  text-dark: "#E9E9EE"
-  text-muted-dark: "#9A9AA8"
-  background-light: "#FDFDFE"
+  background-dark: "#151515"
+  surface-dark: "#1B1B1B"
+  surface-alt-dark: "#303030"
+  border-dark: "#3B3B3B"
+  text-dark: "#F3F3F3"
+  text-muted-dark: "#ABABAB"
+  background-light: "#E3E7ED"
   surface-light: "#FFFFFF"
-  surface-alt-light: "#ECEFF5"
-  border-light: "#D7DCE6"
-  text-light: "#3A3E48"
+  surface-alt-light: "#F1F3F6"
+  border-light: "#C6C9D0"
+  text-light: "#1B1F27"
   text-muted-light: "#6B7280"
-  accent-dark: "#30D158"
-  accent-light: "#2F6FED"
-  on-accent: "#121610"
+  accent-dark: "#A6FF00"
+  accent-light: "#2F9E58"
+  on-accent-dark: "#151515"
+  on-accent-light: "#FFFFFF"
   resize-dark: "#FF9F43"
   resize-light: "#C2410C"
   danger-dark: "#FF6B6B"
@@ -27,8 +28,8 @@ colors:
   file-icon-light: "#2563EB"
   folder-icon-dark: "#EDBB67"
   folder-icon-light: "#B45309"
-  utility-icon-dark: "#9FC4AE"
-  utility-icon-light: "#0E7490"
+  utility-icon-dark: "#A6FF00"
+  utility-icon-light: "#2F9E58"
   menu-popup-alpha: 0.96
   menu-chip-border-lighten: 0.14
 typography:
@@ -85,41 +86,36 @@ components:
 
 **Creative North Star: "A Finder Window That Only Shows You Markdown"**
 
-This is a native desktop app (Rust + [iced](https://iced.rs), not a web view), with a unified toolbar strip and rounded sidebar cards with 1px borders. The OS owns the window chrome. All five themes share the same layout.
+This is a native desktop app (Rust + [iced](https://iced.rs), not a web view), with a unified toolbar strip and rounded sidebar cards with 1px borders. The OS owns the window chrome. Both themes share the same layout.
 
-The palette has five coordinated color themes: **Slate** and **Nightfall** (dark, cool), **Harbor** (dark, warm), **Linen** (light, warm), and **Paper** (light, cool). Colors can be overridden by the config file for each theme; layout stays fixed.
+The palette has **Light**, based on `docs/prototypes/menu-palette/menu-and-gutter-wells.html`, and **Dark**, based on the charcoal and bright green reference image. Colors can be overridden by the config file for each theme; layout stays fixed.
 
 **Key Characteristics:**
 - Rounded, bordered sidebar cards — no shadows on persistent panels.
 - Each theme's accent color marks selection and active toggle state.
 - Icons are hand-drawn inline SVG line icons, one consistent stroke weight, never emoji.
 - File, folder, and utility icons use separate color roles. Selected rows use `on-accent` so their icons remain legible.
-- Appearance follows the OS by default (Slate at night, Paper by day), or the user can select Slate, Harbor, Nightfall, Linen, or Paper in View. The menu persists the choice in TOML. Reload Theme applies palette edits without restarting. The preview body font is a separate choice (System, Sans, Serif, Mono; View → Preview Font) that applies only to the rendered document, never to the app chrome; code stays monospace.
+- Appearance follows the OS by default (Dark at night, Light by day), or the user can select Light or Dark in View. The menu persists the choice in TOML. Reload Theme applies palette edits without restarting. The preview body font is a separate choice (System, Sans, Serif, Mono; View → Preview Font) that applies only to the rendered document, never to the app chrome; code stays monospace.
 
 ## Colors
 
-Each theme has a neutral ramp and semantic roles. The config file can override any role independently in `[theme.slate]`, `[theme.harbor]`, `[theme.nightfall]`, `[theme.linen]`, or `[theme.paper]`.
+Each theme has a neutral ramp and semantic roles. The config file can override any role independently in `[theme.light]` or `[theme.dark]`.
 
 ### Primary
-- **Accent:** Finder Green for Slate, cyan-teal for Harbor, Frost Blue for Nightfall, deep teal for Linen, and a clear blue for Paper. Each accent drives selected sidebar/outline rows, active toolbar buttons, and `iced`'s built-in `primary`/`success` roles.
+- **Accent:** `#2F9E58` in Light and `#A6FF00` in Dark. The accent drives selection, active controls, and primary actions.
 
 ### Neutral
-- **Background** (`#1A1B24` Slate / `#FDFDFE` Paper): the window's base fill, one step darker/lighter than Surface so panels read as raised-but-flat.
-- **Surface** (`#1F2029` Slate / `#FFFFFF` Paper): toolbar, sidebar, inspector, and outline panel fill.
-- **Surface Alt** (`#262736` Slate / `#ECEFF5` Paper): hover state for list rows and the search pill's resting fill.
-- **Border** (`#363748` Slate / `#D7DCE6` Paper): the only separator the system uses — 1px, flat, between toolbar/content and around pills/menus. No shadows stand in for this role.
-- **Text** (`#E9E9EE` Slate / `#3A3E48` Paper): primary reading color, body and row labels.
-- **Text Muted** (`#9A9AA8` Slate / `#6B7280` Paper): placeholder text, section labels, icon default color.
-- **On Accent:** theme-specific readable text/icon color placed on top of the accent fill.
-- **Resize Cue** (`#FF9F43` Slate / `#C2410C` Paper, 30% opacity): a single full-height line while hovering or dragging a resize zone.
-- **File Icon** (`#81B8EB` Slate / `#2563EB` Paper): document and file glyphs.
-- **Folder Icon** (`#EDBB67` Slate / `#B45309` Paper): folder glyphs.
-- **Utility Icon** (`#9FC4AE` Slate / `#0E7490` Paper): secondary utility actions such as editing.
-
-Harbor, Nightfall, and Linen each tune danger/warning/resize/icon hues to their own background rather than reusing Slate's or Paper's flat values, since a shared red or amber fails contrast against at least one of the five backgrounds. See `src/ui/theme.rs` for every theme's exact values.
+- **Background:** `#E3E7ED` Light / `#151515` Dark.
+- **Surface:** `#FFFFFF` Light / `#1B1B1B` Dark.
+- **Surface Alt:** `#F1F3F6` Light / `#303030` Dark.
+- **Border:** `#C6C9D0` Light / `#3B3B3B` Dark.
+- **Text:** `#1B1F27` Light / `#F3F3F3` Dark.
+- **Text Muted:** `#6B7280` Light / `#ABABAB` Dark.
+- **On Accent:** white in Light and charcoal in Dark.
+- **File, folder, and utility icons:** distinct semantic roles. See `src/ui/theme.rs` for exact values.
 
 ### Named Rules
-**The Dark-on-Accent Rule.** Selected rows use the `on-accent` foreground configured for the active theme.
+**On Accent Rule.** Selected rows use the `on-accent` foreground configured for the active theme.
 
 **Selection Rule.** Accent fill marks selection and active state. Colored glyphs may appear without selection, but they remain small and semantic.
 
@@ -152,7 +148,7 @@ On macOS, the application menu bar groups About and Quit under the app name, ope
 ### Tooltips
 Toolbar icon buttons show a hover tooltip below the control: a 6px-radius chip with a 1px `border`, `surface-alt` fill, `text` color, 4px × 8px padding, an 8px gap from the button, and a soft shadow so it reads over any content. Text is 11px × chrome scale, one line. When the control has a keybinding, its chord is appended after two spaces, e.g. "Hide file list  ⌘B" — both the label and the chord come from `domain::keymap`, never a literal string at the call site.
 
-A control whose state is worth naming — the Theme and Font Cycle Buttons — shows that value instead of an action label, e.g. "Theme: Harbor", "Font: Source Code Pro". Long values are shortened from the middle (keeping the start and end, where a name's distinguishing part usually is) rather than the end, since the end of a font or theme name is rarely what tells it apart. The tooltip stays one line, like every other toolbar tooltip, and carries no "Cycle …" action text or "right-click for list" hint — the dropdown mark on the button is the only affordance for that.
+A control whose state is worth naming — the Theme and Font Cycle Buttons — shows that value instead of an action label, e.g. "Theme: Dark", "Font: Source Code Pro". Long values are shortened from the middle (keeping the start and end, where a name's distinguishing part usually is) rather than the end, since the end of a font or theme name is rarely what tells it apart. The tooltip stays one line, like every other toolbar tooltip, and carries no "Cycle …" action text or "right-click for list" hint — the dropdown mark on the button is the only affordance for that.
 
 ### Sidebar Well
 The left gutter sits in an 8px `background`-colored gap along the window's left edge, top, and bottom. Its `surface-alt` well has a 26px radius and contains the file nav and Git status footer as separate cards, each with an 18px radius. The 8px inset lets each card's corners follow the well's curve. Both cards use the same fill and border, with 8px between them and the well border. The right gutter uses the same well and card geometry. An 8px full-height resize target lies over each well's edge facing the preview, clear of card content. It takes no layout width. The target is invisible at rest but always uses the horizontal resize cursor and accepts a press. Hover or drag reveals one full-height 2px orange line directly over the well border. The target and line are placed from `layout::budget::edge_spans`, which a test pins. The line fades in and out (see Motion) and remains visible through an active drag even after the pointer leaves the target. By default (`style = "border"`) a card's recessed fill stays flat and its 1px border is a single color, softly tinted toward `accent` by `opacity` (0.35 by default). A faint accent glow spreads about 5px outside it (`glow`, 0 to 1, default 0.5; 0 turns it off). It is the only place a panel carries a shadow-like halo. The alternative, `style = "fill"`, keeps the ordinary `border` and fades the fill from the flat card surface at 60% along the gradient into that surface mixed toward `accent` by a fifth of `opacity`.
@@ -224,7 +220,7 @@ A toolbar icon button for a setting with a short, fixed list of choices (the The
 - **Right-click:** opens a dropdown flush beneath the button, styled like the Open With dropdown: one row per choice, the current one checked (where there is a current choice), picking one applies it.
 - **Marker:** a small triangle (7px, `text` at 55% alpha) in the button's bottom-right corner says a right-click does more. It takes no events, so the click still lands on the button. Only buttons with a right-click dropdown carry it; a button whose left-click opens the dropdown instead (Open With) does not.
 - **Tooltip suppression:** while any dropdown or right-click menu is open, no control anywhere in the toolbar or a gutter header shows its tooltip — a hovering tooltip tends to cover the menu that just opened beside or under it. This applies app-wide, not just to Cycle Buttons.
-- **Tooltip:** the active choice (see **Tooltips**), e.g. "Theme: Harbor", not the click action — the icon already says what the button does. No chord unless the action has a keybinding. The right-click dropdown is signaled by the marker alone, not by tooltip text.
+- **Tooltip:** the active choice (see **Tooltips**), e.g. "Theme: Dark", not the click action — the icon already says what the button does. No chord unless the action has a keybinding. The right-click dropdown is signaled by the marker alone, not by tooltip text.
 - **Building one:** wrap the button in `with_dropdown_mark` and then `AnchorArea::on_right_press` (`src/ui/anchor_area.rs`), which reports the button's bounds; add an `Open<Thing>Dropdown(Rectangle)` message, route it in `update/mod.rs`, and fill a `ContextMenu` from a `<thing>_entries` builder in `update/context_menu.rs`, as `theme_entries` and `font_entries` do.
 
 ### Menu Rows (context menu / dropdown entries)

@@ -19,11 +19,8 @@ use iced::{Background, Border, Color, Element, Gradient, Radians};
 /// watch for the OS setting changing underneath it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppearanceKind {
-    Slate,
-    Harbor,
-    Nightfall,
-    Linen,
-    Paper,
+    Light,
+    Dark,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -34,50 +31,29 @@ pub struct Appearance {
 }
 
 impl Appearance {
-    pub const SLATE: Self = Self {
-        kind: AppearanceKind::Slate,
-        colors: SLATE,
+    pub const DARK: Self = Self {
+        kind: AppearanceKind::Dark,
+        colors: DARK,
         gradient: GradientConfig::DEFAULT,
     };
-    pub const HARBOR: Self = Self {
-        kind: AppearanceKind::Harbor,
-        colors: HARBOR,
-        gradient: GradientConfig::DEFAULT,
-    };
-    pub const NIGHTFALL: Self = Self {
-        kind: AppearanceKind::Nightfall,
-        colors: NIGHTFALL,
-        gradient: GradientConfig::DEFAULT,
-    };
-    pub const LINEN: Self = Self {
-        kind: AppearanceKind::Linen,
-        colors: LINEN,
-        gradient: GradientConfig::DEFAULT,
-    };
-    pub const PAPER: Self = Self {
-        kind: AppearanceKind::Paper,
-        colors: PAPER,
+    pub const LIGHT: Self = Self {
+        kind: AppearanceKind::Light,
+        colors: LIGHT,
         gradient: GradientConfig::DEFAULT,
     };
 
     /// Resolves the configured appearance, applying user palette overrides.
-    /// Every palette is validated, even those not currently visible.
+    /// Both selectable palettes are validated, including the inactive one.
     pub fn from_config(config: &Config, system: AppearanceKind) -> Result<Self, ThemeError> {
         let kind = match config.theme.appearance {
             AppearanceChoice::System => system,
-            AppearanceChoice::Slate => AppearanceKind::Slate,
-            AppearanceChoice::Harbor => AppearanceKind::Harbor,
-            AppearanceChoice::Nightfall => AppearanceKind::Nightfall,
-            AppearanceChoice::Linen => AppearanceKind::Linen,
-            AppearanceChoice::Paper => AppearanceKind::Paper,
+            AppearanceChoice::Light => AppearanceKind::Light,
+            AppearanceChoice::Dark => AppearanceKind::Dark,
         };
         let parsed = config.theme.parse()?;
         let (mut active, overrides) = match kind {
-            AppearanceKind::Slate => (Self::SLATE, parsed.slate),
-            AppearanceKind::Harbor => (Self::HARBOR, parsed.harbor),
-            AppearanceKind::Nightfall => (Self::NIGHTFALL, parsed.nightfall),
-            AppearanceKind::Linen => (Self::LINEN, parsed.linen),
-            AppearanceKind::Paper => (Self::PAPER, parsed.paper),
+            AppearanceKind::Light => (Self::LIGHT, parsed.light),
+            AppearanceKind::Dark => (Self::DARK, parsed.dark),
         };
         active.colors.apply(&overrides);
         active.gradient = config.theme.gradient.sanitized();
@@ -95,8 +71,7 @@ pub struct Colors {
     pub text_muted: Color,
     pub accent: Color,
     /// Text color used *on top of* an accent-colored fill. The accent
-    /// green sits at ~0.65 relative luminance in both palettes, so a dark
-    /// foreground reads far better there than white in either mode.
+    /// foreground must remain legible against the active accent fill.
     pub on_accent: Color,
     pub danger: Color,
     pub warning: Color,
@@ -134,95 +109,40 @@ impl Colors {
     }
 }
 
-/// Dark, charcoal-navy, with Finder green for selection — the closest of
-/// the five to the app's original look (issue #78).
-const SLATE: Colors = Colors {
-    background: Color::from_rgb8(0x1a, 0x1b, 0x24),
-    surface: Color::from_rgb8(0x1f, 0x20, 0x29),
-    surface_alt: Color::from_rgb8(0x26, 0x27, 0x36),
-    border: Color::from_rgb8(0x36, 0x37, 0x48),
-    text: Color::from_rgb8(0xe9, 0xe9, 0xee),
-    text_muted: Color::from_rgb8(0x9a, 0x9a, 0xa8),
-    accent: Color::from_rgb8(0x30, 0xd1, 0x58),
-    on_accent: Color::from_rgb8(0x12, 0x16, 0x10),
+/// Charcoal surfaces with the bright green accent from the dark reference.
+const DARK: Colors = Colors {
+    background: Color::from_rgb8(0x15, 0x15, 0x15),
+    surface: Color::from_rgb8(0x1b, 0x1b, 0x1b),
+    surface_alt: Color::from_rgb8(0x30, 0x30, 0x30),
+    border: Color::from_rgb8(0x3b, 0x3b, 0x3b),
+    text: Color::from_rgb8(0xf3, 0xf3, 0xf3),
+    text_muted: Color::from_rgb8(0xab, 0xab, 0xab),
+    accent: Color::from_rgb8(0xa6, 0xff, 0x00),
+    on_accent: Color::from_rgb8(0x15, 0x15, 0x15),
     danger: Color::from_rgb8(0xff, 0x6b, 0x6b),
     warning: Color::from_rgb8(0xef, 0xba, 0x55),
     resize: Color::from_rgb8(0xff, 0x9f, 0x43),
     file_icon: Color::from_rgb8(0x81, 0xb8, 0xeb),
     folder_icon: Color::from_rgb8(0xed, 0xbb, 0x67),
-    utility_icon: Color::from_rgb8(0x9f, 0xc4, 0xae),
+    utility_icon: Color::from_rgb8(0xa6, 0xff, 0x00),
 };
 
-/// Dark teal with a cyan accent and warm amber folder/git icons (issue #78).
-const HARBOR: Colors = Colors {
-    background: Color::from_rgb8(0x01, 0x29, 0x34),
-    surface: Color::from_rgb8(0x0c, 0x35, 0x42),
-    surface_alt: Color::from_rgb8(0x12, 0x41, 0x50),
-    border: Color::from_rgb8(0x1f, 0x54, 0x65),
-    text: Color::from_rgb8(0xf7, 0xec, 0xe0),
-    text_muted: Color::from_rgb8(0xb8, 0xab, 0x95),
-    accent: Color::from_rgb8(0x2d, 0xd4, 0xbf),
-    on_accent: Color::from_rgb8(0x04, 0x30, 0x3a),
-    danger: Color::from_rgb8(0xff, 0x6b, 0x6b),
-    warning: Color::from_rgb8(0xe0, 0xa5, 0x26),
-    resize: Color::from_rgb8(0xff, 0x9f, 0x43),
-    file_icon: Color::from_rgb8(0x7e, 0xb6, 0xff),
-    folder_icon: Color::from_rgb8(0xe3, 0xb3, 0x41),
-    utility_icon: Color::from_rgb8(0x4f, 0xd1, 0xc5),
-};
-
-/// Dark slate-blue with a light cyan accent (issue #78).
-const NIGHTFALL: Colors = Colors {
-    background: Color::from_rgb8(0x1a, 0x1f, 0x2e),
-    surface: Color::from_rgb8(0x24, 0x2a, 0x3a),
-    surface_alt: Color::from_rgb8(0x2c, 0x33, 0x44),
-    border: Color::from_rgb8(0x3c, 0x43, 0x57),
-    text: Color::from_rgb8(0xec, 0xef, 0xf4),
-    text_muted: Color::from_rgb8(0xa8, 0xb0, 0xc0),
-    accent: Color::from_rgb8(0x5f, 0xb8, 0xd9),
-    on_accent: Color::from_rgb8(0x1a, 0x1f, 0x2e),
-    danger: Color::from_rgb8(0xbf, 0x61, 0x6a),
-    warning: Color::from_rgb8(0xeb, 0xcb, 0x8b),
-    resize: Color::from_rgb8(0xd0, 0x87, 0x70),
-    file_icon: Color::from_rgb8(0x81, 0xa1, 0xc1),
-    folder_icon: Color::from_rgb8(0xeb, 0xcb, 0x8b),
-    utility_icon: Color::from_rgb8(0xa3, 0xbe, 0x8c),
-};
-
-/// Light cream/linen with a deep teal accent (issue #78).
-const LINEN: Colors = Colors {
-    background: Color::from_rgb8(0xfb, 0xf4, 0xe4),
-    surface: Color::from_rgb8(0xf7, 0xef, 0xdd),
-    surface_alt: Color::from_rgb8(0xf0, 0xe6, 0xd0),
-    border: Color::from_rgb8(0xdd, 0xd0, 0xb0),
-    text: Color::from_rgb8(0x33, 0x2b, 0x1e),
-    text_muted: Color::from_rgb8(0x7a, 0x6f, 0x58),
-    accent: Color::from_rgb8(0x0f, 0x6f, 0x66),
-    on_accent: Color::from_rgb8(0xfb, 0xf4, 0xe4),
-    danger: Color::from_rgb8(0xb3, 0x26, 0x1e),
-    warning: Color::from_rgb8(0x8a, 0x5a, 0x00),
-    resize: Color::from_rgb8(0xb5, 0x65, 0x1d),
-    file_icon: Color::from_rgb8(0x2b, 0x6c, 0xb0),
-    folder_icon: Color::from_rgb8(0xa6, 0x79, 0x0b),
-    utility_icon: Color::from_rgb8(0x2f, 0x7a, 0x5c),
-};
-
-/// Light, near-white, with a blue accent (issue #78).
-const PAPER: Colors = Colors {
-    background: Color::from_rgb8(0xfd, 0xfd, 0xfe),
+/// Cool canvas, white cards, and green accent from the HTML prototype.
+const LIGHT: Colors = Colors {
+    background: Color::from_rgb8(0xe3, 0xe7, 0xed),
     surface: Color::from_rgb8(0xff, 0xff, 0xff),
-    surface_alt: Color::from_rgb8(0xec, 0xef, 0xf5),
-    border: Color::from_rgb8(0xd7, 0xdc, 0xe6),
-    text: Color::from_rgb8(0x3a, 0x3e, 0x48),
+    surface_alt: Color::from_rgb8(0xf1, 0xf3, 0xf6),
+    border: Color::from_rgb8(0xc6, 0xc9, 0xd0),
+    text: Color::from_rgb8(0x1b, 0x1f, 0x27),
     text_muted: Color::from_rgb8(0x6b, 0x72, 0x80),
-    accent: Color::from_rgb8(0x2f, 0x6f, 0xed),
+    accent: Color::from_rgb8(0x2f, 0x9e, 0x58),
     on_accent: Color::from_rgb8(0xff, 0xff, 0xff),
     danger: Color::from_rgb8(0xd9, 0x2d, 0x20),
     warning: Color::from_rgb8(0xb5, 0x47, 0x08),
     resize: Color::from_rgb8(0xc2, 0x41, 0x0c),
     file_icon: Color::from_rgb8(0x25, 0x63, 0xeb),
     folder_icon: Color::from_rgb8(0xb4, 0x53, 0x09),
-    utility_icon: Color::from_rgb8(0x0e, 0x74, 0x90),
+    utility_icon: Color::from_rgb8(0x2f, 0x9e, 0x58),
 };
 
 pub const fn colors(appearance: Appearance) -> Colors {
@@ -249,11 +169,8 @@ pub fn palette(appearance: Appearance) -> iced::theme::Palette {
 
 pub fn theme(appearance: Appearance) -> iced::Theme {
     let name = match appearance.kind {
-        AppearanceKind::Slate => "Slate",
-        AppearanceKind::Harbor => "Harbor",
-        AppearanceKind::Nightfall => "Nightfall",
-        AppearanceKind::Linen => "Linen",
-        AppearanceKind::Paper => "Paper",
+        AppearanceKind::Light => "Light",
+        AppearanceKind::Dark => "Dark",
     };
     iced::Theme::custom(name.to_string(), palette(appearance))
 }
@@ -1412,12 +1329,9 @@ mod is_dark_tests {
     use super::*;
 
     #[test]
-    fn only_the_light_themes_are_light() {
-        assert!(!is_dark(Appearance::LINEN));
-        assert!(!is_dark(Appearance::PAPER));
-        assert!(is_dark(Appearance::SLATE));
-        assert!(is_dark(Appearance::HARBOR));
-        assert!(is_dark(Appearance::NIGHTFALL));
+    fn light_and_dark_palettes_have_expected_brightness() {
+        assert!(!is_dark(Appearance::LIGHT));
+        assert!(is_dark(Appearance::DARK));
     }
 }
 
@@ -1425,13 +1339,7 @@ mod is_dark_tests {
 mod toast_contrast_tests {
     use super::*;
 
-    const APPEARANCES: [Appearance; 5] = [
-        Appearance::SLATE,
-        Appearance::HARBOR,
-        Appearance::NIGHTFALL,
-        Appearance::LINEN,
-        Appearance::PAPER,
-    ];
+    const APPEARANCES: [Appearance; 2] = [Appearance::LIGHT, Appearance::DARK];
 
     /// Sum of per-channel differences, 0.0..=3.0; a proxy for how visually distinct two colors
     /// are, since this crate carries no perceptual color-distance helper of its own.
@@ -1478,13 +1386,7 @@ mod toast_contrast_tests {
 mod accent_card_tests {
     use super::*;
 
-    const KINDS: [AppearanceKind; 5] = [
-        AppearanceKind::Slate,
-        AppearanceKind::Harbor,
-        AppearanceKind::Nightfall,
-        AppearanceKind::Linen,
-        AppearanceKind::Paper,
-    ];
+    const KINDS: [AppearanceKind; 2] = [AppearanceKind::Light, AppearanceKind::Dark];
 
     fn appearance(kind: AppearanceKind, gradient: GradientConfig) -> Appearance {
         let mut a = Appearance::from_config(&Config::default(), kind).unwrap();
@@ -1529,7 +1431,7 @@ mod accent_card_tests {
 
     #[test]
     fn the_well_is_distinct_from_its_cards() {
-        let a = appearance(AppearanceKind::Slate, GradientConfig::DEFAULT);
+        let a = appearance(AppearanceKind::Dark, GradientConfig::DEFAULT);
         assert_ne!(sidebar_well(a).background, accent_card(a).background);
         assert_eq!(sidebar_well(a).border.width, 1.0);
         assert_eq!(accent_card(a).border.radius.top_left, CARD_RADIUS);
@@ -1541,7 +1443,7 @@ mod accent_card_tests {
 
     #[test]
     fn glow_is_a_faint_accent_halo_scaled_by_strength() {
-        let a = appearance(AppearanceKind::Slate, GradientConfig::DEFAULT);
+        let a = appearance(AppearanceKind::Dark, GradientConfig::DEFAULT);
         let glow = accent_card(a).shadow;
         assert_eq!(glow.offset, iced::Vector::ZERO);
         assert!(
@@ -1552,7 +1454,7 @@ mod accent_card_tests {
         assert!(glow.color.a > 0.0 && glow.color.a <= 0.3, "subtle");
 
         let off = appearance(
-            AppearanceKind::Slate,
+            AppearanceKind::Dark,
             GradientConfig {
                 glow: 0.0,
                 ..GradientConfig::DEFAULT
@@ -1590,7 +1492,7 @@ mod accent_card_tests {
 
     #[test]
     fn fill_style_keeps_the_shared_card_border() {
-        let a = appearance(AppearanceKind::Slate, fill());
+        let a = appearance(AppearanceKind::Dark, fill());
         assert_eq!(accent_card(a).border, sidebar_card(a).border);
         assert_eq!(accent_card(a).shadow, iced::Shadow::default());
     }
@@ -1606,7 +1508,7 @@ mod accent_card_tests {
         assert!((tilted - std::f32::consts::PI * 0.75).abs() < 1e-6);
         assert_eq!(
             linear(accent_card(appearance(
-                AppearanceKind::Slate,
+                AppearanceKind::Dark,
                 GradientConfig {
                     style: GradientStyle::Fill,
                     ..GradientConfig::DEFAULT
@@ -1622,7 +1524,7 @@ mod accent_card_tests {
     fn opacity_scales_the_uniform_border_tint() {
         let edge = |opacity: f32| {
             let a = appearance(
-                AppearanceKind::Slate,
+                AppearanceKind::Dark,
                 GradientConfig {
                     opacity,
                     ..GradientConfig::DEFAULT
@@ -1630,15 +1532,15 @@ mod accent_card_tests {
             );
             accent_card(a).border.color
         };
-        let c = colors(appearance(AppearanceKind::Slate, GradientConfig::DEFAULT));
+        let c = colors(appearance(AppearanceKind::Dark, GradientConfig::DEFAULT));
         assert_eq!(
             edge(0.0),
-            card_inner_border(appearance(AppearanceKind::Slate, GradientConfig::DEFAULT))
+            card_inner_border(appearance(AppearanceKind::Dark, GradientConfig::DEFAULT))
         );
         assert_eq!(
             edge(1.0),
             mix(
-                card_inner_border(appearance(AppearanceKind::Slate, GradientConfig::DEFAULT)),
+                card_inner_border(appearance(AppearanceKind::Dark, GradientConfig::DEFAULT)),
                 c.accent,
                 0.18
             )
@@ -1681,7 +1583,7 @@ mod accent_card_tests {
             "[theme.gradient]\nstyle = \"fill\"\nangle = 20.0\nopacity = 0.6\nglow = 0.5\n",
         )
         .unwrap();
-        let a = Appearance::from_config(&config, AppearanceKind::Slate).unwrap();
+        let a = Appearance::from_config(&config, AppearanceKind::Dark).unwrap();
         assert_eq!(
             a.gradient,
             GradientConfig {
@@ -1692,7 +1594,7 @@ mod accent_card_tests {
             }
         );
         let default: Config = toml::from_str("").unwrap();
-        let a = Appearance::from_config(&default, AppearanceKind::Slate).unwrap();
+        let a = Appearance::from_config(&default, AppearanceKind::Dark).unwrap();
         assert_eq!(a.gradient, GradientConfig::DEFAULT);
     }
 
@@ -1713,35 +1615,37 @@ mod config_tests {
 
     #[test]
     fn partial_palette_overrides_active_color_only() {
-        let config = load("[theme]\nappearance = 'paper'\n[theme.paper]\nfile_icon = '#123456'\n");
-        let active = Appearance::from_config(&config, AppearanceKind::Slate).unwrap();
-        assert_eq!(active.kind, AppearanceKind::Paper);
+        let config = load("[theme]\nappearance = 'light'\n[theme.light]\nfile_icon = '#123456'\n");
+        let active = Appearance::from_config(&config, AppearanceKind::Dark).unwrap();
+        assert_eq!(active.kind, AppearanceKind::Light);
         assert_eq!(active.colors.file_icon, Color::from_rgb8(0x12, 0x34, 0x56));
-        assert_eq!(active.colors.background, PAPER.background);
+        assert_eq!(active.colors.background, LIGHT.background);
     }
 
     #[test]
-    fn nightfall_and_harbor_choices_load_their_palettes_and_overrides() {
-        let config =
-            load("[theme]\nappearance = 'nightfall'\n[theme.nightfall]\naccent = '#123456'\n");
-        let nightfall = Appearance::from_config(&config, AppearanceKind::Paper).unwrap();
-        assert_eq!(nightfall.kind, AppearanceKind::Nightfall);
-        assert_eq!(nightfall.colors.accent, Color::from_rgb8(0x12, 0x34, 0x56));
-
-        let config = load("[theme]\nappearance = 'harbor'\n");
-        let harbor = Appearance::from_config(&config, AppearanceKind::Slate).unwrap();
-        assert_eq!(harbor.kind, AppearanceKind::Harbor);
-        assert_eq!(harbor.colors.background, HARBOR.background);
+    fn legacy_appearance_names_select_the_new_palettes() {
+        for name in ["slate", "harbor", "nightfall"] {
+            let config = load(&format!("[theme]\nappearance = '{name}'\n"));
+            let active = Appearance::from_config(&config, AppearanceKind::Light).unwrap();
+            assert_eq!(active.kind, AppearanceKind::Dark);
+            assert_eq!(active.colors.background, DARK.background);
+        }
+        for name in ["linen", "paper"] {
+            let config = load(&format!("[theme]\nappearance = '{name}'\n"));
+            let active = Appearance::from_config(&config, AppearanceKind::Dark).unwrap();
+            assert_eq!(active.kind, AppearanceKind::Light);
+            assert_eq!(active.colors.background, LIGHT.background);
+        }
     }
 
     #[test]
     fn invalid_inactive_palette_is_reported() {
-        let config = load("[theme]\nappearance = 'paper'\n[theme.slate]\naccent = 'red'\n");
+        let config = load("[theme]\nappearance = 'light'\n[theme.dark]\naccent = 'red'\n");
         assert!(
-            Appearance::from_config(&config, AppearanceKind::Paper)
+            Appearance::from_config(&config, AppearanceKind::Light)
                 .unwrap_err()
                 .to_string()
-                .contains("theme.slate.accent")
+                .contains("theme.dark.accent")
         );
     }
 }

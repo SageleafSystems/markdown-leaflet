@@ -347,8 +347,7 @@ impl State {
         )
     }
 
-    /// Cycles the active theme to the next choice in menu order (System, Slate, Harbor,
-    /// Nightfall, Linen, Paper), saving it like the Appearance menu does.
+    /// Cycles the appearance choice (System, Light, Dark), saving it like the menu does.
     pub(crate) fn theme_button(&self, ends: Ends) -> Element<'_, Message> {
         let appearance = self.appearance;
         let next = self.config.theme.appearance.next();
