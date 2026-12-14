@@ -160,7 +160,20 @@ if git ls-remote --exit-code --tags origin "refs/tags/$new_tag" >/dev/null 2>&1;
 fi
 
 if [[ $mode != tag ]]; then
-  sed -i "0,/^version = \".*\"\$/s//version = \"$new_version\"/" Cargo.toml
+  version_tmp=$(mktemp "$source_dir/.Cargo.toml.XXXXXX")
+  if ! cp -p Cargo.toml "$version_tmp" || ! awk -v version="$new_version" '
+    !updated && /^version = ".*"$/ {
+      sub(/^version = ".*"$/, "version = \"" version "\"")
+      updated = 1
+    }
+    { print }
+    END { if (!updated) exit 1 }
+  ' Cargo.toml >"$version_tmp"; then
+    rm -f "$version_tmp"
+    printf 'Could not update the version in Cargo.toml.\n' >&2
+    exit 1
+  fi
+  mv "$version_tmp" Cargo.toml
   cargo build
   git cliff --tag "$new_tag" -o CHANGELOG.md
   git add Cargo.toml Cargo.lock CHANGELOG.md
