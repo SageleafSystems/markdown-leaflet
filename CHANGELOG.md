@@ -2,11 +2,16 @@
 
 All notable changes to this project are listed here, generated from the git log.
 
-## Unreleased
+## v0.1.0-alpha.6 - 2026-12-14
 
 ### Features
 
 - **release:** Publish Windows executable archive (#37) ([aa5ad43](https://github.com/SageleafSystems/markdown-leaflet/commit/aa5ad43e4c14b3537836e657cd171f74abd360be))
+
+### Fixes
+
+- **release:** Preview Windows build changelog entry (#38) ([6410981](https://github.com/SageleafSystems/markdown-leaflet/commit/64109812f6104453dc5e0ae290b55e8792a5a03c))
+- **release:** Update Cargo version portably (#39) ([18222fa](https://github.com/SageleafSystems/markdown-leaflet/commit/18222fa524c9a5870968c0007d713d3d23647bb0))
 ## v0.1.0-alpha.5 - 2026-12-13
 
 ### Features
