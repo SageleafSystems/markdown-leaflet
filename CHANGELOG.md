@@ -2,6 +2,11 @@
 
 All notable changes to this project are listed here, generated from the git log.
 
+## v0.1.0-alpha.7 - 2026-12-14
+
+### Fixes
+
+- **release:** Clear cached Windows bundle output (#40) ([2346bd4](https://github.com/SageleafSystems/markdown-leaflet/commit/2346bd4bb0b1628a661b18bbaf70ddd6e54754f8))
 ## v0.1.0-alpha.6 - 2026-12-14
 
 ### Features
