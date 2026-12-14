@@ -28,6 +28,7 @@ jobs:
             Select-Object -ExpandProperty version
           if ($LASTEXITCODE -ne 0 -or -not $version) { throw 'Could not read the package version' }
           $archive = "markdown-leaflet-v$version-windows-x86_64.zip"
+          if (Test-Path target/windows) { Remove-Item target/windows -Recurse -Force }
           New-Item -ItemType Directory -Path target/windows | Out-Null
           Copy-Item target/release/markdown-leaflet.exe target/windows/
           Copy-Item LICENSE target/windows/
