@@ -48,7 +48,7 @@ Keep filesystem and folder rules in their existing modules. Add a `Message` in `
 
 ## Worktrees and the backlog
 
-The backlog lives outside this repo, in a standalone `markdown-leaflet.backlog` repo, symlinked in as `.backlog/` (never `backlog/`, and never committed). A new worktree — whether made with `EnterWorktree` or `git worktree add` directly — has no `.backlog` until it's linked. Before trusting `backlog board`, `backlog overview`, or any other `backlog` command inside a worktree, run `./scripts/link-backlog.sh <worktree-path>` once (idempotent, safe to rerun). `./scripts/worktree-add.sh <name>` creates a worktree and does this automatically; use it for worktrees made outside `EnterWorktree`.
+The backlog lives outside this repo, in a standalone `markdown-leaflet.backlog` repo, symlinked in as `.backlog/` (never `backlog/`, and never committed). A worktree made with `EnterWorktree` gets `.backlog` linked automatically via a global Claude Code hook. For a worktree made by hand, use `git-worktree-add <path> <branch> [base-ref]` (in `~/.local/bin`), which links `.backlog` by default. See `~/.agents/BACKLOG_WORKTREES.md` for the full pattern.
 
 <!-- groma:start -->
 ## Groma
