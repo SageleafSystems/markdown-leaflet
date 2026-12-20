@@ -50,12 +50,6 @@ Keep filesystem and folder rules in their existing modules. Add a `Message` in `
 
 The backlog lives outside this repo, in a standalone `markdown-leaflet.backlog` repo, symlinked in as `.backlog/` (never `backlog/`, and never committed). A worktree made with `EnterWorktree` gets `.backlog` linked automatically via a global Claude Code hook. For a worktree made by hand, use `git-worktree-add <path> <branch> [base-ref]` (in `~/.local/bin`), which links `.backlog` by default. See `~/.agents/BACKLOG_WORKTREES.md` for the full pattern.
 
-<!-- groma:start -->
-## Groma
-
-This project uses Groma. Before you scan, inspect, or curate architecture, or change files for a Backlog task, run `groma agent-instructions` and read the guide it names for that job. When it reports a first scan, ask the user whether they want you to curate the architecture. Do not edit Groma-owned architecture files directly.
-<!-- groma:end -->
-
 <!-- BACKLOG.MD GUIDELINES START -->
 <!-- backlog.md-instructions-version: 1.57.4 -->
 <CRITICAL_INSTRUCTION>
