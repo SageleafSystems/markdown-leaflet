@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The `iced` application: state, messages, transitions (`update`), and rendering (`view`).
 
-use crate::layout::spacing;
+use crate::layout::{breakpoint, spacing};
 use crate::ui::theme;
 
 const SEARCH_INPUT: &str = "folder-search";
@@ -84,6 +84,7 @@ pub fn run() -> iced::Result {
 fn window_settings(icon: iced::window::Icon) -> iced::window::Settings {
     let settings = iced::window::Settings {
         icon: Some(icon),
+        size: iced::Size::new(breakpoint::DEFAULT_WIDTH, breakpoint::DEFAULT_HEIGHT),
         ..Default::default()
     };
     #[cfg(target_os = "linux")]
@@ -111,7 +112,43 @@ fn boot() -> (State, iced::Task<Message>) {
     let size = iced::window::oldest()
         .and_then(iced::window::size)
         .map(Message::WindowResized);
-    (state, iced::Task::batch([open, size]))
+    // The requested startup size (`window_settings`) can be wider than a small display's
+    // monitor; shrink it to fit once the real monitor size is known (STORY-059 AC#2). Most
+    // displays need no change, so `fitted_window_size` returns `None` and this is a no-op.
+    let fit_to_monitor = iced::window::oldest().and_then(|id| {
+        iced::window::monitor_size(id).and_then(move |monitor| {
+            fitted_window_size(monitor)
+                .map_or_else(iced::Task::none, |size| iced::window::resize(id, size))
+        })
+    });
+    (state, iced::Task::batch([open, size, fit_to_monitor]))
+}
+
+/// Space left clear of a monitor's edges when the requested startup size doesn't fit it, so
+/// the window doesn't sit flush against a taskbar or dock. `monitor_size` reports the full
+/// monitor, not the OS's usable work area, since winit has no cross-platform way to ask for
+/// the latter.
+const MONITOR_SAFETY_MARGIN: f32 = 48.0;
+
+/// The smallest a shrunk startup window may go: the narrowest a gutter may still overlay the
+/// preview at ([`breakpoint::OVERLAY_BELOW`]), and a height that keeps the toolbar, preview and
+/// footer usable.
+const MIN_FITTED_WIDTH: f32 = breakpoint::OVERLAY_BELOW;
+const MIN_FITTED_HEIGHT: f32 = 480.0;
+
+/// `None` when the requested startup size (`window_settings`) already fits `monitor`; otherwise
+/// the largest size, no smaller than the floor above, that does.
+fn fitted_window_size(monitor: iced::Size) -> Option<iced::Size> {
+    let available_width = monitor.width - MONITOR_SAFETY_MARGIN;
+    let available_height = monitor.height - MONITOR_SAFETY_MARGIN;
+    if available_width >= breakpoint::DEFAULT_WIDTH && available_height >= breakpoint::DEFAULT_HEIGHT
+    {
+        return None;
+    }
+    Some(iced::Size::new(
+        available_width.clamp(MIN_FITTED_WIDTH, breakpoint::DEFAULT_WIDTH),
+        available_height.clamp(MIN_FITTED_HEIGHT, breakpoint::DEFAULT_HEIGHT),
+    ))
 }
 
 // The icon is a compile-time asset; a decode failure is a build defect, caught by the test below.
@@ -143,10 +180,37 @@ fn app_icon() -> iced::window::Icon {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn embedded_app_icon_decodes() {
         let (pixels, size) = super::app_icon().into_raw();
         assert_eq!((size.width, size.height), (1024, 1024));
         assert_eq!(pixels.len(), 1024 * 1024 * 4);
+    }
+
+    #[test]
+    fn a_monitor_that_fits_the_default_size_needs_no_resize() {
+        let roomy = iced::Size::new(
+            breakpoint::DEFAULT_WIDTH + MONITOR_SAFETY_MARGIN,
+            breakpoint::DEFAULT_HEIGHT + MONITOR_SAFETY_MARGIN,
+        );
+        assert_eq!(fitted_window_size(roomy), None);
+    }
+
+    #[test]
+    fn a_narrow_monitor_shrinks_the_window_to_fit_it() {
+        let narrow = iced::Size::new(900.0, breakpoint::DEFAULT_HEIGHT + MONITOR_SAFETY_MARGIN);
+        let fitted = fitted_window_size(narrow).expect("narrower than default");
+        assert_eq!(fitted.width, 900.0 - MONITOR_SAFETY_MARGIN);
+        assert_eq!(fitted.height, breakpoint::DEFAULT_HEIGHT);
+    }
+
+    #[test]
+    fn a_tiny_monitor_never_shrinks_the_window_below_the_floor() {
+        let tiny = iced::Size::new(500.0, 400.0);
+        let fitted = fitted_window_size(tiny).expect("smaller than default");
+        assert_eq!(fitted.width, MIN_FITTED_WIDTH);
+        assert_eq!(fitted.height, MIN_FITTED_HEIGHT);
     }
 }

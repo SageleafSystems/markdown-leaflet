@@ -17,6 +17,12 @@ pub const TOOLBAR_STACKED_BELOW: f32 = 560.0;
 pub const TOOLBAR_TWO_ROW_BELOW: f32 = 900.0;
 /// Below this width the Open Recent submenu replaces the File menu.
 pub const MENU_REPLACE_BELOW: f32 = 490.0;
+/// The initial window width (STORY-059): wide enough to dock both gutters at their default
+/// widths ([`crate::gutter::resize::LEFT_DEFAULT`], [`crate::gutter::resize::RIGHT_DEFAULT`])
+/// with the preview's minimum width to spare, plus headroom so the window doesn't open flush
+/// against [`TWO_GUTTERS_FROM`]. `layout::budget::tests` checks this is still enough whenever
+/// those widths change.
+pub const DEFAULT_WIDTH: f32 = 1200.0;
 
 /// Window size in logical pixels, as last reported by the window.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -59,13 +65,14 @@ impl Viewport {
     }
 }
 
-/// The `iced` default window height, used until the window reports its size.
-const DEFAULT_HEIGHT: f32 = 768.0;
+/// The window height requested at startup, used until the window reports its size.
+pub const DEFAULT_HEIGHT: f32 = 768.0;
 
 impl Default for Viewport {
-    /// The `iced` default window width, used until the window reports its size.
+    /// The window size requested at startup ([`DEFAULT_WIDTH`], [`DEFAULT_HEIGHT`]), used
+    /// until the window reports its own.
     fn default() -> Self {
-        Self::new(1024.0)
+        Self::new(DEFAULT_WIDTH)
     }
 }
 
@@ -179,6 +186,17 @@ mod tests {
 
     #[test]
     fn default_viewport_is_the_window_default() {
-        assert_eq!(Viewport::default().width, 1024.0);
+        assert_eq!(Viewport::default().width, DEFAULT_WIDTH);
+        assert!(Viewport::default().allows_two_gutters());
+    }
+
+    #[test]
+    fn default_width_fits_both_gutters_at_their_default_widths() {
+        use crate::gutter::resize::{LEFT_DEFAULT, RIGHT_DEFAULT};
+        use crate::layout::budget;
+
+        // `allows_two_gutters` (checked above) already needs `DEFAULT_WIDTH >= TWO_GUTTERS_FROM`;
+        // this guards the other half, that the preview still keeps its minimum width.
+        assert!(budget::both_fit(true, DEFAULT_WIDTH, LEFT_DEFAULT, RIGHT_DEFAULT));
     }
 }
