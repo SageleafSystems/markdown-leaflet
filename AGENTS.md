@@ -9,7 +9,7 @@ For each code change, run `cargo fmt --all -- --check`, `cargo clippy --locked -
 To check visible behavior, capture a screenshot instead of describing it.
 
 - **Linux**: `scripts/screenshot.sh <out.png>`. Runs the app headlessly in a Podman container (see the script's own comments for why — GNOME's screenshot APIs refuse non-interactive callers, and a nested compositor run directly on the host can disrupt the real session).
-- **macOS**: not yet available.
+- **macOS**: `scripts/screenshot.sh <out.png>`. Opens a window on the real desktop and captures only that window. Needs an unlocked session and Screen Recording access for the terminal.
 
 ## Issues
 
