@@ -15,13 +15,15 @@
 | Zoom in / out / reset       | Ctrl/⌘ = / Ctrl/⌘ - / Ctrl/⌘ 0 |
 | Show Outline                | Ctrl/⌘ Alt 1                |
 | Show Details                | Ctrl/⌘ Alt 2                |
+| Cycle Outline / Details     | Page Up / Page Down         |
+| Cycle Files / Recent        | Ctrl/⌘ Shift Page Up / Ctrl/⌘ Shift Page Down |
 | Find in document            | Ctrl/⌘ F                   |
 | Next / previous match       | Ctrl/⌘ G / Ctrl/⌘ Shift G   |
 | Focus folder search         | Ctrl/⌘ Shift F               |
 | Move through visible files  | ↑ / ↓                       |
 | Rename selected file or folder | F2                      |
 | Move selected file or folder to Trash | Delete or Ctrl/⌘ Backspace |
-| Scroll preview a page       | Page Up / Page Down         |
+| Scroll preview a page       | Ctrl/⌘ Page Up / Ctrl/⌘ Page Down |
 | Scroll preview a line       | Ctrl/⌘ ↑ / Ctrl/⌘ ↓          |
 | Select all preview text     | Ctrl/⌘ A                   |
 | Copy selected text          | Ctrl/⌘ C or Ctrl Insert     |
@@ -41,7 +43,7 @@
 - Folders start collapsed.
 - Folder search matches filenames or relative paths; selecting a result expands its ancestor folders.
 - Find highlights matches in rendered text, wraps at the ends, and closes with Escape.
-- In document view, Enter temporarily hides the gutters and minimap; press Enter again to restore their previous state. If all three were already hidden, Enter opens Files instead. F11 independently toggles the native fullscreen window and centers a readable text column; Up and Down scroll the document while fullscreen.
+- In document view, Enter temporarily hides the gutters and minimap; press Enter again to restore their previous state. If all three were already hidden, Enter opens Files instead. F11 independently toggles the native fullscreen window and centers a readable text column; Up, Down, Page Up, and Page Down scroll the document while fullscreen.
 - Open documents are checked for edits every ~600 ms; open folders are rescanned every ~3 s.
 - Recent paths are stored locally in the OS configuration directory.
 

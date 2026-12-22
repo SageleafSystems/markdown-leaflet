@@ -88,11 +88,8 @@ pub enum Command {
     UndoEdit,
     /// Redo the last undone edit.
     RedoEdit,
-    /// Tab/Shift+Tab while a scope with no real use for them (Search, Find, Edit) is active:
-    /// claims the chord so `resolve` doesn't fall through to `View`'s
-    /// `NavToggleFolder`/`FocusPreviousTarget` and move the preview's focus ring behind the
-    /// field the user is typing in (issue #116). Not shown in the Help dialog or README —
-    /// there is nothing for the user to learn, it just keeps Tab in the field.
+    /// Keep Tab and Page keys in focused text fields instead of letting them fall through
+    /// to View commands. Not shown in shortcut help.
     Noop,
 }
 
@@ -394,15 +391,15 @@ pub fn defaults() -> &'static [Binding] {
         ),
         binding(
             CycleRightTab,
-            Chord::new(PageUp).with_primary(),
-            Global,
+            Chord::new(PageUp),
+            View,
             Group::Panels,
             "Cycle right tab",
         ),
         binding(
             CycleRightTab,
-            Chord::new(PageDown).with_primary(),
-            Global,
+            Chord::new(PageDown),
+            View,
             Group::Panels,
             "Cycle right tab",
         ),
@@ -694,14 +691,14 @@ pub fn defaults() -> &'static [Binding] {
         ),
         binding(
             ScrollPageUp,
-            Chord::new(PageUp),
+            Chord::primary(PageUp),
             View,
             Group::Navigation,
             "Scroll up a page",
         ),
         binding(
             ScrollPageDown,
-            Chord::new(PageDown),
+            Chord::primary(PageDown),
             View,
             Group::Navigation,
             "Scroll down a page",
@@ -806,6 +803,19 @@ pub fn defaults() -> &'static [Binding] {
         binding(Noop, Chord::new(Tab), Edit, Group::Edit, ""),
         binding(Noop, Chord::new(Tab).with_shift(), Edit, Group::Edit, ""),
         binding(Noop, Chord::new(Enter), Edit, Group::Edit, ""),
+        // Text inputs own page movement even when an uncaptured key reaches the app.
+        binding(Noop, Chord::new(PageUp), Search, Group::Files, ""),
+        binding(Noop, Chord::new(PageDown), Search, Group::Files, ""),
+        binding(Noop, Chord::primary(PageUp), Search, Group::Files, ""),
+        binding(Noop, Chord::primary(PageDown), Search, Group::Files, ""),
+        binding(Noop, Chord::new(PageUp), Find, Group::Find, ""),
+        binding(Noop, Chord::new(PageDown), Find, Group::Find, ""),
+        binding(Noop, Chord::primary(PageUp), Find, Group::Find, ""),
+        binding(Noop, Chord::primary(PageDown), Find, Group::Find, ""),
+        binding(Noop, Chord::new(PageUp), Edit, Group::Edit, ""),
+        binding(Noop, Chord::new(PageDown), Edit, Group::Edit, ""),
+        binding(Noop, Chord::primary(PageUp), Edit, Group::Edit, ""),
+        binding(Noop, Chord::primary(PageDown), Edit, Group::Edit, ""),
     ];
     DEFAULTS
 }
@@ -911,6 +921,24 @@ fn usage_doc_rows() -> Vec<(&'static str, String)> {
         (
             "Show Details",
             chord(Command::ShowDetails).display_combined(),
+        ),
+        (
+            "Cycle Outline / Details",
+            format!(
+                "{} / {}",
+                chord(Command::CycleRightTab).display_combined(),
+                Chord::new(KeyName::PageDown).display_combined()
+            ),
+        ),
+        (
+            "Cycle Files / Recent",
+            format!(
+                "{} / {}",
+                chord(Command::CycleLeftTab).display_combined(),
+                Chord::primary(KeyName::PageDown)
+                    .with_shift()
+                    .display_combined()
+            ),
         ),
         (
             "Find in document",
@@ -1108,16 +1136,39 @@ mod tests {
     }
 
     #[test]
-    fn page_keys_scroll_unmodified_but_cycle_tabs_with_primary() {
+    fn page_keys_cycle_right_tabs_unmodified_and_scroll_with_primary() {
         let scopes = [Scope::View, Scope::Global];
-        assert_eq!(
-            resolve(&scopes, Chord::new(KeyName::PageDown)),
-            Some(Command::ScrollPageDown)
-        );
-        assert_eq!(
-            resolve(&scopes, Chord::primary(KeyName::PageDown)),
-            Some(Command::CycleRightTab)
-        );
+        for (key, scroll) in [
+            (KeyName::PageUp, Command::ScrollPageUp),
+            (KeyName::PageDown, Command::ScrollPageDown),
+        ] {
+            assert_eq!(
+                resolve(&scopes, Chord::new(key)),
+                Some(Command::CycleRightTab)
+            );
+            assert_eq!(resolve(&scopes, Chord::primary(key)), Some(scroll));
+            assert_eq!(
+                resolve(&scopes, Chord::primary(key).with_shift()),
+                Some(Command::CycleLeftTab)
+            );
+        }
+    }
+
+    #[test]
+    fn page_keys_belong_to_focused_text_inputs() {
+        for scope in [Scope::Search, Scope::Find, Scope::Edit] {
+            let scopes = [scope, Scope::View, Scope::Global];
+            for key in [KeyName::PageUp, KeyName::PageDown] {
+                for chord in [Chord::new(key), Chord::primary(key)] {
+                    assert_eq!(
+                        resolve(&scopes, chord),
+                        Some(Command::Noop),
+                        "{scope:?} {chord:?}"
+                    );
+                }
+            }
+        }
+        assert_eq!(resolve(&[Scope::Dialog], Chord::new(KeyName::PageUp)), None);
     }
 
     #[test]
