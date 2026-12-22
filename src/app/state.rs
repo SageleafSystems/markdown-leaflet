@@ -1123,6 +1123,11 @@ impl State {
             scopes.push(Scope::Dialog);
             return scopes;
         }
+        // An open menu owns navigation and editing keys. Global shortcuts still work.
+        if menu_open {
+            scopes.push(Scope::Global);
+            return scopes;
+        }
         // The focused search field is the keyboard's innermost surface after a menu or dialog,
         // so it also outranks an open Find bar.
         if self.search_focused {

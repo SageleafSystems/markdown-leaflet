@@ -51,6 +51,7 @@ impl State {
                 // (it's always the literal Ctrl key, not ⌘ on macOS), so it stays a
                 // small special case rather than growing the schema for one binding.
                 if !captured
+                    && !self.menu_open()
                     && modifiers.control()
                     && matches!(
                         key.as_ref(),
@@ -110,9 +111,7 @@ impl State {
     /// The file or folder the nav highlights, for F2 and Delete; nothing while a menu or dialog
     /// is up, which owns the keyboard.
     fn keyboard_nav_target(&self) -> Option<std::path::PathBuf> {
-        if self.menus.dialog.is_some()
-            || self.menus.context.is_some()
-            || !self.left_tab_visible(LeftTab::Files)
+        if self.menus.dialog.is_some() || self.menu_open() || !self.left_tab_visible(LeftTab::Files)
         {
             return None;
         }
@@ -622,6 +621,68 @@ mod tests {
             false,
         );
         assert!(state.selection.is_none());
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn app_and_recent_menus_contain_navigation_until_escape() {
+        use crate::app::AppMenu;
+
+        for recent_open in [false, true] {
+            let mut state = browsing_with_recents();
+            let cursor = state.nav.cursor.clone();
+            let _ = state.update(Message::ToggleMenu(AppMenu::File));
+            if recent_open {
+                let _ = state.update(Message::OpenRecentMenu);
+            }
+            for key in [
+                Named::ArrowDown,
+                Named::ArrowUp,
+                Named::Enter,
+                Named::F2,
+                Named::Delete,
+            ] {
+                press(&mut state, Key::Named(key), Modifiers::empty(), false);
+            }
+            assert_eq!(state.nav.cursor, cursor);
+            assert!(state.edit.is_none());
+            assert!(state.menus.dialog.is_none());
+
+            press(
+                &mut state,
+                Key::Named(Named::Escape),
+                Modifiers::empty(),
+                false,
+            );
+            assert!(!state.menu_open());
+            press(
+                &mut state,
+                Key::Named(Named::ArrowDown),
+                Modifiers::empty(),
+                false,
+            );
+            assert_ne!(state.nav.cursor, cursor);
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn global_shortcuts_remain_available_with_a_menu_open() {
+        use crate::app::AppMenu;
+
+        let mut state = browsing();
+        let _ = state.update(Message::ToggleMenu(AppMenu::File));
+        assert!(state.menu_open());
+        press(
+            &mut state,
+            Key::Character("/".into()),
+            Modifiers::CTRL,
+            false,
+        );
+        assert!(matches!(
+            state.menus.dialog,
+            Some(crate::app::Dialog::Shortcuts)
+        ));
     }
 
     #[test]
