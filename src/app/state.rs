@@ -348,6 +348,8 @@ pub(crate) struct MinimapState {
 #[derive(Default)]
 pub(crate) struct NavState {
     pub(crate) cursor: Option<PathBuf>,
+    /// Recent keeps its own highlighted path when the Files tab is active.
+    pub(crate) recent_cursor: Option<PathBuf>,
     /// Identifies the latest pending cursor move, so a superseded delayed open is discarded.
     pub(crate) generation: u64,
     pub(crate) scan_in_flight: bool,
@@ -830,6 +832,13 @@ impl State {
                 selected: selected.map(|path| recent::absolute(&path)),
             },
         );
+        if !self
+            .recents
+            .iter()
+            .any(|item| Some(&item.path) == self.nav.recent_cursor.as_ref())
+        {
+            self.nav.recent_cursor = self.recents.first().map(|item| item.path.clone());
+        }
         recent::save(&self.recents);
         #[cfg(target_os = "macos")]
         crate::platform::native_menu::refresh(&self.recents);

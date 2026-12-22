@@ -68,6 +68,17 @@ impl State {
                 let already_showing =
                     self.layout_plan().shows(GutterSide::Left) && self.gutters.left_tab == tab;
                 self.gutters.left_tab = tab;
+                if tab == crate::gutter::LeftTab::Recent {
+                    self.nav.invalidate_pending();
+                }
+                if tab == crate::gutter::LeftTab::Recent
+                    && !self
+                        .recents
+                        .iter()
+                        .any(|item| Some(&item.path) == self.nav.recent_cursor.as_ref())
+                {
+                    self.nav.recent_cursor = self.recents.first().map(|item| item.path.clone());
+                }
                 if already_showing {
                     self.slide_out(GutterSide::Left);
                     self.gutters.close(GutterSide::Left);

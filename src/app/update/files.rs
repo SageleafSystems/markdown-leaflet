@@ -356,6 +356,7 @@ impl State {
     pub(crate) fn update_files(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::OpenRecent(item) => {
+                self.nav.recent_cursor = Some(item.path.clone());
                 self.open_workspace_guarded(OpenRequest::from_recent(&item))
             }
             Message::WorkspaceOpened(generation, request, loaded) => {

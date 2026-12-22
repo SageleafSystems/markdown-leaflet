@@ -62,7 +62,9 @@ impl State {
             Message::ToggleFolder(..) | Message::SetNavLayout(..) => {
                 self.update_navigation(message)
             }
-            Message::NavCursorLocated(..) => self.update_navigation(message),
+            Message::NavCursorLocated(..) | Message::RecentCursorLocated(..) => {
+                self.update_navigation(message)
+            }
             Message::SearchChanged(..) => self.update_navigation(message),
             Message::SearchCleared => self.update_navigation(message),
             Message::SearchScopeToggled => self.update_navigation(message),

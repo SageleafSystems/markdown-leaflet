@@ -590,14 +590,14 @@ pub fn defaults() -> &'static [Binding] {
             Chord::new(ArrowDown),
             View,
             Group::Navigation,
-            "Move through files",
+            "Move through Files or Recent",
         ),
         binding(
             NavUp,
             Chord::new(ArrowUp),
             View,
             Group::Navigation,
-            "Move through files",
+            "Move through Files or Recent",
         ),
         binding(
             NavExpand,
