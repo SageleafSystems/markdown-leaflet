@@ -620,15 +620,15 @@ mod tests {
                 unreadable: vec![],
             },
         ))));
-        assert!(
-            matches!(state.nav.pending_discard, Some(crate::app::PendingDiscard::OpenWorkspace(OpenRequest::Folder { ref root, .. })) if root == &other.to_path_buf())
-        );
+        // The first request is the one the dialog is asking about; later ones are dropped.
+        let first = OpenRequest::file(&other.join("other.md"));
+        assert!(matches!(
+            state.nav.pending_discard,
+            Some(crate::app::PendingDiscard::OpenWorkspace(ref request)) if *request == first
+        ));
         assert_eq!(selected_of(&state), original);
         let _ = state.update(Message::ConfirmDiscardEdit);
-        assert_eq!(
-            state.nav.opening,
-            Some(OpenRequest::folder(other.to_path_buf(), None))
-        );
+        assert_eq!(state.nav.opening, Some(first));
         state.complete_pending_open();
         let real = std::fs::canonicalize(other.join("other.md")).unwrap();
         assert_eq!(files_of(&state), vec![real]);

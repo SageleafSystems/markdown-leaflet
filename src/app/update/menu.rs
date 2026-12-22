@@ -68,8 +68,22 @@ impl State {
         }
     }
 
+    /// Arrows move between buttons only: in any other dialog they belong to its own widgets.
+    pub(crate) fn dialog_arrow(&mut self, direction: i32) -> Task<Message> {
+        match self.menus.dialog.and_then(Dialog::button_count) {
+            Some(_) => self.dialog_focus_move(direction),
+            None => Task::none(),
+        }
+    }
+
     /// Hides the dialog and hands focus back to whatever held it before it opened.
     pub(crate) fn close_dialog(&mut self) -> Task<Message> {
+        // Still editing means Save/Discard was not chosen: go back to the edited document.
+        let back_to_editor = self.menus.dialog == Some(Dialog::DiscardEditChanges) && self.editing;
+        if back_to_editor {
+            self.nav.cursor = self.current_document().map(|doc| doc.path.clone());
+            self.nav.invalidate_pending();
+        }
         self.menus.dialog = None;
         // Dismissing by Escape leaves nothing pending for the next dialog to act on.
         self.nav.pending_external = None;
@@ -78,6 +92,8 @@ impl State {
         self.menus.exclude_input.clear();
         if std::mem::take(&mut self.dialog_restores_search) {
             iced::widget::operation::focus(crate::app::SEARCH_INPUT)
+        } else if back_to_editor {
+            iced::widget::operation::focus(crate::app::DOCUMENT_EDITOR)
         } else {
             Task::none()
         }
@@ -89,6 +105,12 @@ impl State {
         {
             self.menus.active = None;
             self.menus.recent_open = false;
+        }
+        // A native menu can still fire behind the Save changes dialog.
+        if self.menus.dialog == Some(Dialog::DiscardEditChanges)
+            && !matches!(action, MenuAction::Quit)
+        {
+            return Task::none();
         }
         match action {
             MenuAction::About => {

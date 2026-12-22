@@ -10,6 +10,12 @@ use std::path::PathBuf;
 
 impl State {
     pub(crate) fn update_history(&mut self, message: Message) -> Task<Message> {
+        // Mouse back/forward buttons reach here even with a dialog on top.
+        if self.menus.dialog.is_some()
+            && matches!(message, Message::HistoryBack | Message::HistoryForward)
+        {
+            return Task::none();
+        }
         match message {
             Message::HistoryBack => {
                 if let Some(guard) = self.guard_dirty_action(PendingDiscard::HistoryBack) {

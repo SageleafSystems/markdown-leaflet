@@ -113,7 +113,8 @@ impl State {
     }
 
     fn editor_action(&mut self, action: iced::widget::text_editor::Action) -> Task<Message> {
-        if !self.editing {
+        // The editor keeps widget focus behind a dialog, so drop what it reports.
+        if !self.editing || self.menus.dialog.is_some() {
             return Task::none();
         }
         if let Some(edit) = &mut self.edit {
@@ -305,6 +306,13 @@ impl State {
         if !self.edit.as_ref().is_some_and(EditSession::is_dirty) {
             return None;
         }
+        // Already asking: the first action stands, except that quitting wins.
+        if self.menus.dialog == Some(Dialog::DiscardEditChanges) {
+            if matches!(action, PendingDiscard::Quit) {
+                self.nav.pending_discard = Some(action);
+            }
+            return Some(Task::none());
+        }
         self.nav.pending_discard = Some(action);
         // Any open started before the edit must not replace this workspace while the dialog
         // is pending. A confirmed workspace action starts a fresh open.
@@ -318,7 +326,10 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actions::MenuAction;
+    use crate::app::{DISCARD_DIALOG_CANCEL, DISCARD_DIALOG_DISCARD, DISCARD_DIALOG_SAVE};
     use crate::domain::document::Document;
+    use iced::keyboard::{Key, Modifiers, key::Named};
     use iced::widget::text_editor::{Action, Edit, Motion};
     use std::fs;
 
@@ -574,5 +585,104 @@ mod tests {
         assert_eq!(state.edit.as_ref().unwrap().text(), "hello");
         let _ = state.update(Message::RedoEdit);
         assert_eq!(state.edit.as_ref().unwrap().text(), "hello!");
+    }
+
+    fn press(state: &mut State, key: Named, modifiers: Modifiers) {
+        let _ = state.update(Message::KeyPressed(Key::Named(key), modifiers, false));
+    }
+
+    fn chord(state: &mut State, key: &str) {
+        let key = Key::Character(key.into());
+        let _ = state.update(Message::KeyPressed(key, Modifiers::CTRL, false));
+    }
+
+    /// Editing `a.md`, dirty, with `b.md` beside it in the Files list.
+    fn dirty_beside_another(tag: &str) -> (State, PathBuf, PathBuf) {
+        let dir = crate::testutil::scratch_dir(tag);
+        let (mut state, path) = open_doc(&dir, "a.md", "# a");
+        let other = dir.join("b.md");
+        fs::write(&other, "# b").unwrap();
+        if let Mode::Folder { files, .. } = &mut state.mode {
+            files.push(other.clone());
+        }
+        let _ = state.update(Message::StartEdit);
+        type_char(&mut state, '!');
+        (state, path, other)
+    }
+
+    fn pending_exit(state: &State) -> bool {
+        matches!(state.menus.dialog, Some(Dialog::DiscardEditChanges))
+            && matches!(state.nav.pending_discard, Some(PendingDiscard::ExitEdit))
+    }
+
+    #[test]
+    fn arrows_move_between_dialog_buttons_and_leave_the_files_list_alone() {
+        let (mut state, _, _) = dirty_beside_another("modal-arrows");
+        let _ = state.update(Message::ExitEdit);
+        for (key, highlight) in [
+            (Named::ArrowLeft, DISCARD_DIALOG_DISCARD),
+            (Named::ArrowUp, DISCARD_DIALOG_SAVE),
+            (Named::ArrowRight, DISCARD_DIALOG_DISCARD),
+            (Named::ArrowDown, DISCARD_DIALOG_CANCEL),
+        ] {
+            press(&mut state, key, Modifiers::empty());
+            assert_eq!(state.menus.dialog_highlight, highlight);
+        }
+        assert_eq!(state.nav.cursor, None);
+        assert!(pending_exit(&state));
+    }
+
+    #[test]
+    fn nothing_but_quit_replaces_the_pending_action() {
+        let (mut state, _, other) = dirty_beside_another("modal-contain");
+        let _ = state.update(Message::ExitEdit);
+        for key in ["w", "/", "z"] {
+            chord(&mut state, key);
+        }
+        press(
+            &mut state,
+            Named::PageDown,
+            Modifiers::CTRL | Modifiers::SHIFT,
+        );
+        let _ = state.update(Message::MenuAction(MenuAction::Shortcuts));
+        let _ = state.update(Message::MenuAction(MenuAction::CloseCurrent));
+        let _ = state.update(Message::FileSelected(other.clone()));
+        let _ = state.update(Message::FileDropped(other));
+        assert!(pending_exit(&state));
+        assert_eq!(state.gutters.left_tab, crate::gutter::LeftTab::Files);
+        assert!(state.edit.as_ref().unwrap().is_dirty());
+
+        chord(&mut state, "q");
+        assert!(matches!(
+            state.nav.pending_discard,
+            Some(PendingDiscard::Quit)
+        ));
+    }
+
+    #[test]
+    fn the_editor_ignores_input_while_a_dialog_is_open() {
+        let (mut state, _, _) = dirty_beside_another("modal-editor");
+        let before = state.edit.as_ref().unwrap().text();
+        let _ = state.update(Message::MenuAction(MenuAction::CloseCurrent));
+        type_char(&mut state, '?');
+        let _ = state.update(Message::KeyPressed(
+            Key::Named(Named::ArrowLeft),
+            Modifiers::empty(),
+            true,
+        ));
+        assert_eq!(state.edit.as_ref().unwrap().text(), before);
+        assert_eq!(state.menus.dialog_highlight, DISCARD_DIALOG_DISCARD);
+    }
+
+    #[test]
+    fn cancel_puts_the_files_highlight_back_on_the_edited_document() {
+        let (mut state, path, _) = dirty_beside_another("modal-cancel");
+        press(&mut state, Named::ArrowDown, Modifiers::empty());
+        let picked = state.nav.cursor.clone().unwrap();
+        let _ = state.update(Message::NavCommit(state.nav.generation, picked));
+        assert!(state.menus.dialog.is_some());
+        press(&mut state, Named::Escape, Modifiers::empty());
+        assert_eq!(state.nav.cursor, Some(path));
+        assert!(state.editing);
     }
 }

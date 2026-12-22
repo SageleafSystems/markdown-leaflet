@@ -243,7 +243,7 @@ impl State {
                 "“{name}” has unsaved changes. Save them before leaving, or discard them."
             ))
             .size(chrome_size(13.0)),
-            text("Tab cycles the buttons below; Enter activates the highlighted one.")
+            text("Arrows or Tab move between the buttons; Enter activates the highlighted one.")
                 .size(chrome_size(11.0))
                 .color(theme::colors(appearance).text_muted),
             row![

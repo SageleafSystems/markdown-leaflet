@@ -34,6 +34,9 @@ pub enum Command {
     /// aren't focusable, so Tab can't reach them; this stands in for
     /// clicking whichever button plain Enter would hit in a native dialog).
     DialogDefaultAction,
+    /// Arrows: move between a button dialog's buttons; nothing in any other dialog.
+    DialogArrowPrevious,
+    DialogArrowNext,
     NavUp,
     NavDown,
     NavExpand,
@@ -339,6 +342,8 @@ pub fn defaults() -> &'static [Binding] {
             "Print",
         ),
         binding(Quit, Chord::primary(Char('q')), Global, Group::App, "Quit"),
+        // Quit still works from a dialog, which hides every other scope.
+        binding(Quit, Chord::primary(Char('q')), Dialog, Group::App, "Quit"),
         binding(
             ToggleFiles,
             Chord::primary(Char('b')),
@@ -507,6 +512,34 @@ pub fn defaults() -> &'static [Binding] {
             Dialog,
             Group::App,
             "Dismiss menu or dialog",
+        ),
+        binding(
+            DialogArrowPrevious,
+            Chord::new(ArrowLeft),
+            Dialog,
+            Group::App,
+            "Move between dialog buttons",
+        ),
+        binding(
+            DialogArrowPrevious,
+            Chord::new(ArrowUp),
+            Dialog,
+            Group::App,
+            "Move between dialog buttons",
+        ),
+        binding(
+            DialogArrowNext,
+            Chord::new(ArrowRight),
+            Dialog,
+            Group::App,
+            "Move between dialog buttons",
+        ),
+        binding(
+            DialogArrowNext,
+            Chord::new(ArrowDown),
+            Dialog,
+            Group::App,
+            "Move between dialog buttons",
         ),
         binding(
             DialogDefaultAction,

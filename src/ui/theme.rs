@@ -612,18 +612,36 @@ pub fn dialog_well(appearance: Appearance) -> container::Style {
     }
 }
 
+/// Slightly dims everything behind a dialog. Dark surfaces need more to read as dimmed.
+pub fn dialog_scrim(appearance: Appearance) -> container::Style {
+    let alpha = if is_dark(appearance) { 0.45 } else { 0.25 };
+    container::Style {
+        background: Some(Background::Color(Color {
+            a: alpha,
+            ..Color::BLACK
+        })),
+        ..container::Style::default()
+    }
+}
+
 /// Overlays a 2px accent ring on `style`'s existing border when `focused`, for a dialog button
 /// that Tab has moved the keyboard to (`Dialog::DiscardEditChanges`): `iced` buttons aren't
-/// focusable, so this stands in for a real focus ring.
+/// focusable, so this stands in for a real focus ring. A button already filled with the accent
+/// would swallow the ring, so it inverts instead: `on_accent` fill, accent label and ring.
 pub fn with_focus_ring(
     style: impl Fn(&iced::Theme, button::Status) -> button::Style,
     appearance: Appearance,
     focused: bool,
 ) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
-    let accent = colors(appearance).accent;
+    let c = colors(appearance);
+    let accent = c.accent;
     move |theme, status| {
         let mut base = style(theme, status);
         if focused {
+            if base.text_color == c.on_accent {
+                base.background = Some(Background::Color(c.on_accent));
+                base.text_color = accent;
+            }
             base.border = Border {
                 color: accent,
                 width: 2.0,
