@@ -73,13 +73,13 @@ impl State {
                 }
                 // The focused text editor captures Escape itself (to unfocus), so it never
                 // reaches here as an uncaptured key the keymap could resolve; check for it
-                // directly, the same way the draft above does. Only when nothing is already
-                // layered over the editor, though — with a dialog (e.g. the discard-changes
-                // prompt) or a menu open, Escape must reach *that* first (its own Dismiss/
-                // Cancel binding), not silently exit edit mode out from under it.
+                // directly, the same way the draft above does. Let any active surface
+                // above the editor handle Escape first.
                 if self.editing
                     && self.menus.dialog.is_none()
                     && !self.menu_open()
+                    && !self.search_focused
+                    && !self.find.visible
                     && matches!(
                         key.as_ref(),
                         iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
@@ -867,9 +867,7 @@ mod tests {
         assert!(state.edit.is_some());
     }
 
-    /// A document open in Edit mode, with a dirty buffer — the state the discard-changes
-    /// dialog's guard puts the app in.
-    fn editing_dirty_document() -> (State, crate::testutil::ScratchDir) {
+    fn editing_document() -> (State, crate::testutil::ScratchDir) {
         let dir = crate::testutil::scratch_dir("keyboard-editing");
         std::fs::write(dir.join("a.md"), "hello").unwrap();
         let mut state = State::blank();
@@ -880,11 +878,90 @@ mod tests {
             selected: crate::domain::document::Document::open(dir.join("a.md")).ok(),
         };
         let _ = state.update(Message::StartEdit);
+        assert!(state.editing && !state.edit.as_ref().unwrap().is_dirty());
+        (state, dir)
+    }
+
+    /// A document open in Edit mode, with a dirty buffer — the state the discard-changes
+    /// dialog's guard puts the app in.
+    fn editing_dirty_document() -> (State, crate::testutil::ScratchDir) {
+        let (mut state, dir) = editing_document();
         let _ = state.update(Message::EditorAction(
             iced::widget::text_editor::Action::Edit(iced::widget::text_editor::Edit::Insert('!')),
         ));
         assert!(state.editing && state.edit.as_ref().unwrap().is_dirty());
         (state, dir)
+    }
+
+    #[test]
+    fn escape_clears_search_before_leaving_clean_or_dirty_editor() {
+        for (mut state, _dir) in [editing_document(), editing_dirty_document()] {
+            let dirty = state.edit.as_ref().unwrap().is_dirty();
+            state.search_focused = true;
+            let _ = state.update(Message::SearchChanged("a".into()));
+
+            press(
+                &mut state,
+                Key::Named(Named::Escape),
+                Modifiers::empty(),
+                false,
+            );
+
+            assert!(matches!(&state.mode, Mode::Folder { query, .. } if query.is_empty()));
+            assert!(state.search_focused);
+            assert!(state.editing);
+            assert_eq!(state.edit.as_ref().unwrap().is_dirty(), dirty);
+            assert!(state.menus.dialog.is_none());
+
+            press(
+                &mut state,
+                Key::Named(Named::Escape),
+                Modifiers::empty(),
+                false,
+            );
+            assert!(
+                state.editing,
+                "empty search still owns Escape until it blurs"
+            );
+            state.search_focused = false;
+            press(
+                &mut state,
+                Key::Named(Named::Escape),
+                Modifiers::empty(),
+                false,
+            );
+            assert_eq!(state.editing, dirty);
+            assert_eq!(state.menus.dialog.is_some(), dirty);
+        }
+    }
+
+    #[test]
+    fn escape_closes_find_before_leaving_clean_or_dirty_editor() {
+        for (mut state, _dir) in [editing_document(), editing_dirty_document()] {
+            let dirty = state.edit.as_ref().unwrap().is_dirty();
+            state.find.visible = true;
+
+            press(
+                &mut state,
+                Key::Named(Named::Escape),
+                Modifiers::empty(),
+                false,
+            );
+
+            assert!(!state.find.visible);
+            assert!(state.editing);
+            assert_eq!(state.edit.as_ref().unwrap().is_dirty(), dirty);
+            assert!(state.menus.dialog.is_none());
+
+            press(
+                &mut state,
+                Key::Named(Named::Escape),
+                Modifiers::empty(),
+                false,
+            );
+            assert_eq!(state.editing, dirty);
+            assert_eq!(state.menus.dialog.is_some(), dirty);
+        }
     }
 
     #[test]
