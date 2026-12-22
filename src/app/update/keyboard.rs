@@ -92,7 +92,7 @@ impl State {
                 };
                 // A focused text input already claimed this exact key (arrows,
                 // Ctrl+A/C, etc.); only Global bindings may still act on it.
-                let scopes = if captured || drafting {
+                let scopes = if (captured || drafting) && self.menus.dialog.is_none() {
                     vec![Scope::Global]
                 } else {
                     self.input_scopes()
@@ -141,6 +141,8 @@ impl State {
             Command::DialogFocusNext => self.dialog_focus_move(1),
             Command::DialogFocusPrevious => self.dialog_focus_move(-1),
             Command::DialogDefaultAction => self.dialog_default_action(),
+            Command::DialogArrowPrevious => self.dialog_arrow(-1),
+            Command::DialogArrowNext => self.dialog_arrow(1),
             Command::CycleRightTab => {
                 if !matches!(self.mode, Mode::Folder { .. }) {
                     return Task::none();
@@ -667,7 +669,7 @@ mod tests {
     }
 
     #[test]
-    fn escape_exits_edit_mode_when_nothing_else_is_open() {
+    fn escape_prompts_before_leaving_a_dirty_editor() {
         let (mut state, _dir) = editing_dirty_document();
         press(
             &mut state,
@@ -675,10 +677,22 @@ mod tests {
             Modifiers::empty(),
             false,
         );
-        assert!(!state.editing, "back to preview");
+        assert!(state.editing);
+        assert!(matches!(
+            state.menus.dialog,
+            Some(crate::app::Dialog::DiscardEditChanges)
+        ));
+        assert!(matches!(
+            state.nav.pending_discard,
+            Some(crate::app::PendingDiscard::ExitEdit)
+        ));
+        let _ = state.update(Message::CancelDiscardEdit);
+        assert!(state.editing);
         assert!(
-            state.edit.is_some(),
-            "the buffer and its dirty state survive"
+            state
+                .edit
+                .as_ref()
+                .is_some_and(crate::domain::edit::EditSession::is_dirty)
         );
     }
 

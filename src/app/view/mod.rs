@@ -11,7 +11,9 @@ use crate::ui::theme;
 use iced::Padding;
 #[cfg(not(target_os = "macos"))]
 use iced::widget::mouse_area;
-use iced::widget::{Space, Stack, button, center, column, container, row, svg, text, tooltip};
+use iced::widget::{
+    Space, Stack, button, center, column, container, opaque, row, svg, text, tooltip,
+};
 use iced::{Alignment, Element, Fill};
 
 mod context_menu;
@@ -315,7 +317,14 @@ impl State {
             (self.nav.draft.is_some() && !self.draft_inline()).then_some(Dialog::NewItem)
         });
         if let Some(dialog) = dialog {
-            root.push(center(self.dialog_view(dialog)).width(Fill).height(Fill))
+            let appearance = self.appearance;
+            // `opaque` stops clicks reaching whatever is behind the dialog.
+            root.push(opaque(
+                center(self.dialog_view(dialog))
+                    .width(Fill)
+                    .height(Fill)
+                    .style(move |_| theme::dialog_scrim(appearance)),
+            ))
         } else {
             root
         }

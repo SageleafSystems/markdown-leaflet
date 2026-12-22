@@ -81,12 +81,13 @@ impl State {
         iced::widget::operation::focus(crate::app::DOCUMENT_EDITOR)
     }
 
-    /// Leaves the editor back to Preview/Source, keeping the buffer and history (issue #84
-    /// §4). If the buffer is dirty, re-renders it so Preview shows the live text rather than
-    /// the stale on-disk content (§4.1).
+    /// Leaves a clean editor for Preview/Source, or asks what to do with unsaved changes.
     fn exit_edit(&mut self) -> Task<Message> {
         if !self.editing {
             return Task::none();
+        }
+        if let Some(guard) = self.guard_dirty_action(PendingDiscard::ExitEdit) {
+            return guard;
         }
         self.editing = false;
         self.start_edit_border_animation(0.0);
@@ -112,7 +113,8 @@ impl State {
     }
 
     fn editor_action(&mut self, action: iced::widget::text_editor::Action) -> Task<Message> {
-        if !self.editing {
+        // The editor keeps widget focus behind a dialog, so drop what it reports.
+        if !self.editing || self.menus.dialog.is_some() {
             return Task::none();
         }
         if let Some(edit) = &mut self.edit {
@@ -236,6 +238,7 @@ impl State {
             Some(action) if self.edit.as_ref().is_none_or(|edit| !edit.is_dirty()) => {
                 self.edit = None;
                 self.editing = false;
+                self.start_edit_border_animation(0.0);
                 self.close_dialog().chain(self.replay(action))
             }
             Some(action) => {
@@ -263,6 +266,7 @@ impl State {
     fn confirm_discard_edit(&mut self) -> Task<Message> {
         self.edit = None;
         self.editing = false;
+        self.start_edit_border_animation(0.0);
         let action = self.nav.pending_discard.take();
         let restore = self.close_dialog();
         let toast = self.notify_expiring(
@@ -281,6 +285,10 @@ impl State {
     fn replay(&mut self, action: PendingDiscard) -> Task<Message> {
         match action {
             PendingDiscard::OpenFile(path) => self.update(Message::FileSelected(path)),
+            PendingDiscard::OpenWorkspace(request) => self.request_open(request),
+            PendingDiscard::ToggleFolder(path) => self.update(Message::ToggleFolder(path)),
+            PendingDiscard::SelectFolder(path) => self.select_folder(path),
+            PendingDiscard::ExitEdit => self.update(Message::ExitEdit),
             PendingDiscard::HistoryBack => self.update(Message::HistoryBack),
             PendingDiscard::HistoryForward => self.update(Message::HistoryForward),
             PendingDiscard::CloseCurrent => {
@@ -298,7 +306,18 @@ impl State {
         if !self.edit.as_ref().is_some_and(EditSession::is_dirty) {
             return None;
         }
+        // Already asking: the first action stands, except that quitting wins.
+        if self.menus.dialog == Some(Dialog::DiscardEditChanges) {
+            if matches!(action, PendingDiscard::Quit) {
+                self.nav.pending_discard = Some(action);
+            }
+            return Some(Task::none());
+        }
         self.nav.pending_discard = Some(action);
+        // Any open started before the edit must not replace this workspace while the dialog
+        // is pending. A confirmed workspace action starts a fresh open.
+        self.nav.open_generation = self.nav.open_generation.wrapping_add(1);
+        self.nav.opening = None;
         self.open_dialog(Dialog::DiscardEditChanges);
         Some(Task::none())
     }
@@ -307,7 +326,10 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actions::MenuAction;
+    use crate::app::{DISCARD_DIALOG_CANCEL, DISCARD_DIALOG_DISCARD, DISCARD_DIALOG_SAVE};
     use crate::domain::document::Document;
+    use iced::keyboard::{Key, Modifiers, key::Named};
     use iced::widget::text_editor::{Action, Edit, Motion};
     use std::fs;
 
@@ -364,11 +386,16 @@ mod tests {
     }
 
     #[test]
-    fn exiting_and_reentering_keeps_the_buffer_and_history() {
+    fn exiting_a_clean_session_keeps_the_buffer_and_history() {
         let dir = crate::testutil::scratch_dir("edit-reenter");
-        let (mut state, _path) = open_doc(&dir, "a.md", "hello");
+        let (mut state, path) = open_doc(&dir, "a.md", "hello");
         let _ = state.update(Message::StartEdit);
         type_char(&mut state, '!');
+        let _ = state.update(Message::EditSaved(
+            path,
+            "hello!".into(),
+            SavedDocument::ready(Ok(SystemTime::now())),
+        ));
         let _ = state.update(Message::ExitEdit);
         assert!(!state.editing, "back to preview");
         assert!(
@@ -379,6 +406,68 @@ mod tests {
         assert!(state.editing);
         assert_eq!(state.edit.as_ref().unwrap().text(), "hello!");
         assert!(state.edit.as_ref().unwrap().can_undo());
+    }
+
+    #[test]
+    fn dirty_exit_prompts_and_cancel_keeps_editing() {
+        let dir = crate::testutil::scratch_dir("edit-exit-cancel");
+        let (mut state, path) = open_doc(&dir, "a.md", "hello");
+        let _ = state.update(Message::StartEdit);
+        type_char(&mut state, '!');
+        let _ = state.update(Message::ExitEdit);
+        assert!(state.editing);
+        assert!(matches!(
+            state.nav.pending_discard,
+            Some(PendingDiscard::ExitEdit)
+        ));
+        assert!(matches!(
+            state.menus.dialog,
+            Some(Dialog::DiscardEditChanges)
+        ));
+        let _ = state.update(Message::CancelDiscardEdit);
+        assert!(state.editing);
+        assert_eq!(state.edit.as_ref().unwrap().text(), "hello!");
+        assert_eq!(fs::read_to_string(path).unwrap(), "hello");
+    }
+
+    #[test]
+    fn dirty_exit_discard_drops_buffer_and_save_waits_for_success() {
+        let dir = crate::testutil::scratch_dir("edit-exit-resolve");
+        let (mut state, path) = open_doc(&dir, "a.md", "hello");
+        let _ = state.update(Message::StartEdit);
+        type_char(&mut state, '!');
+        let _ = state.update(Message::ExitEdit);
+        let _ = state.update(Message::SaveEdit);
+        assert!(state.editing);
+        let _ = state.update(Message::EditSaved(
+            path.clone(),
+            "hello!".into(),
+            SavedDocument::ready(Err(SaveError::ReadOnly)),
+        ));
+        assert!(state.editing);
+        assert!(state.edit.as_ref().unwrap().is_dirty());
+        assert_eq!(state.save_status, Some(SaveStatus::ReadOnly));
+        assert!(matches!(
+            state.menus.dialog,
+            Some(Dialog::DiscardEditChanges)
+        ));
+        let _ = state.update(Message::SaveEdit);
+        let _ = state.update(Message::EditSaved(
+            path.clone(),
+            "hello!".into(),
+            SavedDocument::ready(Ok(SystemTime::now())),
+        ));
+        assert!(!state.editing);
+        assert!(state.edit.is_none());
+        assert!(state.menus.dialog.is_none());
+
+        let _ = state.update(Message::StartEdit);
+        type_char(&mut state, '?');
+        let _ = state.update(Message::ExitEdit);
+        let _ = state.update(Message::ConfirmDiscardEdit);
+        assert!(!state.editing);
+        assert!(state.edit.is_none());
+        assert!(state.menus.dialog.is_none());
     }
 
     #[test]
@@ -496,5 +585,104 @@ mod tests {
         assert_eq!(state.edit.as_ref().unwrap().text(), "hello");
         let _ = state.update(Message::RedoEdit);
         assert_eq!(state.edit.as_ref().unwrap().text(), "hello!");
+    }
+
+    fn press(state: &mut State, key: Named, modifiers: Modifiers) {
+        let _ = state.update(Message::KeyPressed(Key::Named(key), modifiers, false));
+    }
+
+    fn chord(state: &mut State, key: &str) {
+        let key = Key::Character(key.into());
+        let _ = state.update(Message::KeyPressed(key, Modifiers::CTRL, false));
+    }
+
+    /// Editing `a.md`, dirty, with `b.md` beside it in the Files list.
+    fn dirty_beside_another(tag: &str) -> (State, PathBuf, PathBuf) {
+        let dir = crate::testutil::scratch_dir(tag);
+        let (mut state, path) = open_doc(&dir, "a.md", "# a");
+        let other = dir.join("b.md");
+        fs::write(&other, "# b").unwrap();
+        if let Mode::Folder { files, .. } = &mut state.mode {
+            files.push(other.clone());
+        }
+        let _ = state.update(Message::StartEdit);
+        type_char(&mut state, '!');
+        (state, path, other)
+    }
+
+    fn pending_exit(state: &State) -> bool {
+        matches!(state.menus.dialog, Some(Dialog::DiscardEditChanges))
+            && matches!(state.nav.pending_discard, Some(PendingDiscard::ExitEdit))
+    }
+
+    #[test]
+    fn arrows_move_between_dialog_buttons_and_leave_the_files_list_alone() {
+        let (mut state, _, _) = dirty_beside_another("modal-arrows");
+        let _ = state.update(Message::ExitEdit);
+        for (key, highlight) in [
+            (Named::ArrowLeft, DISCARD_DIALOG_DISCARD),
+            (Named::ArrowUp, DISCARD_DIALOG_SAVE),
+            (Named::ArrowRight, DISCARD_DIALOG_DISCARD),
+            (Named::ArrowDown, DISCARD_DIALOG_CANCEL),
+        ] {
+            press(&mut state, key, Modifiers::empty());
+            assert_eq!(state.menus.dialog_highlight, highlight);
+        }
+        assert_eq!(state.nav.cursor, None);
+        assert!(pending_exit(&state));
+    }
+
+    #[test]
+    fn nothing_but_quit_replaces_the_pending_action() {
+        let (mut state, _, other) = dirty_beside_another("modal-contain");
+        let _ = state.update(Message::ExitEdit);
+        for key in ["w", "/", "z"] {
+            chord(&mut state, key);
+        }
+        press(
+            &mut state,
+            Named::PageDown,
+            Modifiers::CTRL | Modifiers::SHIFT,
+        );
+        let _ = state.update(Message::MenuAction(MenuAction::Shortcuts));
+        let _ = state.update(Message::MenuAction(MenuAction::CloseCurrent));
+        let _ = state.update(Message::FileSelected(other.clone()));
+        let _ = state.update(Message::FileDropped(other));
+        assert!(pending_exit(&state));
+        assert_eq!(state.gutters.left_tab, crate::gutter::LeftTab::Files);
+        assert!(state.edit.as_ref().unwrap().is_dirty());
+
+        chord(&mut state, "q");
+        assert!(matches!(
+            state.nav.pending_discard,
+            Some(PendingDiscard::Quit)
+        ));
+    }
+
+    #[test]
+    fn the_editor_ignores_input_while_a_dialog_is_open() {
+        let (mut state, _, _) = dirty_beside_another("modal-editor");
+        let before = state.edit.as_ref().unwrap().text();
+        let _ = state.update(Message::MenuAction(MenuAction::CloseCurrent));
+        type_char(&mut state, '?');
+        let _ = state.update(Message::KeyPressed(
+            Key::Named(Named::ArrowLeft),
+            Modifiers::empty(),
+            true,
+        ));
+        assert_eq!(state.edit.as_ref().unwrap().text(), before);
+        assert_eq!(state.menus.dialog_highlight, DISCARD_DIALOG_DISCARD);
+    }
+
+    #[test]
+    fn cancel_puts_the_files_highlight_back_on_the_edited_document() {
+        let (mut state, path, _) = dirty_beside_another("modal-cancel");
+        press(&mut state, Named::ArrowDown, Modifiers::empty());
+        let picked = state.nav.cursor.clone().unwrap();
+        let _ = state.update(Message::NavCommit(state.nav.generation, picked));
+        assert!(state.menus.dialog.is_some());
+        press(&mut state, Named::Escape, Modifiers::empty());
+        assert_eq!(state.nav.cursor, Some(path));
+        assert!(state.editing);
     }
 }

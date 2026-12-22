@@ -291,7 +291,7 @@ pub(crate) enum Message {
     CancelDelete,
     /// Enter, or the toolbar Edit button: show the source editor instead of the preview.
     StartEdit,
-    /// Esc, or the toolbar Edit button again: back to the preview, keeping the buffer.
+    /// Esc, or the toolbar Edit button again: resolve dirty changes before preview.
     ExitEdit,
     /// A keystroke, selection change, or other edit inside the source editor.
     EditorAction(iced::widget::text_editor::Action),
