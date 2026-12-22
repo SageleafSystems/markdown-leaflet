@@ -159,6 +159,7 @@ impl State {
                     let starting = query.trim().is_empty() && !new_query.trim().is_empty();
                     query.clone_from(&new_query);
                     if starting {
+                        self.gutters.left_tab = LeftTab::Files;
                         self.gutters.reveal(GutterSide::Left);
                     }
                     self.nav.cursor = None;
@@ -178,6 +179,10 @@ impl State {
                 self.nav.search_scope = self.nav.search_scope.toggled();
                 self.nav.cursor = None;
                 self.nav.invalidate_pending();
+                if matches!(self.mode, Mode::Folder { .. }) {
+                    self.gutters.left_tab = LeftTab::Files;
+                    self.gutters.reveal(GutterSide::Left);
+                }
                 let scan = match &self.mode {
                     Mode::Folder { query, .. } if self.nav.search_scope.needs_content_scan() => {
                         self.request_content_scan(query.clone())
@@ -369,12 +374,67 @@ mod tests {
     }
 
     #[test]
+    fn toolbar_search_from_recent_shows_matching_files_and_keeps_query() {
+        let mut state = folder_state();
+        state.gutters.left_tab = LeftTab::Recent;
+        if let Mode::Folder { files, .. } = &mut state.mode {
+            *files = vec!["/notes/alpha.md".into(), "/notes/beta.md".into()];
+        }
+        state.search_focused = true;
+
+        let _ = state.update_navigation(Message::SearchChanged("beta".into()));
+
+        let Mode::Folder {
+            root, files, query, ..
+        } = &state.mode
+        else {
+            panic!("folder mode");
+        };
+        assert_eq!(query, "beta");
+        assert!(state.search_focused);
+        assert_eq!(state.gutters.left_tab, LeftTab::Files);
+        assert_eq!(state.visible_matches(root, files, query), vec![&files[1]]);
+    }
+
+    #[test]
+    fn first_toolbar_character_opens_collapsed_files_gutter() {
+        let mut state = folder_state();
+        state.gutters.sidebar_visible = false;
+        state.gutters.left_tab = LeftTab::Recent;
+
+        let _ = state.update_navigation(Message::SearchChanged("a".into()));
+
+        assert_eq!(state.gutters.left_tab, LeftTab::Files);
+        assert!(state.layout_plan().shows(GutterSide::Left));
+    }
+
+    #[test]
+    fn scope_toggle_from_recent_shows_files_and_keeps_search_focus() {
+        let mut state = folder_state();
+        state.gutters.left_tab = LeftTab::Recent;
+        state.gutters.sidebar_visible = false;
+        let _ = state.update_navigation(Message::SearchChanged("a".into()));
+        state.gutters.left_tab = LeftTab::Recent;
+        state.gutters.sidebar_visible = false;
+        state.search_focused = true;
+
+        let _ = state.update_navigation(Message::SearchScopeToggled);
+
+        assert_eq!(state.gutters.left_tab, LeftTab::Files);
+        assert!(state.layout_plan().shows(GutterSide::Left));
+        assert!(state.search_focused);
+        assert!(matches!(&state.mode, Mode::Folder { query, .. } if query == "a"));
+    }
+
+    #[test]
     fn later_keystrokes_do_not_pull_files_back_over_another_panel() {
         let mut state = folder_state();
         let _ = state.update_navigation(Message::SearchChanged("a".into()));
         state.gutters.reveal(GutterSide::Right);
+        state.gutters.left_tab = LeftTab::Recent;
         let _ = state.update_navigation(Message::SearchChanged("ab".into()));
         assert_eq!(state.gutters.active, GutterSide::Right);
+        assert_eq!(state.gutters.left_tab, LeftTab::Recent);
     }
 
     #[test]

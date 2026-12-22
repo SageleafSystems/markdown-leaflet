@@ -188,6 +188,7 @@ impl State {
                 if !matches!(self.mode, Mode::Folder { .. }) {
                     return Task::none();
                 }
+                self.gutters.left_tab = LeftTab::Files;
                 self.gutters.reveal(GutterSide::Left);
                 iced::widget::operation::focus(SEARCH_INPUT)
             }
@@ -310,11 +311,12 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    use crate::app::Mode;
     use crate::app::{ContextTarget, Message, State};
     use crate::domain::recent::{RecentItem, RecentKind};
     use crate::domain::selection::BlockId;
     use crate::domain::workspace::OpenRequest;
-    use crate::gutter::{LeftTab, RightTab};
+    use crate::gutter::{GutterSide, LeftTab, RightTab};
     use iced::keyboard::{Key, Modifiers, key::Named};
 
     fn with_text() -> State {
@@ -367,6 +369,31 @@ mod tests {
             Modifiers::CTRL | Modifiers::SHIFT,
             false,
         );
+    }
+
+    #[test]
+    fn folder_search_shortcut_switches_recent_to_matching_files() {
+        let mut state = browsing_with_recents();
+        cycle_left_tab(&mut state);
+        press(
+            &mut state,
+            Key::Character("f".into()),
+            Modifiers::CTRL | Modifiers::SHIFT,
+            false,
+        );
+        assert_eq!(state.gutters.left_tab, LeftTab::Files);
+        assert!(state.layout_plan().shows(GutterSide::Left));
+
+        let _ = state.update(Message::SearchChanged("b".into()));
+        let Mode::Folder {
+            root, files, query, ..
+        } = &state.mode
+        else {
+            panic!("folder mode");
+        };
+        assert_eq!(query, "b");
+        assert_eq!(state.visible_matches(root, files, query), vec![&files[1]]);
+        assert_eq!(state.gutters.left_tab, LeftTab::Files);
     }
 
     #[test]
