@@ -153,6 +153,7 @@ pub(crate) enum Message {
     NavCommit(u64, PathBuf),
     ToggleFolder(PathBuf),
     NavCursorLocated(Option<f32>),
+    RecentCursorLocated(Option<f32>),
     SearchChanged(String),
     /// The search bar's scope toggle: file names/paths, or file contents (task #33).
     SearchScopeToggled,

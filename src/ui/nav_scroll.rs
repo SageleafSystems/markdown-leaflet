@@ -8,10 +8,14 @@ use iced::advanced::widget::{Id, Operation};
 pub const NAV_SCROLL: &str = "nav-scroll";
 /// Id carried by whichever row is currently highlighted.
 pub const NAV_CURSOR: &str = "nav-cursor";
+pub const RECENT_SCROLL: &str = "recent-scroll";
+pub const RECENT_CURSOR: &str = "recent-cursor";
 
 /// Finds the offset that brings the highlighted row fully into view, if it is not already.
 #[derive(Default)]
 pub struct RevealCursor {
+    scroll_id: &'static str,
+    cursor_id: &'static str,
     /// Viewport height, content origin, and current offset of the nav scrollable.
     viewport: Option<(f32, f32, f32)>,
     target: Option<f32>,
@@ -19,7 +23,15 @@ pub struct RevealCursor {
 
 impl RevealCursor {
     pub fn new() -> Self {
-        Self::default()
+        Self::for_ids(NAV_SCROLL, NAV_CURSOR)
+    }
+
+    pub fn for_ids(scroll_id: &'static str, cursor_id: &'static str) -> Self {
+        Self {
+            scroll_id,
+            cursor_id,
+            ..Self::default()
+        }
     }
 }
 
@@ -47,13 +59,13 @@ impl Operation<Option<f32>> for RevealCursor {
         translation: iced::Vector,
         _state: &mut dyn iced::advanced::widget::operation::Scrollable,
     ) {
-        if id == Some(&Id::new(NAV_SCROLL)) {
+        if id == Some(&Id::new(self.scroll_id)) {
             self.viewport = Some((bounds.height, content_bounds.y, translation.y));
         }
     }
 
     fn container(&mut self, id: Option<&Id>, bounds: iced::Rectangle) {
-        if id != Some(&Id::new(NAV_CURSOR)) {
+        if id != Some(&Id::new(self.cursor_id)) {
             return;
         }
         if let Some((height, origin, offset)) = self.viewport {

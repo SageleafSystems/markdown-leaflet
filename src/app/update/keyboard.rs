@@ -109,14 +109,17 @@ impl State {
     /// The file or folder the nav highlights, for F2 and Delete; nothing while a menu or dialog
     /// is up, which owns the keyboard.
     fn keyboard_nav_target(&self) -> Option<std::path::PathBuf> {
-        if self.menus.dialog.is_some() || self.menus.context.is_some() {
+        if self.menus.dialog.is_some()
+            || self.menus.context.is_some()
+            || !self.left_tab_visible(LeftTab::Files)
+        {
             return None;
         }
-        self.root()?;
-        self.nav
-            .cursor
-            .clone()
-            .or_else(|| self.current_document().map(|doc| doc.path.clone()))
+        self.visible_files_target()
+    }
+
+    fn left_tab_visible(&self, tab: LeftTab) -> bool {
+        self.gutters.left_tab == tab && self.layout_plan().shows(GutterSide::Left)
     }
 
     fn run_command(&mut self, command: Command) -> Task<Message> {
@@ -188,13 +191,31 @@ impl State {
                 self.gutters.reveal(GutterSide::Left);
                 iced::widget::operation::focus(SEARCH_INPUT)
             }
-            Command::NavUp => self.move_nav_selection(-1),
-            Command::NavDown => self.move_nav_selection(1),
-            Command::NavExpand => self.navigate_folder(true),
-            Command::NavCollapse => self.navigate_folder(false),
-            Command::NavToggleFolder => self
-                .toggle_nav_folder()
-                .unwrap_or_else(|| self.focus_document(FocusDirection::Next)),
+            Command::NavUp | Command::NavDown => {
+                let direction = if command == Command::NavUp { -1 } else { 1 };
+                if self.left_tab_visible(LeftTab::Recent) {
+                    self.move_recent_selection(direction)
+                } else if self.left_tab_visible(LeftTab::Files) {
+                    self.move_nav_selection(direction)
+                } else {
+                    Task::none()
+                }
+            }
+            Command::NavExpand | Command::NavCollapse => {
+                if self.left_tab_visible(LeftTab::Files) {
+                    self.navigate_folder(command == Command::NavExpand)
+                } else {
+                    Task::none()
+                }
+            }
+            Command::NavToggleFolder => {
+                if self.left_tab_visible(LeftTab::Files) {
+                    self.toggle_nav_folder()
+                        .unwrap_or_else(|| self.focus_document(FocusDirection::Next))
+                } else {
+                    self.focus_document(FocusDirection::Next)
+                }
+            }
             Command::FocusPreviousTarget => self.focus_document(FocusDirection::Previous),
             Command::Copy => {
                 if self.selected_text().is_some() {
@@ -242,10 +263,20 @@ impl State {
             // A Tab-focused link (issue #118) takes Enter over starting Edit — the same chord
             // View already binds `StartEdit` to — and opens exactly as a click on it would
             // (`Message::LinkClicked`, handled by `State::link_clicked`).
-            Command::StartEdit => match self.focused_link() {
-                Some(uri) => self.update(Message::LinkClicked(uri)),
-                None => self.update(Message::StartEdit),
-            },
+            Command::StartEdit => {
+                if let Some(uri) = self.focused_link() {
+                    self.update(Message::LinkClicked(uri))
+                } else if self.left_tab_visible(LeftTab::Recent) {
+                    self.nav
+                        .recent_cursor
+                        .as_ref()
+                        .and_then(|path| self.recents.iter().find(|item| &item.path == path))
+                        .cloned()
+                        .map_or_else(Task::none, |item| self.update(Message::OpenRecent(item)))
+                } else {
+                    self.update(Message::StartEdit)
+                }
+            }
             Command::ExitEdit => self.update(Message::ExitEdit),
             Command::SaveEdit => self.update(Message::SaveEdit),
             Command::UndoEdit => self.update(Message::UndoEdit),
@@ -280,7 +311,9 @@ impl State {
 #[cfg(test)]
 mod tests {
     use crate::app::{ContextTarget, Message, State};
+    use crate::domain::recent::{RecentItem, RecentKind};
     use crate::domain::selection::BlockId;
+    use crate::domain::workspace::OpenRequest;
     use crate::gutter::{LeftTab, RightTab};
     use iced::keyboard::{Key, Modifiers, key::Named};
 
@@ -308,6 +341,140 @@ mod tests {
         state.nav.history.visit("/notes/a.md".into());
         state.nav.history.visit("/notes/b.md".into());
         state
+    }
+
+    fn browsing_with_recents() -> State {
+        let mut state = browsing();
+        if let crate::app::Mode::Folder { files, .. } = &mut state.mode {
+            *files = vec!["/notes/a.md".into(), "/notes/b.md".into()];
+        }
+        state.nav.cursor = Some("/notes/a.md".into());
+        state.recents = ["/older", "/middle", "/newer"]
+            .into_iter()
+            .map(|path| RecentItem {
+                kind: RecentKind::Folder,
+                path: path.into(),
+                selected: None,
+            })
+            .collect();
+        state
+    }
+
+    fn cycle_left_tab(state: &mut State) {
+        press(
+            state,
+            Key::Named(Named::PageDown),
+            Modifiers::CTRL | Modifiers::SHIFT,
+            false,
+        );
+    }
+
+    #[test]
+    fn recent_arrows_and_enter_open_the_highlighted_entry() {
+        let mut state = browsing_with_recents();
+        cycle_left_tab(&mut state);
+        assert_eq!(state.gutters.left_tab, LeftTab::Recent);
+        assert_eq!(state.nav.recent_cursor.as_deref(), Some("/older".as_ref()));
+
+        press(
+            &mut state,
+            Key::Named(Named::ArrowDown),
+            Modifiers::empty(),
+            false,
+        );
+        assert_eq!(state.nav.recent_cursor.as_deref(), Some("/middle".as_ref()));
+        assert_eq!(state.nav.cursor.as_deref(), Some("/notes/a.md".as_ref()));
+        press(
+            &mut state,
+            Key::Named(Named::ArrowUp),
+            Modifiers::empty(),
+            false,
+        );
+        assert_eq!(state.nav.recent_cursor.as_deref(), Some("/older".as_ref()));
+        press(
+            &mut state,
+            Key::Named(Named::ArrowDown),
+            Modifiers::empty(),
+            false,
+        );
+        press(
+            &mut state,
+            Key::Named(Named::Enter),
+            Modifiers::empty(),
+            false,
+        );
+        assert_eq!(
+            state.nav.opening,
+            Some(OpenRequest::folder("/middle".into(), None))
+        );
+        assert!(state.edit.is_none());
+    }
+
+    #[test]
+    fn switching_tabs_keeps_each_cursor_and_blocks_hidden_file_actions() {
+        let mut state = browsing_with_recents();
+        let files_generation = state.nav.generation;
+        cycle_left_tab(&mut state);
+        press(
+            &mut state,
+            Key::Named(Named::ArrowDown),
+            Modifiers::empty(),
+            false,
+        );
+        press(&mut state, Key::Named(Named::F2), Modifiers::empty(), false);
+        press(
+            &mut state,
+            Key::Named(Named::Delete),
+            Modifiers::empty(),
+            false,
+        );
+        assert!(state.nav.draft.is_none());
+        assert!(state.menus.dialog.is_none());
+        // A Files selection queued before the tab switch must not open behind Recent.
+        let _ = state.update(Message::NavCommit(files_generation, "/notes/a.md".into()));
+        assert!(state.nav.opening.is_none());
+
+        cycle_left_tab(&mut state);
+        assert_eq!(state.gutters.left_tab, LeftTab::Files);
+        assert_eq!(state.nav.cursor.as_deref(), Some("/notes/a.md".as_ref()));
+        press(
+            &mut state,
+            Key::Named(Named::ArrowDown),
+            Modifiers::empty(),
+            false,
+        );
+        assert_eq!(state.nav.cursor.as_deref(), Some("/notes/b.md".as_ref()));
+        assert_eq!(state.nav.recent_cursor.as_deref(), Some("/middle".as_ref()));
+        cycle_left_tab(&mut state);
+        assert_eq!(state.nav.recent_cursor.as_deref(), Some("/middle".as_ref()));
+        let _ = state.update(Message::NavCommit(files_generation, "/notes/a.md".into()));
+        assert!(state.nav.opening.is_none());
+    }
+
+    #[test]
+    fn file_actions_require_a_visible_files_row() {
+        let mut state = browsing_with_recents();
+        state.nav.cursor = Some("/notes/hidden.md".into());
+        press(&mut state, Key::Named(Named::F2), Modifiers::empty(), false);
+        press(
+            &mut state,
+            Key::Named(Named::Delete),
+            Modifiers::empty(),
+            false,
+        );
+        assert!(state.nav.draft.is_none());
+        assert!(state.menus.dialog.is_none());
+        state.nav.cursor = Some("/notes/a.md".into());
+        state.gutters.sidebar_visible = false;
+        press(&mut state, Key::Named(Named::F2), Modifiers::empty(), false);
+        press(
+            &mut state,
+            Key::Named(Named::Delete),
+            Modifiers::empty(),
+            false,
+        );
+        assert!(state.nav.draft.is_none());
+        assert!(state.menus.dialog.is_none());
     }
 
     #[test]
@@ -623,6 +790,31 @@ mod tests {
             state.edit.is_none(),
             "Enter must not also fall through to StartEdit"
         );
+    }
+
+    #[test]
+    fn focused_document_link_takes_enter_over_a_recent_selection() {
+        let (mut state, dir, opener) = with_focused_link();
+        state.recents = vec![RecentItem {
+            kind: RecentKind::Folder,
+            path: dir.to_path_buf(),
+            selected: None,
+        }];
+        cycle_left_tab(&mut state);
+        assert_eq!(state.gutters.left_tab, LeftTab::Recent);
+        press(
+            &mut state,
+            Key::Named(Named::Enter),
+            Modifiers::empty(),
+            false,
+        );
+        assert_eq!(
+            opener.calls(),
+            vec![crate::testutil::OpenerCall::Link(
+                "https://example.com".into()
+            )]
+        );
+        assert!(state.nav.opening.is_none());
     }
 
     /// With nothing focused (or a heading/image focused, which has no open action), Enter still

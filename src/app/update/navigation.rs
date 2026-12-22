@@ -7,11 +7,41 @@ use crate::app::{
 use crate::domain::folder::{
     FolderNode, NavEntry, NavLayout, scan_content_matches, selection_target,
 };
-use crate::gutter::GutterSide;
-use crate::ui::nav_scroll::{NAV_SCROLL, RevealCursor};
+use crate::gutter::{GutterSide, LeftTab};
+use crate::ui::nav_scroll::{NAV_SCROLL, RECENT_CURSOR, RECENT_SCROLL, RevealCursor};
 use iced::Task;
 
 impl State {
+    /// Only a row in the current Files list may receive a keyboard file action.
+    pub(crate) fn visible_files_target(&self) -> Option<std::path::PathBuf> {
+        let Mode::Folder {
+            root,
+            files,
+            query,
+            selected,
+        } = &self.mode
+        else {
+            return None;
+        };
+        let target = self
+            .nav
+            .cursor
+            .as_ref()
+            .or_else(|| selected.as_ref().map(|doc| &doc.path))?;
+        let visible = if self.nav.layout.is_flat(query) {
+            self.visible_matches(root, files, query).contains(&target)
+        } else {
+            let mut entries = Vec::new();
+            FolderNode::from_files(root, files).visible_entries(
+                root,
+                &self.nav.expanded,
+                &mut entries,
+            );
+            entries.iter().any(|entry| entry.path() == target)
+        };
+        visible.then(|| target.clone())
+    }
+
     /// Clears the open document and any in-flight load when the nav cursor lands on a folder
     /// (issue #103): the preview shows that folder's stats instead, and a stale load landing
     /// later must not flip the view back to a loading spinner or an old file.
@@ -66,7 +96,11 @@ impl State {
     pub(crate) fn update_navigation(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::NavCommit(generation, path) => {
-                if generation == self.nav.generation && self.nav.cursor.as_ref() == Some(&path) {
+                if generation == self.nav.generation
+                    && self.nav.cursor.as_ref() == Some(&path)
+                    && self.gutters.left_tab == LeftTab::Files
+                    && self.layout_plan().shows(GutterSide::Left)
+                {
                     self.update(Message::FileSelected(path))
                 } else {
                     Task::none()
@@ -79,7 +113,14 @@ impl State {
                     y: Some(offset),
                 },
             ),
-            Message::NavCursorLocated(None) => Task::none(),
+            Message::RecentCursorLocated(Some(offset)) => iced::widget::operation::scroll_to(
+                RECENT_SCROLL,
+                iced::widget::operation::AbsoluteOffset {
+                    x: None,
+                    y: Some(offset),
+                },
+            ),
+            Message::NavCursorLocated(None) | Message::RecentCursorLocated(None) => Task::none(),
             Message::ToggleFolder(path) => {
                 if let Some(guard) =
                     self.guard_dirty_action(PendingDiscard::ToggleFolder(path.clone()))
@@ -210,6 +251,28 @@ impl State {
                 Task::batch([reveal, commit])
             }
         }
+    }
+
+    /// Recent follows the same clamped arrow behavior as Files, with an independent cursor.
+    pub(crate) fn move_recent_selection(&mut self, direction: isize) -> Task<Message> {
+        if self.recents.is_empty() {
+            self.nav.recent_cursor = None;
+            return Task::none();
+        }
+        let index = self
+            .recents
+            .iter()
+            .position(|item| Some(&item.path) == self.nav.recent_cursor.as_ref());
+        let next = match index {
+            Some(index) => index
+                .saturating_add_signed(direction)
+                .min(self.recents.len() - 1),
+            None if direction < 0 => self.recents.len() - 1,
+            None => 0,
+        };
+        self.nav.recent_cursor = Some(self.recents[next].path.clone());
+        iced::advanced::widget::operate(RevealCursor::for_ids(RECENT_SCROLL, RECENT_CURSOR))
+            .map(Message::RecentCursorLocated)
     }
 
     pub(crate) fn navigate_folder(&mut self, right: bool) -> Task<Message> {

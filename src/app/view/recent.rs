@@ -5,6 +5,7 @@ use crate::app::{Message, State, chrome_size};
 use crate::domain::recent::{RecentItem, RecentKind};
 use crate::layout::spacing;
 use crate::ui::icons::{self, svg_icon};
+use crate::ui::nav_scroll::{RECENT_CURSOR, RECENT_SCROLL};
 use crate::ui::theme;
 use iced::widget::{button, center, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Fill};
@@ -40,12 +41,20 @@ impl State {
         let content = row![row_icon, label]
             .spacing(spacing::GAP)
             .align_y(Alignment::Center);
-        button(content)
+        let row: Element<'a, Message> = button(content)
             .padding(spacing::list::FILE_ROW_PAD)
             .width(Fill)
-            .style(theme::sidebar_row(self.appearance, false))
+            .style(theme::sidebar_row(
+                self.appearance,
+                self.nav.recent_cursor.as_ref() == Some(&item.path),
+            ))
             .on_press(Message::OpenRecent(item.clone()))
-            .into()
+            .into();
+        if self.nav.recent_cursor.as_ref() == Some(&item.path) {
+            container(row).id(RECENT_CURSOR).into()
+        } else {
+            row
+        }
     }
 
     /// The left gutter's Recent tab content: a plain "No recent items" in place of an empty
@@ -61,6 +70,10 @@ impl State {
         for item in &self.recents {
             list = list.push(self.recent_row(item));
         }
-        scrollable(list).width(Fill).height(Fill).into()
+        scrollable(list)
+            .id(RECENT_SCROLL)
+            .width(Fill)
+            .height(Fill)
+            .into()
     }
 }
