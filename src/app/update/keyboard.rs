@@ -30,6 +30,7 @@ fn chord_from(key: &iced::keyboard::Key, modifiers: iced::keyboard::Modifiers) -
         Key::Named(Named::PageUp) => KeyName::PageUp,
         Key::Named(Named::PageDown) => KeyName::PageDown,
         Key::Named(Named::F2) => KeyName::F2,
+        Key::Named(Named::F11) => KeyName::F11,
         Key::Named(Named::Delete) => KeyName::Delete,
         Key::Named(Named::Backspace) => KeyName::Backspace,
         _ => return None,
@@ -137,6 +138,26 @@ impl State {
             Command::ToggleRightGutter => self.update(Message::TogglePanel(GutterSide::Right)),
             Command::ShowOutline => self.update(Message::SelectRightTab(RightTab::Outline)),
             Command::ToggleMinimap => self.update(Message::MenuAction(MenuAction::ToggleMinimap)),
+            Command::ToggleReadingLayout => {
+                if let Some(uri) = self.focused_link() {
+                    self.update(Message::LinkClicked(uri))
+                } else if self.left_tab_visible(LeftTab::Recent) {
+                    let selected = self
+                        .nav
+                        .recent_cursor
+                        .as_ref()
+                        .and_then(|path| self.recents.iter().find(|item| &item.path == path))
+                        .cloned();
+                    if let Some(item) = selected {
+                        self.update(Message::OpenRecent(item))
+                    } else {
+                        self.update(Message::ToggleReadingLayout)
+                    }
+                } else {
+                    self.update(Message::ToggleReadingLayout)
+                }
+            }
+            Command::ToggleFullscreen => self.update(Message::ToggleFullscreen),
             Command::ToggleSourceView => {
                 self.update(Message::MenuAction(MenuAction::ToggleSourceView))
             }
@@ -194,7 +215,14 @@ impl State {
             }
             Command::NavUp | Command::NavDown => {
                 let direction = if command == Command::NavUp { -1 } else { 1 };
-                if self.left_tab_visible(LeftTab::Recent) {
+                if self.fullscreen && self.current_document().is_some() {
+                    iced::advanced::widget::operate(if direction < 0 {
+                        LineScroll::up()
+                    } else {
+                        LineScroll::down()
+                    })
+                    .discard()
+                } else if self.left_tab_visible(LeftTab::Recent) {
                     self.move_recent_selection(direction)
                 } else if self.left_tab_visible(LeftTab::Files) {
                     self.move_nav_selection(direction)
@@ -261,23 +289,7 @@ impl State {
             Command::ZoomOut => self.update(Message::MenuAction(MenuAction::ZoomOut)),
             Command::ZoomReset => self.update(Message::MenuAction(MenuAction::ResetZoom)),
             Command::Dismiss => self.dismiss_topmost(),
-            // A Tab-focused link (issue #118) takes Enter over starting Edit — the same chord
-            // View already binds `StartEdit` to — and opens exactly as a click on it would
-            // (`Message::LinkClicked`, handled by `State::link_clicked`).
-            Command::StartEdit => {
-                if let Some(uri) = self.focused_link() {
-                    self.update(Message::LinkClicked(uri))
-                } else if self.left_tab_visible(LeftTab::Recent) {
-                    self.nav
-                        .recent_cursor
-                        .as_ref()
-                        .and_then(|path| self.recents.iter().find(|item| &item.path == path))
-                        .cloned()
-                        .map_or_else(Task::none, |item| self.update(Message::OpenRecent(item)))
-                } else {
-                    self.update(Message::StartEdit)
-                }
-            }
+            Command::StartEdit => self.update(Message::StartEdit),
             Command::ExitEdit => self.update(Message::ExitEdit),
             Command::SaveEdit => self.update(Message::SaveEdit),
             Command::UndoEdit => self.update(Message::UndoEdit),
@@ -791,8 +803,7 @@ mod tests {
     }
 
     /// Enter on a Tab-focused link (issue #118) opens it exactly as a click on it already does
-    /// (`Message::LinkClicked`), instead of falling through to `StartEdit`, which Enter also
-    /// binds in `View` scope.
+    /// (`Message::LinkClicked`), instead of toggling the reading layout.
     #[test]
     fn enter_on_a_focused_link_opens_it_like_a_click_would() {
         let (mut state, _dir, opener) = with_focused_link();
@@ -813,10 +824,7 @@ mod tests {
                 "https://example.com".into()
             )]
         );
-        assert!(
-            state.edit.is_none(),
-            "Enter must not also fall through to StartEdit"
-        );
+        assert!(state.edit.is_none(), "Enter must not also toggle editing");
     }
 
     #[test]
@@ -844,10 +852,9 @@ mod tests {
         assert!(state.nav.opening.is_none());
     }
 
-    /// With nothing focused (or a heading/image focused, which has no open action), Enter still
-    /// falls through to `StartEdit`, same as before issue #118.
+    /// With nothing focused, Enter toggles the temporary reading layout and E starts editing.
     #[test]
-    fn enter_with_no_link_focused_still_starts_edit() {
+    fn enter_with_no_link_focused_toggles_layout_and_e_starts_edit() {
         let dir = crate::testutil::scratch_dir("keyboard-no-link-focus");
         std::fs::write(dir.join("a.md"), "# Title\n\nJust text.").unwrap();
         let mut state = State::blank();
@@ -861,6 +868,14 @@ mod tests {
         press(
             &mut state,
             Key::Named(Named::Enter),
+            Modifiers::empty(),
+            false,
+        );
+        assert!(state.reading_layout.is_some());
+        assert!(state.edit.is_none());
+        press(
+            &mut state,
+            Key::Character("e".into()),
             Modifiers::empty(),
             false,
         );

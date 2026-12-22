@@ -185,21 +185,52 @@ impl State {
         container(column![
             container(Space::new().height(1).width(Fill))
                 .style(move |_| theme::footer_divider(self.appearance)),
-            row![
-                left.width(Fill),
-                footer_label(format!(
-                    "Markdown Leaflet · v{} ({})",
-                    env!("CARGO_PKG_VERSION"),
-                    env!("MP_BUILD_REV")
-                )),
-            ]
-            .spacing(spacing::units(1.5))
-            .align_y(Alignment::Center)
-            .padding(spacing::FOOTER_PAD),
+            row![left.width(Fill), footer_label(self.footer_hints()),]
+                .spacing(spacing::units(1.5))
+                .align_y(Alignment::Center)
+                .padding(spacing::FOOTER_PAD),
         ])
         .width(Fill)
         .style(move |_| theme::footer_panel(self.appearance))
         .into()
+    }
+
+    fn footer_hints(&self) -> String {
+        use crate::domain::keymap::{Command, label_for};
+        if self.current_document().is_none() {
+            return format!("Markdown Leaflet · v{}", env!("CARGO_PKG_VERSION"));
+        }
+        let mac = cfg!(target_os = "macos");
+        let key = |command| label_for(command, mac).unwrap_or_default();
+        if self.editing {
+            return format!(
+                "{} Save · {} Exit",
+                key(Command::SaveEdit),
+                key(Command::ExitEdit)
+            );
+        }
+        let panel_action = if self.reading_layout.is_some() {
+            "Restore panels"
+        } else if !self.gutters.sidebar_visible
+            && !self.gutters.inspector_visible
+            && !self.minimap_visible()
+        {
+            "Files"
+        } else {
+            "Hide panels"
+        };
+        let primary = format!(
+            "{} Edit · {} {} · {} Full screen",
+            key(Command::StartEdit),
+            key(Command::ToggleReadingLayout),
+            panel_action,
+            key(Command::ToggleFullscreen)
+        );
+        if self.viewport.width < 950.0 {
+            primary
+        } else {
+            format!("{primary} · {} Find", key(Command::FindInDocument))
+        }
     }
 
     /// A small warning glyph with a tooltip explaining why, shown in the footer's status area
