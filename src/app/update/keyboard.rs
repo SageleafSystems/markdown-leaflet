@@ -85,6 +85,15 @@ impl State {
                 let Some(command) = keymap::resolve(&scopes, chord) else {
                     return Task::none();
                 };
+                // Fullscreen keeps plain Page keys on the document, as a reading surface.
+                if command == Command::CycleRightTab && self.fullscreen {
+                    return iced::advanced::widget::operate(match chord.key {
+                        KeyName::PageUp => PageScroll::up(),
+                        KeyName::PageDown => PageScroll::down(),
+                        _ => unreachable!("right-tab cycling only binds Page keys"),
+                    })
+                    .discard();
+                }
                 self.run_command(command)
             }
             _ => unreachable!("keyboard messages are routed by State::update"),
@@ -761,29 +770,50 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_page_up_cycles_the_right_tab_in_folder_mode() {
+    fn plain_page_keys_cycle_and_reveal_the_right_tab_in_folder_mode() {
         let mut state = browsing();
         let before = state.gutters.right_tab;
+        state.gutters.inspector_visible = false;
         press(
             &mut state,
             Key::Named(Named::PageUp),
-            Modifiers::CTRL,
+            Modifiers::default(),
             false,
         );
         assert_ne!(state.gutters.right_tab, before);
+        assert!(state.gutters.inspector_visible);
+        press(
+            &mut state,
+            Key::Named(Named::PageDown),
+            Modifiers::default(),
+            false,
+        );
+        assert_eq!(state.gutters.right_tab, before);
     }
 
     #[test]
-    fn ctrl_page_up_does_nothing_outside_folder_mode() {
+    fn plain_page_up_does_nothing_outside_folder_mode() {
         let mut state = State::blank();
         let before = state.gutters.right_tab;
         press(
             &mut state,
             Key::Named(Named::PageUp),
-            Modifiers::CTRL,
+            Modifiers::default(),
             false,
         );
         assert_eq!(state.gutters.right_tab, before);
+    }
+
+    #[test]
+    fn plain_page_keys_keep_the_right_gutter_hidden_in_fullscreen() {
+        let mut state = browsing();
+        state.fullscreen = true;
+        state.gutters.inspector_visible = false;
+        for key in [Named::PageUp, Named::PageDown] {
+            press(&mut state, Key::Named(key), Modifiers::default(), false);
+            assert_eq!(state.gutters.right_tab, RightTab::Outline);
+            assert!(!state.gutters.inspector_visible);
+        }
     }
 
     #[test]
