@@ -630,7 +630,8 @@ mod tests {
             Some(OpenRequest::folder(other.to_path_buf(), None))
         );
         state.complete_pending_open();
-        assert_eq!(files_of(&state), vec![other.join("other.md")]);
+        let real = std::fs::canonicalize(other.join("other.md")).unwrap();
+        assert_eq!(files_of(&state), vec![real]);
         assert!(state.nav.pending_discard.is_none());
         assert!(!state.editing);
         assert_eq!(std::fs::read_to_string(dir.join("a.md")).unwrap(), "# a");
@@ -660,7 +661,8 @@ mod tests {
         assert!(state.nav.pending_discard.is_none());
         state.complete_pending_open();
         assert_eq!(state.nav.open_generation, generation);
-        assert_eq!(files_of(&state), vec![other.join("other.md")]);
+        let real = std::fs::canonicalize(other.join("other.md")).unwrap();
+        assert_eq!(files_of(&state), vec![real]);
     }
 
     #[test]
