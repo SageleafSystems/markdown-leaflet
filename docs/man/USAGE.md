@@ -26,7 +26,9 @@
 | Select all preview text     | Ctrl/⌘ A                   |
 | Copy selected text          | Ctrl/⌘ C or Ctrl Insert     |
 | Find the selected text      | Ctrl/⌘ E                   |
-| Edit document               | Enter                       |
+| Edit document               | E                           |
+| Hide or restore panels      | Enter                       |
+| Full screen                 | F11                         |
 | Save / Undo / Redo          | Ctrl/⌘ S / Ctrl/⌘ Z / Ctrl/⌘ Shift Z |
 | Show keyboard shortcuts     | Ctrl/⌘ /                   |
 | Reload theme                | Ctrl/⌘ Shift R              |
@@ -39,6 +41,7 @@
 - Folders start collapsed.
 - Folder search matches filenames or relative paths; selecting a result expands its ancestor folders.
 - Find highlights matches in rendered text, wraps at the ends, and closes with Escape.
+- In document view, Enter temporarily hides the gutters and minimap; press Enter again to restore their previous state. If all three were already hidden, Enter opens Files instead. F11 independently toggles the native fullscreen window and centers a readable text column; Up and Down scroll the document while fullscreen.
 - Open documents are checked for edits every ~600 ms; open folders are rescanned every ~3 s.
 - Recent paths are stored locally in the OS configuration directory.
 

@@ -451,8 +451,9 @@ impl State {
     /// the document overflows its viewport, and there are blocks to draw bars for. The text's
     /// right inset must track this exactly (see `reserve_right` below), or the strip's hidden
     /// space becomes a gap the text doesn't fill (issue #136).
-    fn minimap_visible(&self) -> bool {
-        self.config.preview.minimap
+    pub(crate) fn minimap_visible(&self) -> bool {
+        self.reading_layout.is_none()
+            && self.config.preview.minimap
             && self.minimap.geometry.content_height > self.minimap.geometry.viewport_height
             && !self.minimap.blocks.is_empty()
     }
@@ -589,6 +590,11 @@ impl State {
         }
         match selected.filter(|_| !searching_blank) {
             Some(doc) => {
+                let text_measure = if self.fullscreen {
+                    plan.text_measure().min(860.0 - budget::PREVIEW_PADDING)
+                } else {
+                    plan.text_measure()
+                };
                 let mut preview = column![].height(Fill);
                 if self.find.visible {
                     preview = preview.push(self.find_bar());
@@ -631,7 +637,7 @@ impl State {
                                 self.selection,
                                 drag,
                                 TextSetting {
-                                    measure: plan.text_measure(),
+                                    measure: text_measure,
                                     font: self.config.preview.font,
                                     reserve_right: if self.minimap_visible() {
                                         minimap::WIDTH
@@ -658,7 +664,7 @@ impl State {
                             self.selection,
                             drag,
                             crate::ui::source_view::SourceSetting {
-                                measure: plan.text_measure(),
+                                measure: text_measure,
                                 plain: doc.kind == DocumentKind::Text,
                                 zoom: self.zoom,
                             },
@@ -667,7 +673,14 @@ impl State {
                 });
                 let alpha = self.edit_border.value();
                 let appearance = self.appearance;
-                let pane = container(preview).width(Fill).height(Fill);
+                let pane: Element<'_, Message> = if self.fullscreen {
+                    center(container(preview).width(Fill).max_width(860.0))
+                        .width(Fill)
+                        .height(Fill)
+                        .into()
+                } else {
+                    container(preview).width(Fill).height(Fill).into()
+                };
                 // The border is a layer over the pane, always present (clear at alpha 0), so
                 // entering Edit mode moves no pixels and the widget tree keeps one shape
                 // (issue #122). It takes no events.

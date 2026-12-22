@@ -124,6 +124,9 @@ impl State {
             Message::AnimationTick => self.update_gutters(message),
             Message::SearchFocused(..) => self.update_gutters(message),
             Message::WindowResized(..) => self.update_layout(message),
+            Message::ToggleReadingLayout
+            | Message::ToggleFullscreen
+            | Message::WindowModeRead(..) => self.update_layout(message),
             Message::SelectionStarted(..) => self.update_selection(message),
             Message::SelectionExtended(..) => self.update_selection(message),
             Message::SelectionEnded => self.update_selection(message),

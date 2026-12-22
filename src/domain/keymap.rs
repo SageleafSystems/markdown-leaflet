@@ -22,6 +22,8 @@ pub enum Command {
     ToggleFiles,
     ToggleRightGutter,
     ToggleMinimap,
+    ToggleReadingLayout,
+    ToggleFullscreen,
     ToggleSourceView,
     ShowOutline,
     ShowDetails,
@@ -76,7 +78,7 @@ pub enum Command {
     ZoomOut,
     /// Return the preview/source text to its default size.
     ZoomReset,
-    /// Enter: show the source editor instead of the preview (issue #84).
+    /// E: show the source editor instead of the preview.
     StartEdit,
     /// Esc, while editing: back to the preview, keeping the buffer.
     ExitEdit,
@@ -153,6 +155,7 @@ pub enum KeyName {
     PageUp,
     PageDown,
     F2,
+    F11,
     Delete,
     Backspace,
 }
@@ -266,6 +269,7 @@ impl Chord {
             KeyName::PageUp => "Page Up".to_string(),
             KeyName::PageDown => "Page Down".to_string(),
             KeyName::F2 => "F2".to_string(),
+            KeyName::F11 => "F11".to_string(),
             KeyName::Delete => "Delete".to_string(),
             KeyName::Backspace => {
                 if mac {
@@ -734,10 +738,24 @@ pub fn defaults() -> &'static [Binding] {
         ),
         binding(
             StartEdit,
-            Chord::new(Enter),
+            Chord::new(Char('e')),
             View,
             Group::Edit,
             "Edit document",
+        ),
+        binding(
+            ToggleReadingLayout,
+            Chord::new(Enter),
+            View,
+            Group::Panels,
+            "Hide or restore panels",
+        ),
+        binding(
+            ToggleFullscreen,
+            Chord::new(F11),
+            Global,
+            Group::Panels,
+            "Full screen",
         ),
         binding(
             ExitEdit,
@@ -775,6 +793,7 @@ pub fn defaults() -> &'static [Binding] {
         binding(Noop, Chord::new(Tab).with_shift(), Find, Group::Find, ""),
         binding(Noop, Chord::new(Tab), Edit, Group::Edit, ""),
         binding(Noop, Chord::new(Tab).with_shift(), Edit, Group::Edit, ""),
+        binding(Noop, Chord::new(Enter), Edit, Group::Edit, ""),
     ];
     DEFAULTS
 }
@@ -941,6 +960,14 @@ fn usage_doc_rows() -> Vec<(&'static str, String)> {
         (
             "Edit document",
             chord(Command::StartEdit).display_combined(),
+        ),
+        (
+            "Hide or restore panels",
+            chord(Command::ToggleReadingLayout).display_combined(),
+        ),
+        (
+            "Full screen",
+            chord(Command::ToggleFullscreen).display_combined(),
         ),
         (
             "Save / Undo / Redo",

@@ -1,12 +1,49 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Window geometry: tracks the viewport and keeps in-flight drags within budget.
 
-use crate::app::{Message, State};
+use crate::app::{Message, ReadingLayout, State};
+use crate::gutter::{GutterSide, LeftTab};
 use iced::Task;
 
 impl State {
     pub(crate) fn update_layout(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::ToggleReadingLayout => {
+                if let Some(saved) = self.reading_layout.take() {
+                    self.gutters.sidebar_visible = saved.left;
+                    self.gutters.inspector_visible = saved.right;
+                    self.gutters.left_tab = saved.left_tab;
+                } else {
+                    let saved = ReadingLayout {
+                        left: self.gutters.sidebar_visible,
+                        right: self.gutters.inspector_visible,
+                        minimap: self.minimap_visible(),
+                        left_tab: self.gutters.left_tab,
+                    };
+                    self.reading_layout = Some(saved);
+                    self.gutters.sidebar_visible = !saved.left && !saved.right && !saved.minimap;
+                    self.gutters.inspector_visible = false;
+                    if self.gutters.sidebar_visible {
+                        self.gutters.left_tab = LeftTab::Files;
+                        self.gutters.active = GutterSide::Left;
+                    }
+                }
+                self.gutters.snap_slides();
+                self.measure_preview_soon()
+            }
+            Message::ToggleFullscreen => iced::window::oldest()
+                .and_then(|id| iced::window::mode(id).map(move |mode| Some((id, mode))))
+                .map(Message::WindowModeRead),
+            Message::WindowModeRead(Some((id, mode))) => {
+                self.fullscreen = mode != iced::window::Mode::Fullscreen;
+                let next = if self.fullscreen {
+                    iced::window::Mode::Fullscreen
+                } else {
+                    iced::window::Mode::Windowed
+                };
+                iced::window::set_mode(id, next)
+            }
+            Message::WindowModeRead(None) => Task::none(),
             Message::WindowResized(size) => {
                 self.viewport = self.viewport.resized(size.width).with_height(size.height);
                 self.menus.context = None;
@@ -57,5 +94,45 @@ mod tests {
         });
         let _ = state.update_layout(Message::WindowResized(iced::Size::new(800.0, 600.0)));
         assert_eq!(state.gutters.drag.map(|d| d.max_width), Some(364.0));
+    }
+
+    #[test]
+    fn reading_layout_restores_each_panel_and_leaves_minimap_setting_alone() {
+        let mut state = State::blank();
+        state.gutters.sidebar_visible = true;
+        state.gutters.inspector_visible = true;
+        state.gutters.left_tab = LeftTab::Recent;
+        state.config.preview.minimap = true;
+
+        let _ = state.update_layout(Message::ToggleReadingLayout);
+        assert!(!state.gutters.sidebar_visible);
+        assert!(!state.gutters.inspector_visible);
+        assert!(state.reading_layout.is_some());
+        assert!(state.config.preview.minimap);
+
+        let _ = state.update_layout(Message::ToggleReadingLayout);
+        assert!(state.gutters.sidebar_visible);
+        assert!(state.gutters.inspector_visible);
+        assert_eq!(state.gutters.left_tab, LeftTab::Recent);
+        assert!(state.config.preview.minimap);
+        assert!(state.reading_layout.is_none());
+    }
+
+    #[test]
+    fn enter_from_an_empty_layout_opens_files_then_restores_empty_layout() {
+        let mut state = State::blank();
+        state.gutters.sidebar_visible = false;
+        state.gutters.inspector_visible = false;
+        state.gutters.left_tab = LeftTab::Recent;
+        state.config.preview.minimap = true;
+
+        let _ = state.update_layout(Message::ToggleReadingLayout);
+        assert!(state.gutters.sidebar_visible);
+        assert_eq!(state.gutters.left_tab, LeftTab::Files);
+        let _ = state.update_layout(Message::ToggleReadingLayout);
+        assert!(!state.gutters.sidebar_visible);
+        assert!(!state.gutters.inspector_visible);
+        assert_eq!(state.gutters.left_tab, LeftTab::Recent);
+        assert!(state.config.preview.minimap);
     }
 }

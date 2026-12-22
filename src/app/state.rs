@@ -13,7 +13,7 @@ use crate::domain::recent::{RecentItem, RecentKind};
 use crate::domain::selection::{BlockId, Selection};
 use crate::domain::workspace::{OpenError, OpenRequest, SelectionIssue, Workspace};
 use crate::gutter::motion::{Eased, Tween};
-use crate::gutter::{GutterSide, GutterState};
+use crate::gutter::{GutterSide, GutterState, LeftTab};
 use crate::layout::{self, LayoutPlan, Viewport};
 use crate::platform::opener::{Opener, SystemOpener};
 use crate::ui::find_viewer;
@@ -162,6 +162,8 @@ pub(crate) struct State {
     pub(crate) mock_git_status: Option<crate::domain::git_mock::GitStatusPreset>,
     pub(crate) appearance: Appearance,
     pub(crate) gutters: GutterState,
+    pub(crate) reading_layout: Option<ReadingLayout>,
+    pub(crate) fullscreen: bool,
     /// Whether the toolbar search field has keyboard focus, as last reported by `FocusWatch`.
     pub(crate) search_focused: bool,
     /// The folder search had focus when the open dialog appeared; closing returns it there.
@@ -226,6 +228,14 @@ pub(crate) struct State {
     /// How lit the accent border around the viewport is while editing: 0 at rest, 1 while
     /// `editing`.
     pub(crate) edit_border: Eased,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ReadingLayout {
+    pub left: bool,
+    pub right: bool,
+    pub minimap: bool,
+    pub left_tab: LeftTab,
 }
 
 /// `State::zoom`'s bounds and step, shared by the keyboard, menu, and tests.
@@ -590,6 +600,8 @@ impl State {
             mock_git_status: Self::launch().mock_git_status,
             appearance,
             gutters: GutterState::default(),
+            reading_layout: None,
+            fullscreen: false,
             search_focused: false,
             dialog_restores_search: false,
             search_expand: Eased::default(),
@@ -730,6 +742,8 @@ impl State {
             mock_git_status: None,
             appearance: Appearance::DARK,
             gutters: GutterState::default(),
+            reading_layout: None,
+            fullscreen: false,
             search_focused: false,
             dialog_restores_search: false,
             search_expand: Eased::default(),
