@@ -82,7 +82,7 @@ components:
 
 # Design draft: Markdown Leaflet
 
-This working draft mixes shipped behavior, historical design decisions, and proposals. The [interface canon](../canon/README.md) now covers active-surface interaction, gutter layout, appearance roles, surface depth, and frontmatter. Canon rules take precedence where this draft disagrees. Verify each remaining claim against the implementation before promoting it. The implementation and [usage guide](../man/USAGE.md) are authoritative for shipped keyboard behavior; STORY-063 tracks the gap between the dirty-document rule and current behavior.
+This working draft mixes shipped behavior, historical design decisions, and proposals. The [interface canon](../canon/README.md) now covers active-surface interaction, gutter layout, appearance roles, surface depth, motion, the minimap, and frontmatter. Canon rules take precedence where this draft disagrees. Verify each remaining claim against the implementation before promoting it. The implementation and [usage guide](../man/USAGE.md) are authoritative for shipped keyboard behavior; STORY-063 tracks the gap between the dirty-document rule and current behavior.
 
 The [documentation SOP](../SOPs/S1-documentation.md) records audit findings and maintenance rules for this guide.
 
@@ -97,6 +97,8 @@ The [documentation SOP](../SOPs/S1-documentation.md) records audit findings and 
 
 STORY-062 and STORY-063 track keyboard navigation and unsaved edit safeguards. Do not describe their proposed behavior as shipped until the tasks land.
 
+STORY-066 tracks the remaining claims that need evidence or a product decision before promotion.
+
 ## Overview
 
 **Creative North Star: "A Finder Window That Only Shows You Markdown"**
@@ -110,7 +112,7 @@ The palette has **Light**, based on `design/prototypes/menu-palette/menu-and-gut
 - Each theme's accent color marks selection and active toggle state.
 - Icons are hand-drawn inline SVG line icons, one consistent stroke weight, never emoji.
 - File, folder, and utility icons use separate color roles. Selected rows use `on-accent` so their icons remain legible.
-- Appearance follows the OS by default (Dark at night, Light by day), or the user can select Light or Dark in View. The menu persists the choice in TOML. Reload Theme applies palette edits without restarting. The preview body font is a separate choice (System, Sans, Serif, Mono; View → Preview Font) that applies only to the rendered document, never to the app chrome; code stays monospace.
+- Appearance follows the OS setting by default, or the user can select Light or Dark in View. The menu persists the choice in TOML. Reload Theme applies palette edits without restarting. The preview body font is a separate choice (System, Sans, Serif, Mono; View → Preview Font) that applies only to the rendered document, never to the app chrome; code stays monospace.
 
 ## Colors
 
@@ -172,19 +174,18 @@ The left gutter sits in an 8px `background`-colored gap along the window's left 
 
 In dark mode, gutter cards use a recessed fill darker than their shared well. Each card has one distinct dark border; the well has its own border 8px away. Light mode keeps the regular card surface. The same treatment applies to the left and right gutters; popup menus use a single border.
 
-Flat by design — no `box-shadow`/blur anywhere in the system except floating menus (a soft 16px shadow). Every panel boundary is a 1px `border` color, not a shadow. Depth between panels comes from the Background → Surface → Surface Alt lightness steps, not from elevation.
+The [surface-depth rule](../canon/SURFACES.md) covers persistent panels and the minimap. Floating menus use a soft 16px shadow. Panel boundaries use a 1px `border` color and Background → Surface → Surface Alt lightness steps.
 
 ### Shadow Vocabulary
 - **Overlay** (dark: `rgba(0,0,0,0.22)`, offset `0 6px`, blur `16px`): dropdown and context menu panels only.
 - **Menu row:** a flat fill and 1px border on hover or press (see **Menu Rows**, below).
 
 ### Named Rules
-**The Flat-Panel Rule.** Toolbar, sidebars, inspector, search pill, and gutter cards are bordered, not shadowed. Any shadow on a persistent panel (as opposed to a transient overlay) is a bug, not a style choice.
 **The Glass-Menu Exception.** Menu and context-menu popups are translucent (`menu-popup-alpha`, 0.96) rather than opaque, approximating the backdrop-blur look in the [menu palette prototype](../../design/prototypes/menu-palette/). `iced` 0.14 has no backdrop-blur primitive (only `Shadow::blur_radius` for drop shadows), so this alpha blend against whatever renders underneath is the achievable subset — not a literal gaussian blur. It is never applied to a persistent panel (toolbar, sidebars, inspector), only to a transient floating popup.
 
 ## Motion
 
-Motion says where a surface came from or went; it never decorates. Nothing animates continuously. Every transition is short (180ms at most), is driven by one 16ms tick that runs only while something is moving, and ends exactly on its resting layout. Timing and curves live in `gutter/motion.rs` and `gutter/mod.rs`, never as literals at a call site.
+The [motion rule](../canon/MOTION.md) covers behavior. Current transition timings and curves are recorded here for review; their implementation lives in the owning modules.
 
 | Transition | Duration | Curve |
 | --- | --- | --- |
@@ -198,10 +199,8 @@ Motion says where a surface came from or went; it never decorates. Nothing anima
 ### Gutter slide
 - **Direction:** a card slides in from its own window edge (left from the left, right from the right) and back out to it. Closing keeps drawing the card until it is fully gone.
 - **A card never changes shape.** It keeps its width, its header, and its text wrapping the whole way, including while partly off-screen. It is moved, never squeezed (`ui/slide.rs::SlideLayer`).
-- **Reversal:** toggling mid-slide reverses from where the card is, never restarting or jumping.
 - **One reflow:** the preview takes its new width once, at the start of an open and the end of a close, never every frame. The toolbar and the card follow the slide; the Markdown does not.
 - **Instant, not animated:** the compact top strip (no card), a gutter forced in or out by a window resize or breakpoint change (a window edge being dragged never waits on a slide), a drag resize of a gutter's width, and startup.
-- **Reduced motion:** `[animation] enabled = false` in the config makes every slide, and everything that follows one, an instant change. iced cannot read the OS setting, so this is explicit.
 
 ### Toolbar during a slide
 The toolbar holds the same buttons the card's header does, in one place or the other (see Buttons). So that nothing is swept sideways or pops in under a moving card:
@@ -210,10 +209,9 @@ The toolbar holds the same buttons the card's header does, in one place or the o
 - **Right cluster:** Font, document actions, and the toggle stay in their row and collapse out of it as they fade (`ui/slide.rs::Collapse`), together with the gap before them, so the controls beside them glide instead of jumping by the cluster's width. A cluster mid-collapse is inert.
 - **Title glides.** The left cluster stays in the toolbar row, hidden, collapsing with its gap (the visible copy is the fading ghost), so the title moves with the card's edge instead of jumping left by the cluster's width when the nav opens or closes.
 - **Search glides.** The search field and actions reserve space for each card in proportion to its slide, so they move with the card's edge. Beside an open right gutter they stop 8px short of the card's visible border.
-- **The No-Jump Rule.** On the first and last frame of any transition the layout must equal the resting layout it starts from or ends at. Anything leaving a row therefore collapses out of it, gap included, rather than vanishing; anything arriving grows into it.
 
 ### Resize cue
-The line fades in on hover or drag and out on leave or release (130ms ease-in, both ways). It is the only other animation, and it never delays a press.
+The line fades in on hover or drag and out on leave or release (130ms ease-in, both ways). It never delays a press.
 
 ## Shapes
 
@@ -270,7 +268,7 @@ A toolbar icon button for a setting with a short, fixed list of choices (the The
 
 ### "Open With" Control
 - **Style:** a pencil icon button like the other toolbar icon buttons, with an "Open with…" tooltip. It opens a dropdown on a plain click, styled like the Font dropdown, one row per editor, never a remembered previous choice — there's no single "current editor" to reflect. A dropdown opens flush beneath its button, left-aligned; when it would cross the window's right edge it right-aligns to the button's right edge instead, so it always hangs directly below its button.
-- **Menu:** `surface` background, 8px radius, 1px `border`, the one shadow in the system (see Elevation & Depth). Selected-row highlight is a solid accent fill with `on-accent` text, matching sidebar rows.
+- **Menu:** `surface` background, 8px radius, 1px `border`, and a soft shadow (see Elevation & Depth). Selected-row highlight is a solid accent fill with `on-accent` text, matching sidebar rows.
 
 ### Inspector Panel
 - **Shape:** 220px default card width, resizable from 180–480px, 18px radius, 1px border, 12px internal padding, 8px outer well, 16px row spacing.
@@ -280,7 +278,7 @@ A toolbar icon button for a setting with a short, fixed list of choices (the The
 
 ### Minimap
 
-A 72 px raised panel just left of the preview's scrollbar, casting a soft shadow (28% black, 12 px blur, 2 px left) onto the text beside it, one bar per block, drawn with the detail its height allows (3 px per text line; anything shorter than two lines is a solid bar). Headings are solid accent bars, shorter as the level deepens. Paragraphs are ragged muted lines with a shorter last line. Lists add an accent bullet dot before each line. Quotes have an accent rule down the left. Code sits on a faint panel with accent lines indented in steps. Tables are a faint panel of three cells per row with a brighter header row. Images are a tinted panel with a sun and a hill. Rules are a one-pixel border line. Line lengths come from `domain::minimap::line_length`, so the picture is stable between frames. While find is open, each block holding a match gets a warning-colour tick in the strip's right margin, wider and brighter for the active match. The heading the reader is in is drawn in the text colour instead of the accent. A translucent box with a muted outline marks the viewport. Pressing or dragging centres the viewport at the pointer. It is off by default. Its strip is reserved while on and drawn only while the document scrolls, and toggles from the toolbar (lit when on), the View menu, and `Ctrl/⌘ Shift M`.
+The [minimap rule](../canon/MINIMAP.md) covers when it appears and how it behaves. Its current drawing recipe is a 72 px panel beside the scrollbar, with a soft shadow (28% black, 12 px blur, 2 px left) over the text. Each block gets a bar drawn with the detail its height allows (3 px per text line; anything shorter than two lines is solid). Headings are solid accent bars, shorter as the level deepens. Paragraphs are ragged muted lines with a shorter last line. Lists add an accent bullet dot before each line. Quotes have an accent rule down the left. Code sits on a faint panel with accent lines indented in steps. Tables are a faint panel of three cells per row with a brighter header row. Images are a tinted panel with a sun and a hill. Rules are a one-pixel border line. Line lengths come from `domain::minimap::line_length`, so the picture is stable between frames. Find marks use warning-color ticks in the strip's right margin, wider and brighter for the active match. The heading the reader is in uses the text color instead of the accent. The viewport box has a translucent fill and muted outline.
 
 ### Error Banner
 - **Style:** `danger` text and border at full opacity, `danger` background at 12% opacity, 6px radius, 8px padding. The only place in the system where a semantic color (not the accent) gets a background fill.
@@ -292,13 +290,10 @@ A 72 px raised panel just left of the preview's scrollbar, casting a soft shadow
 - **Do** use the active theme's `on-accent` color for text/icons on selected rows.
 - **Do** draw new icons as single-stroke inline SVG at the existing 1.75px stroke weight, tinted via the icon's own color param rather than baked into the SVG.
 - **Do** reserve the pill (999px) radius for the search field; every other interactive shape uses the 6–8px step.
-- **Do** make any new transition end exactly on its resting layout, derive it from a position rather than a timer of its own where it follows another motion, and honor `[animation] enabled`.
 
 ### Don't:
 - **Don't** use semantic icon colors as large panel fills; they are small navigation cues.
-- **Don't** add shadows to panels (toolbar, sidebars, inspector). Boundaries are borders; floating menus are the sanctioned exception.
 - **Don't** use emoji or Unicode glyphs as icons — every glyph in the toolbar, sidebar, and lists is a drawn SVG from `src/ui/icons.rs`.
-- **Don't** let a transition squeeze, rewrap, or reflow content as it moves, or let a control that leaves a row vanish at once so its neighbors jump (the No-Jump Rule); move it, or collapse it out of the row.
 - **Don't** put the resize line anywhere but over the card's own border.
 - **Don't** draw custom traffic lights or a unified title bar. The app styles everything *below* the OS-drawn window chrome, not the chrome itself.
 
@@ -308,4 +303,4 @@ Headings, list bullets, and ordered-list numbers use the theme `accent`; body te
 
 The preview pane has no padding at all. Its scrollbar sits flush on the pane's edge, whether that edge is the window edge or a docked right gutter's card, rather than floating inside the pane, and the scrolled text runs under the toolbar and down to the window's bottom, so it is cut off at those edges with no gap. Only the scrolled content is inset, by 12 px on the left (`PREVIEW_INSET`) and 16 px on the right beside the scrollbar. The find bar uses the same left inset.
 
-Images are drawn at their natural size and shrink, keeping their aspect ratio, to the width of the text column; they never scale up. Raster images get the same corner radius as the spacing unit's half; SVGs are drawn as they are. While an image decodes, a muted "Loading image…" box in the code-block surface holds its place. An image that cannot be shown (missing, outside the open folder, remote, unsupported, too large, or corrupt) becomes that same surface with its alt text and a muted one-line reason; a working image shows no caption. The alt text stays selectable and searchable either way.
+Images are drawn at their natural size and shrink, keeping their aspect ratio, to the width of the text column; they never scale up. Raster images get the same corner radius as the spacing unit's half; SVGs are drawn as they are. While an image decodes, a muted "Loading image…" box in the code-block surface holds its place. An image that cannot be shown (missing, outside the open folder, remote without permission, unsupported, too large, or corrupt) becomes that same surface with its alt text and a muted one-line reason; a working image shows no caption. Remote images can be allowed for the session or by setting. Whether alt text must always remain selectable and searchable is open in STORY-066: custom image paragraphs currently bypass that text path.
