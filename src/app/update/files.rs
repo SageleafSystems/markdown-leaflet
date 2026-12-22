@@ -2,7 +2,7 @@
 //! Opening files and folders, rescans, reloads, and external programs.
 
 use crate::app::message::LoadedDocument;
-use crate::app::{DocumentView, ErrorNotice, FindState, Message, Mode, State};
+use crate::app::{DocumentView, ErrorNotice, FindState, Message, Mode, PendingDiscard, State};
 use crate::config::Config;
 use crate::domain::document::DocumentKind;
 use crate::domain::folder::expand_file_ancestors;
@@ -28,6 +28,14 @@ fn metric_flash() -> Tween {
 }
 
 impl State {
+    pub(crate) fn open_workspace_guarded(&mut self, request: OpenRequest) -> Task<Message> {
+        if let Some(guard) = self.guard_dirty_action(PendingDiscard::OpenWorkspace(request.clone()))
+        {
+            return guard;
+        }
+        self.request_open(request)
+    }
+
     /// The Markdown file a clicked link names, when it lives in the open
     /// folder and should replace the current document instead of leaving
     /// the app.
@@ -347,12 +355,19 @@ impl State {
 
     pub(crate) fn update_files(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::OpenRecent(item) => self.request_open(OpenRequest::from_recent(&item)),
+            Message::OpenRecent(item) => {
+                self.open_workspace_guarded(OpenRequest::from_recent(&item))
+            }
             Message::WorkspaceOpened(generation, request, loaded) => {
                 // A newer open has started since; its result is the one to show.
                 if generation == self.nav.open_generation
                     && let Some(result) = loaded.take()
                 {
+                    if let Some(guard) =
+                        self.guard_dirty_action(PendingDiscard::OpenWorkspace(request.clone()))
+                    {
+                        return guard;
+                    }
                     return self.finish_open(request, result);
                 }
                 Task::none()
@@ -361,10 +376,17 @@ impl State {
             Message::OpenFolderClicked => {
                 Task::perform(pick_folder(self.config.clone()), Message::FolderOpened)
             }
-            Message::FileOpened(Some(path)) => self.request_open(OpenRequest::file(&path)),
-            Message::FileDropped(path) => self.request_open(OpenRequest::dropped(path)),
+            Message::FileOpened(Some(path)) => {
+                self.open_workspace_guarded(OpenRequest::file(&path))
+            }
+            Message::FileDropped(path) => self.open_workspace_guarded(OpenRequest::dropped(path)),
             Message::FileOpened(None) | Message::FolderOpened(None) => Task::none(),
             Message::FolderOpened(Some((root, scan))) => {
+                if let Some(guard) = self.guard_dirty_action(PendingDiscard::OpenWorkspace(
+                    OpenRequest::folder(root.clone(), None),
+                )) {
+                    return guard;
+                }
                 self.show_workspace(Workspace::from_scan(root, scan))
             }
             Message::FolderPoll => self.folder_poll(),
@@ -520,10 +542,11 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::LoadedWorkspace;
+    use crate::app::{Dialog, LoadedWorkspace};
     use crate::domain::document::Document;
     use crate::domain::walk::Scan;
     use crate::domain::workspace::OpenRequest;
+    use iced::widget::text_editor::{Action, Edit, Motion};
     use std::path::{Path, PathBuf};
     use std::time::Duration;
 
@@ -562,6 +585,107 @@ mod tests {
             path: path.to_path_buf(),
             selected: None,
         }
+    }
+
+    fn make_dirty(state: &mut State) {
+        let _ = state.update(Message::StartEdit);
+        let _ = state.update(Message::EditorAction(Action::Move(Motion::DocumentEnd)));
+        let _ = state.update(Message::EditorAction(Action::Edit(Edit::Insert('!'))));
+    }
+
+    #[test]
+    fn workspace_requests_wait_for_dirty_edit_resolution() {
+        let (mut state, dir) = open_folder_state("dirty-open");
+        let other = crate::testutil::scratch_dir("files-other-workspace");
+        std::fs::write(other.join("other.md"), "# other").unwrap();
+        make_dirty(&mut state);
+        let original = selected_of(&state);
+
+        let _ = state.update(Message::OpenRecent(folder_item(&other)));
+        assert!(state.nav.opening.is_none());
+        assert!(matches!(
+            state.menus.dialog,
+            Some(Dialog::DiscardEditChanges)
+        ));
+        let _ = state.update(Message::CancelDiscardEdit);
+        assert_eq!(selected_of(&state), original);
+        assert!(state.editing && state.edit.as_ref().unwrap().is_dirty());
+
+        let _ = state.update(Message::FileOpened(Some(other.join("other.md"))));
+        let _ = state.update(Message::FileDropped(other.to_path_buf()));
+        let _ = state.update(Message::FolderOpened(Some((
+            other.to_path_buf(),
+            Scan {
+                files: vec![other.join("other.md")],
+                unreadable: vec![],
+            },
+        ))));
+        assert!(
+            matches!(state.nav.pending_discard, Some(crate::app::PendingDiscard::OpenWorkspace(OpenRequest::Folder { ref root, .. })) if root == &other.to_path_buf())
+        );
+        assert_eq!(selected_of(&state), original);
+        let _ = state.update(Message::ConfirmDiscardEdit);
+        assert_eq!(
+            state.nav.opening,
+            Some(OpenRequest::folder(other.to_path_buf(), None))
+        );
+        state.complete_pending_open();
+        assert_eq!(files_of(&state), vec![other.join("other.md")]);
+        assert!(state.nav.pending_discard.is_none());
+        assert!(!state.editing);
+        assert_eq!(std::fs::read_to_string(dir.join("a.md")).unwrap(), "# a");
+    }
+
+    #[test]
+    fn saving_replays_the_requested_workspace_open_once() {
+        let (mut state, dir) = open_folder_state("save-before-open");
+        let other = crate::testutil::scratch_dir("save-open-target");
+        std::fs::write(other.join("other.md"), "# other").unwrap();
+        make_dirty(&mut state);
+        let path = dir.join("a.md");
+        let text = state.edit.as_ref().unwrap().text();
+        let _ = state.update(Message::OpenRecent(folder_item(&other)));
+        let _ = state.update(Message::SaveEdit);
+        assert!(state.nav.opening.is_none());
+        let _ = state.update(Message::EditSaved(
+            path,
+            text,
+            crate::app::message::SavedDocument::ready(Ok(std::time::SystemTime::now())),
+        ));
+        let generation = state.nav.open_generation;
+        assert_eq!(
+            state.nav.opening,
+            Some(OpenRequest::folder(other.to_path_buf(), None))
+        );
+        assert!(state.nav.pending_discard.is_none());
+        state.complete_pending_open();
+        assert_eq!(state.nav.open_generation, generation);
+        assert_eq!(files_of(&state), vec![other.join("other.md")]);
+    }
+
+    #[test]
+    fn an_open_started_before_edit_cannot_replace_dirty_workspace() {
+        let (mut state, dir) = open_folder_state("open-race");
+        let other = crate::testutil::scratch_dir("files-race-target");
+        std::fs::write(other.join("other.md"), "# other").unwrap();
+        let request = OpenRequest::folder(other.to_path_buf(), None);
+        let _ = state.update(Message::OpenRecent(folder_item(&other)));
+        let generation = state.nav.open_generation;
+        make_dirty(&mut state);
+        let loaded = LoadedWorkspace::ready(request.run(&state.config.scan_rules()));
+        let _ = state.update(Message::WorkspaceOpened(
+            generation,
+            request.clone(),
+            loaded,
+        ));
+        assert_eq!(selected_of(&state), Some(dir.join("a.md")));
+        assert!(state.nav.opening.is_none());
+        assert!(matches!(
+            state.nav.pending_discard,
+            Some(crate::app::PendingDiscard::OpenWorkspace(_))
+        ));
+        let _ = state.update(Message::ConfirmDiscardEdit);
+        assert_eq!(state.nav.opening, Some(request));
     }
 
     #[test]

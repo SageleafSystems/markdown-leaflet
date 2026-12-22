@@ -39,7 +39,7 @@ impl State {
         match choice {
             // The file's folder becomes the workspace, which also resets history as any
             // workspace change does.
-            ExternalLinkAction::Folder => self.request_open(OpenRequest::file(&path)),
+            ExternalLinkAction::Folder => self.open_workspace_guarded(OpenRequest::file(&path)),
             // Load the file alone; the open folder and its file list stay as they are.
             ExternalLinkAction::Document => self.update(Message::FileSelected(path)),
             ExternalLinkAction::Ask => Task::none(),

@@ -237,7 +237,7 @@ impl State {
             .unwrap_or_default();
         let saving = matches!(self.save_status, Some(crate::app::SaveStatus::Saving));
         let highlight = self.menus.dialog_highlight;
-        let content = column![
+        let mut content = column![
             text("Save changes?").size(chrome_size(19.0)),
             text(format!(
                 "“{name}” has unsaved changes. Save them before leaving, or discard them."
@@ -275,6 +275,16 @@ impl State {
             .spacing(spacing::GAP),
         ]
         .spacing(spacing::units(1.5));
+        if let Some(status) = self.save_status.as_ref().filter(|status| {
+            matches!(
+                status,
+                crate::app::SaveStatus::Failed(_)
+                    | crate::app::SaveStatus::ReadOnly
+                    | crate::app::SaveStatus::ExternalChange
+            )
+        }) {
+            content = content.push(text(status.label()).size(chrome_size(13.0)));
+        }
         container(content)
             .width(iced::Length::Fixed(420.0))
             .padding(spacing::units(3.0))

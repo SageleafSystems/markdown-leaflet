@@ -412,13 +412,14 @@ pub(crate) struct NavState {
 }
 
 /// An action `State::guard_dirty_action` deferred behind `Dialog::DiscardEditChanges`, to
-/// replay once the dialog resolves (issue #84). Covers only the navigate-away paths that are
-/// actually guarded; `OpenRecent`/`FolderOpened`/`FileDropped`/`ExternalLinkOpenFolder` and
-/// deleting the open file stay unguarded (see `State::show_workspace` and
-/// `update::delete::forget_path`, which just clear `edit`/`editing` defensively instead).
+/// replay once the dialog resolves (issue #84).
 #[derive(Debug, Clone)]
 pub(crate) enum PendingDiscard {
     OpenFile(PathBuf),
+    OpenWorkspace(OpenRequest),
+    ToggleFolder(PathBuf),
+    SelectFolder(PathBuf),
+    ExitEdit,
     HistoryBack,
     HistoryForward,
     CloseCurrent,
@@ -939,10 +940,7 @@ impl State {
             query: String::new(),
             selected,
         };
-        // Reached from OpenRecent/FolderOpened/FileDropped/ExternalLinkOpenFolder, none of
-        // which guard against a dirty editing session (issue #115 leaves that unguarded for
-        // now) — but an old session must never linger stale, pointing at a document this new
-        // workspace no longer shows.
+        // A workspace change ends the previous document's editing session.
         self.edit = None;
         self.editing = false;
         self.edit_border.snap_to(0.0);

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Folder tree selection, search, and keyboard navigation.
 
-use crate::app::{CONTENT_SEARCH_DEBOUNCE, Message, Mode, NAV_DEBOUNCE, SEARCH_INPUT, State};
+use crate::app::{
+    CONTENT_SEARCH_DEBOUNCE, Message, Mode, NAV_DEBOUNCE, PendingDiscard, SEARCH_INPUT, State,
+};
 use crate::domain::folder::{
     FolderNode, NavEntry, NavLayout, scan_content_matches, selection_target,
 };
@@ -19,6 +21,19 @@ impl State {
         }
         self.nav.loading = false;
         self.nav.load_generation = self.nav.load_generation.wrapping_add(1);
+        self.edit = None;
+        self.editing = false;
+        self.edit_border.snap_to(0.0);
+    }
+
+    pub(crate) fn select_folder(&mut self, path: std::path::PathBuf) -> Task<Message> {
+        if let Some(guard) = self.guard_dirty_action(PendingDiscard::SelectFolder(path.clone())) {
+            return guard;
+        }
+        self.nav.cursor = Some(path);
+        self.nav.invalidate_pending();
+        self.deselect_for_folder();
+        iced::advanced::widget::operate(RevealCursor::new()).map(Message::NavCursorLocated)
     }
 
     /// Starts a debounced background scan of the open folder's files for `query` (task #33).
@@ -66,6 +81,11 @@ impl State {
             ),
             Message::NavCursorLocated(None) => Task::none(),
             Message::ToggleFolder(path) => {
+                if let Some(guard) =
+                    self.guard_dirty_action(PendingDiscard::ToggleFolder(path.clone()))
+                {
+                    return guard;
+                }
                 self.nav.cursor = Some(path.clone());
                 self.nav.invalidate_pending();
                 if !self.nav.expanded.insert(path.clone()) {
@@ -172,16 +192,13 @@ impl State {
         let Some(next) = selection_target(&matches, selected_path, direction).cloned() else {
             return Task::none();
         };
-        self.nav.cursor = Some(next.path().to_path_buf());
-        self.nav.invalidate_pending();
-        let reveal =
-            iced::advanced::widget::operate(RevealCursor::new()).map(Message::NavCursorLocated);
         match next {
-            NavEntry::Folder(_) => {
-                self.deselect_for_folder();
-                reveal
-            }
+            NavEntry::Folder(path) => self.select_folder(path),
             NavEntry::File(path) => {
+                self.nav.cursor = Some(path.clone());
+                self.nav.invalidate_pending();
+                let reveal = iced::advanced::widget::operate(RevealCursor::new())
+                    .map(Message::NavCursorLocated);
                 let generation = self.nav.generation;
                 let commit = Task::perform(
                     async move {
@@ -260,8 +277,10 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::Dialog;
     use crate::domain::folder::SearchScope;
     use crate::layout::Viewport;
+    use iced::widget::text_editor::{Action, Edit, Motion};
     use std::path::PathBuf;
 
     fn folder_state() -> State {
@@ -559,5 +578,125 @@ mod tests {
             panic!("folder mode");
         };
         assert!(selected.is_none());
+    }
+
+    #[test]
+    fn folder_click_waits_for_dirty_edit_and_cancel_keeps_document() {
+        let dir = crate::testutil::scratch_dir("folder-dirty-click");
+        let file = dir.join("a.md");
+        let sub = dir.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(&file, "hello").unwrap();
+        let mut state = State::blank();
+        state.mode = Mode::Folder {
+            root: dir.to_path_buf(),
+            files: vec![file.clone(), sub.join("b.md")],
+            query: String::new(),
+            selected: Some(crate::domain::document::Document::open(file.clone()).unwrap()),
+        };
+        let _ = state.update(Message::StartEdit);
+        let _ = state.update(Message::EditorAction(Action::Move(Motion::DocumentEnd)));
+        let _ = state.update(Message::EditorAction(Action::Edit(Edit::Insert('!'))));
+        let _ = state.update(Message::ToggleFolder(sub.clone()));
+        assert!(matches!(
+            state.menus.dialog,
+            Some(Dialog::DiscardEditChanges)
+        ));
+        assert!(state.nav.expanded.is_empty());
+        assert!(state.current_document().is_some());
+        let _ = state.update(Message::CancelDiscardEdit);
+        assert!(state.editing && state.edit.as_ref().unwrap().is_dirty());
+        assert_eq!(state.current_document().unwrap().path, file);
+        let _ = state.update(Message::ToggleFolder(sub.clone()));
+        let _ = state.update(Message::ConfirmDiscardEdit);
+        assert!(state.nav.expanded.contains(&sub));
+        assert!(state.current_document().is_none());
+        assert!(state.edit.is_none());
+    }
+
+    #[test]
+    fn arrow_onto_folder_waits_for_dirty_edit_resolution() {
+        let dir = crate::testutil::scratch_dir("folder-dirty-arrow");
+        let file = dir.join("a.md");
+        let sub = dir.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(&file, "hello").unwrap();
+        std::fs::write(sub.join("b.md"), "other").unwrap();
+        let mut state = State::blank();
+        state.mode = Mode::Folder {
+            root: dir.to_path_buf(),
+            files: vec![file.clone(), sub.join("b.md")],
+            query: String::new(),
+            selected: Some(crate::domain::document::Document::open(file.clone()).unwrap()),
+        };
+        let _ = state.update(Message::StartEdit);
+        let _ = state.update(Message::EditorAction(Action::Edit(Edit::Insert('!'))));
+        let _ = state.move_nav_selection(-1);
+        assert_eq!(state.current_document().unwrap().path, file);
+        assert!(matches!(
+            state.menus.dialog,
+            Some(Dialog::DiscardEditChanges)
+        ));
+        assert_eq!(state.nav.cursor, None);
+        let _ = state.update(Message::CancelDiscardEdit);
+        assert!(state.edit.as_ref().unwrap().is_dirty());
+        let _ = state.move_nav_selection(-1);
+        let _ = state.update(Message::ConfirmDiscardEdit);
+        assert_eq!(state.nav.cursor, Some(sub));
+        assert!(state.current_document().is_none());
+    }
+
+    #[test]
+    fn clean_edit_session_can_select_folder_stats() {
+        let dir = crate::testutil::scratch_dir("folder-clean-edit");
+        let file = dir.join("a.md");
+        let sub = dir.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(&file, "hello").unwrap();
+        let mut state = State::blank();
+        state.mode = Mode::Folder {
+            root: dir.to_path_buf(),
+            files: vec![file.clone(), sub.join("b.md")],
+            query: String::new(),
+            selected: Some(crate::domain::document::Document::open(file).unwrap()),
+        };
+        let _ = state.update(Message::StartEdit);
+        let _ = state.update(Message::ToggleFolder(sub.clone()));
+        assert!(state.menus.dialog.is_none());
+        assert_eq!(state.nav.cursor, Some(sub));
+        assert!(state.current_document().is_none());
+        assert!(!state.editing);
+        assert!(state.edit.is_none());
+    }
+
+    #[test]
+    fn saving_before_folder_selection_replays_the_selection() {
+        let dir = crate::testutil::scratch_dir("folder-save-before-select");
+        let file = dir.join("a.md");
+        let sub = dir.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(&file, "hello").unwrap();
+        let mut state = State::blank();
+        state.mode = Mode::Folder {
+            root: dir.to_path_buf(),
+            files: vec![file.clone(), sub.join("b.md")],
+            query: String::new(),
+            selected: Some(crate::domain::document::Document::open(file.clone()).unwrap()),
+        };
+        let _ = state.update(Message::StartEdit);
+        let _ = state.update(Message::EditorAction(Action::Edit(Edit::Insert('!'))));
+        let text = state.edit.as_ref().unwrap().text();
+        let _ = state.update(Message::ToggleFolder(sub.clone()));
+        let _ = state.update(Message::SaveEdit);
+        assert!(state.current_document().is_some());
+        let _ = state.update(Message::EditSaved(
+            file,
+            text,
+            crate::app::message::SavedDocument::ready(Ok(std::time::SystemTime::now())),
+        ));
+        assert!(state.nav.expanded.contains(&sub));
+        assert_eq!(state.nav.cursor, Some(sub));
+        assert!(state.current_document().is_none());
+        assert!(state.nav.pending_discard.is_none());
     }
 }
