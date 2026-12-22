@@ -23,16 +23,57 @@ The app builds on Linux, macOS, and Windows. Windows CI checks the command-line 
 
 This application is inspired by the most excellent Markdown Preview for MacOS https://github.com/pluk-inc/markdown-preview.
 
-## Quick start
+## Build and install from source
 
-Install a current Rust toolchain with Cargo, then run:
+Install Git and [Rust with rustup](https://rust-lang.org/tools/install/). This project requires Rust 1.93 or newer. Clone the repository and run the commands for your OS from the checkout.
 
 ```sh
-cargo run --locked
-cargo run --locked -- path/to/notes
+git clone https://github.com/SageleafSystems/markdown-leaflet.git
+cd markdown-leaflet
 ```
 
-See [Installing](docs/INSTALLING.md) for command-line options, the `install.sh` launcher, and macOS, Linux, and Windows downloads.
+### macOS
+
+If you don't already have Xcode or its Command Line Tools, install the tools with `xcode-select --install` and finish the setup in the system dialog. [Apple's installation guide](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)
+
+```sh
+./scripts/bundle-macos.sh
+```
+
+The script builds and signs `target/macos/Markdown Leaflet.app` for your Mac. Open that folder in Finder, drag the app into Applications, and launch it from there. To install a terminal launcher instead, run `./scripts/install.sh` and make sure `~/.local/bin` is on your `PATH`.
+
+### Linux
+
+On Debian or Ubuntu, install the compiler and native libraries before building. On other distributions, install the equivalent development packages.
+
+```sh
+sudo apt-get update
+sudo apt-get install build-essential pkg-config libasound2-dev libudev-dev \
+  libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev \
+  libxrandr-dev libxinerama-dev libgl1-mesa-dev libdbus-1-dev
+./scripts/install.sh
+```
+
+The script builds a release binary and installs it in `~/.local/bin` along with a desktop launcher and icons. Make sure `~/.local/bin` is on your `PATH`, then launch Markdown Leaflet from your application menu or run `markdown-leaflet` in a terminal.
+
+### Windows
+
+Use the MSVC Rust toolchain. If you need Visual Studio Build Tools, select **Desktop development with C++** and include a Windows SDK. [Microsoft's Rust setup guide](https://learn.microsoft.com/en-us/windows/dev-environment/rust/setup)
+
+Open a new PowerShell window after installing Rust. From the checkout, build and install the executable for your user account.
+
+```powershell
+cargo install --path . --locked
+markdown-leaflet.exe --version
+```
+
+Cargo installs the executable in `%USERPROFILE%\.cargo\bin` by default. Run `markdown-leaflet.exe` to launch the app. [Cargo install reference](https://doc.rust-lang.org/cargo/commands/cargo-install.html)
+
+### Build without installing
+
+Run `cargo build --release --locked` from the checkout. The executable is `target/release/markdown-leaflet` on macOS and Linux, and `target\release\markdown-leaflet.exe` on Windows. To build and open a file or folder in one step, run `cargo run --locked -- path/to/notes`.
+
+See [Installing](docs/INSTALLING.md) for command-line options, uninstall instructions for the launcher script, and release packages.
 
 ## Features
 
