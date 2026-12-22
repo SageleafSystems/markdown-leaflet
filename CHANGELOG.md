@@ -2,6 +2,20 @@
 
 All notable changes to this project are listed here, generated from the git log.
 
+## v0.1.0-alpha.8 - 2026-12-22
+
+### Features
+
+- **nav:** Navigate Recent entries with the keyboard (#45) ([4e442f9](https://github.com/SageleafSystems/markdown-leaflet/commit/4e442f9bb9e6f1389e298f451592d9f7427d691a))
+- **preview:** Add focused reading and native fullscreen (#51) ([1b305f1](https://github.com/SageleafSystems/markdown-leaflet/commit/1b305f16a0cd6ce56b97eef57f23cd37d7ea7d7b))
+- **nav:** Reassign Page keys for preview and gutters (#52) ([13b246c](https://github.com/SageleafSystems/markdown-leaflet/commit/13b246cf894270695990b26abea9d85f7d223a07))
+
+### Fixes
+
+- **edit:** Guard dirty edits during navigation and exit (#44) ([dd3c9de](https://github.com/SageleafSystems/markdown-leaflet/commit/dd3c9de8050b2f30e9970508b9f14c255d6e4be8))
+- **nav:** Show Files when folder search starts from Recent (#47) ([c466966](https://github.com/SageleafSystems/markdown-leaflet/commit/c4669663f0a18986e92bcee40e56405576c41925))
+- **edit:** Let search and Find handle Escape first ([6fcd28f](https://github.com/SageleafSystems/markdown-leaflet/commit/6fcd28f7725e87df3435874d21414a7487f3d3d5))
+- **menu:** Contain keyboard shortcuts while menus are open (#50) ([1d0c31a](https://github.com/SageleafSystems/markdown-leaflet/commit/1d0c31a64f21374d63567f73f8f4e3475cca9e91))
 ## v0.1.0-alpha.7 - 2026-12-14
 
 ### Fixes
