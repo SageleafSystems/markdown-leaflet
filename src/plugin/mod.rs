@@ -5,7 +5,7 @@
 //! `app::view::document` is the only place that turns those into rendered `iced` elements.
 //!
 //! Plugins are statically registered (`PluginRegistry::with_builtins`), not dynamically loaded;
-//! see `docs/PLUGINS.md` for the architecture this module implements and what is deliberately
+//! see `docs/arch/PLUGINS.md` for the architecture this module implements and what is deliberately
 //! deferred (dynamic loading, source-preserving edits beyond a status change).
 
 pub mod document;

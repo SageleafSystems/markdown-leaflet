@@ -12,7 +12,5 @@ step: open either file directly in a browser.
   status bar) plus a right-click context menu anchored to a file row.
   Dark only, matching the reference screenshot.
 
-The token rationale and the finer visual details (bevels, the well vs.
-gutter distinction, translucency) are written up in
-`backlog doc view doc-002` — read that before porting any of this into
-`docs/DESIGN.md` or the app's real stylesheets.
+The token rationale and visual details are in
+[the design draft](../../../docs/drafts/DESIGN.md).

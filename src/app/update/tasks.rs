@@ -214,7 +214,7 @@ mod tests {
         assert!(!state.nav.write_in_flight);
         assert_eq!(state.save_status, Some(SaveStatus::Saved("a.md".into())));
         // The actual `fs::write` is exercised by `domain::document::save`'s own tests; `Task`s
-        // never run in a unit test (see `docs/ARCHITECTURE.md`), so here it's the in-memory
+        // never run in a unit test (see `docs/arch/ARCHITECTURE.md`), so here it's the in-memory
         // toggle and the `DocumentSaved` orchestration above that matter.
         assert!(doc_raw(&state).contains("[x]"));
         // TASK-041: a save that actually landed refreshes the git status footer.

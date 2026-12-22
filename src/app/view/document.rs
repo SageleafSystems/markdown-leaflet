@@ -189,7 +189,7 @@ pub(crate) fn render_markdown<'a>(
 /// (`Message::PluginStatusMenuRequested`/`PluginStatusSet`).
 ///
 /// Deliberately simpler than `render_markdown` otherwise: no find-in-document or text-selection
-/// integration yet (see `docs/PLUGINS.md`).
+/// integration yet (see `docs/arch/PLUGINS.md`).
 /// Splits `elements` on `LineBreak` into the lines `render_plugin_document` and
 /// `plugin_leaf_texts` both render/select one leaf per, each element paired with its own index
 /// into `elements` (what `Message::PluginStatusCycled`/`Document::cycle_plugin_status` key a

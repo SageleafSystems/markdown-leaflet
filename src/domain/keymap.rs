@@ -799,13 +799,14 @@ pub fn help_sections(mac: bool) -> Vec<(&'static str, Vec<String>)> {
         .collect()
 }
 
-/// docs/USAGE.md's quick-reference rows, in display order — a curated
+/// docs/man/USAGE.md's quick-reference rows, in display order — a curated
 /// subset of `defaults()` (the Help dialog shows everything). The drift
 /// test below checks these against the checked-in doc, so an edited
 /// chord that isn't also updated there fails the build.
 #[cfg(test)]
 fn usage_doc_rows() -> Vec<(&'static str, String)> {
-    let chord = |command| chord_for(command).expect("docs/USAGE.md command must have a binding");
+    let chord =
+        |command| chord_for(command).expect("docs/man/USAGE.md command must have a binding");
     vec![
         ("Open file", chord(Command::OpenFile).display_combined()),
         ("Open folder", chord(Command::OpenFolder).display_combined()),
@@ -1112,29 +1113,29 @@ mod tests {
     }
 
     /// Catches a chord changed in `defaults()` without updating
-    /// docs/USAGE.md's shortcut table (or vice versa). Only cell content
+    /// docs/man/USAGE.md's shortcut table (or vice versa). Only cell content
     /// is compared, not column padding.
     #[test]
     fn usage_doc_shortcut_table_matches_the_keymap() {
-        let usage_doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/USAGE.md"));
+        let usage_doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/man/USAGE.md"));
         let table_start = usage_doc
             .find("| Action")
-            .expect("docs/USAGE.md must have a shortcut table");
+            .expect("docs/man/USAGE.md must have a shortcut table");
         let mut lines = usage_doc[table_start..].lines().skip(2);
         for (action, shortcut) in usage_doc_rows() {
-            let line = lines
-                .next()
-                .unwrap_or_else(|| panic!("docs/USAGE.md table is missing a row for {action:?}"));
+            let line = lines.next().unwrap_or_else(|| {
+                panic!("docs/man/USAGE.md table is missing a row for {action:?}")
+            });
             let mut cells = line.trim_matches('|').split('|').map(str::trim);
             assert_eq!(
                 cells.next(),
                 Some(action),
-                "docs/USAGE.md's action text drifted from the keymap"
+                "docs/man/USAGE.md's action text drifted from the keymap"
             );
             assert_eq!(
                 cells.next(),
                 Some(shortcut.as_str()),
-                "docs/USAGE.md's shortcut drifted from the keymap for {action:?}"
+                "docs/man/USAGE.md's shortcut drifted from the keymap for {action:?}"
             );
         }
     }

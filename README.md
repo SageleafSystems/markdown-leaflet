@@ -8,8 +8,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/theme-light.png" alt="Markdown Leaflet light theme" width="49%">
-  <img src="docs/screenshots/theme-dark.png" alt="Markdown Leaflet dark theme" width="49%">
+  <img src="assets/screenshots/theme-light.png" alt="Markdown Leaflet light theme" width="49%">
+  <img src="assets/screenshots/theme-dark.png" alt="Markdown Leaflet dark theme" width="49%">
 </p>
 
 [![CI](https://github.com/SageleafSystems/markdown-leaflet/actions/workflows/ci.yml/badge.svg)](https://github.com/SageleafSystems/markdown-leaflet/actions/workflows/ci.yml)
@@ -73,7 +73,7 @@ Cargo installs the executable in `%USERPROFILE%\.cargo\bin` by default. Run `mar
 
 Run `cargo build --release --locked` from the checkout. The executable is `target/release/markdown-leaflet` on macOS and Linux, and `target\release\markdown-leaflet.exe` on Windows. To build and open a file or folder in one step, run `cargo run --locked -- path/to/notes`.
 
-See [Installing](docs/INSTALLING.md) for command-line options, uninstall instructions for the launcher script, and release packages.
+See [Installing](docs/man/INSTALLING.md) for command-line options, uninstall instructions for the launcher script, and release packages.
 
 ## Features
 
@@ -92,16 +92,16 @@ See [Installing](docs/INSTALLING.md) for command-line options, uninstall instruc
 
 ## Documentation
 
-- [Usage](docs/USAGE.md) — keyboard shortcuts, text selection, and other behavior.
-- [Configuration](docs/CONFIGURATION.md) — `config.toml`, themes, and folder scan rules.
-- [Architecture](docs/ARCHITECTURE.md) — how the code is put together.
+- [Usage](docs/man/USAGE.md) — keyboard shortcuts, text selection, and other behavior.
+- [Interface canon](docs/canon/README.md) — product interface rules; the longer [design draft](docs/drafts/DESIGN.md) remains under review.
+- [Architecture](docs/arch/ARCHITECTURE.md) — how the code is put together.
 - [Contributing](CONTRIBUTING.md) — development workflow, checks, and how tasks are tracked (Backlog.md).
 - [Security](SECURITY.md) — how to report a vulnerability.
 
 ## Project status
 
 - CI checks formatting, Clippy, tests, and source builds on Linux and macOS.
-- The app reads local Markdown files and opens links through the OS; it does not edit documents.
+- The app reads local Markdown files, opens links through the OS, and supports lightweight editing of `.md` and `.txt` files.
 - Folder search scans the in-memory file list per query, which may slow down in very large trees.
 
 The [logo and app icon](assets/brand/README.md) are available as SVG and PNG, with editable VectorCraft source files.

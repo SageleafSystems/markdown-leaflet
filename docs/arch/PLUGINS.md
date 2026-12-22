@@ -46,7 +46,7 @@ plugin has no notion of status at all), which is also the default, so a plugin t
 only `parse` needs to override nothing.
 
 A plugin that needs a different kind of interaction (not a status cycle) extends this trait with
-another method in the same style, rather than introducing a second trait — `docs/PLUGINS.md`'s
+another method in the same style, rather than introducing a second trait — `docs/arch/PLUGINS.md`'s
 job is to keep that extension point in one place as it grows, not to predict its final shape.
 
 Error handling: `parse` never fails outright (no `Result`). Anything the parser cannot make

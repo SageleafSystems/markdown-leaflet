@@ -50,7 +50,7 @@ pub(crate) fn menu_row<'a>(
 /// A menu row whose leading column shows an icon instead of a check mark. With `info`, an (i)
 /// icon ends the row and hovering it shows the text, which says why the row is disabled.
 /// `destructive` rows (e.g. Move to Trash) stay color-only — `danger` text/icon over a
-/// `danger`-tinted hover, never the raised-chip highlight other rows get (doc-002, TASK-047 AC5).
+/// `danger`-tinted hover, never the raised-chip highlight other rows get (design draft, TASK-047 AC5).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn menu_row_with_info<'a>(
     label: &str,

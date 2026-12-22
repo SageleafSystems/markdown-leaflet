@@ -30,7 +30,7 @@ cargo run --locked -- path/to/notes/readme.md
 | `--no-file-log` | Disables persistent file logging |
 | `--quiet` | Suppresses non-error terminal output |
 | `--show-log-path` | Prints the log directory and exits |
-| `--theme <name>` | Uses `system`, `slate`, `harbor`, `nightfall`, `linen` or `paper` for this run only; nothing is saved |
+| `--theme <name>` | Uses `system`, `light` or `dark` for this run only; nothing is saved |
 | `--config-path` | Prints the config file's path |
 
 Logs always go to a rotating file (daily, 7 days retained) under the platform's log directory
@@ -70,7 +70,7 @@ Put the chosen `bin/` directory on your `PATH` to launch `markdown-leaflet` by n
 
 ## Linux packages
 
-`scripts/bundle-linux.sh` builds a portable AppImage; `scripts/bundle-linux-deb.sh` and `scripts/bundle-linux-rpm.sh` build `.deb`/`.rpm` packages (the latter two need `cargo-deb`/`cargo-generate-rpm` on `PATH`). CI builds and verifies all three on every push — see `docs/CI_ROADMAP.md`.
+`scripts/bundle-linux.sh` builds a portable AppImage; `scripts/bundle-linux-deb.sh` and `scripts/bundle-linux-rpm.sh` build `.deb`/`.rpm` packages (the latter two need `cargo-deb`/`cargo-generate-rpm` on `PATH`). CI builds and verifies all three on every push.
 
 ## Windows portable download
 

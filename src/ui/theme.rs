@@ -753,7 +753,7 @@ pub fn tooltip_panel(appearance: Appearance) -> container::Style {
 /// The menu popup's corner radius.
 pub const MENU_POPUP_RADIUS: f32 = 8.0;
 
-/// How opaque the menu popup surface is (TASK-047 — doc-002 calls for a glass
+/// How opaque the menu popup surface is (TASK-047 — the design draft calls for a glass
 /// panel over a real `backdrop-filter: blur()`; iced 0.14 has no backdrop-blur
 /// primitive, only `Shadow::blur_radius` for drop shadows, so this alpha is the
 /// achievable subset of that effect: the popup blends with whatever is drawn
@@ -828,7 +828,7 @@ fn menu_chip(appearance: Appearance) -> button::Style {
 /// A hovered or pressed destructive row (e.g. Move to Trash): color only —
 /// `danger` text/icon over a `danger`-tinted flat fill — never the raised
 /// chip, so a destructive row stays distinguished by color alone and never
-/// gains the extra border or weight a selection chip carries (doc-002, AC5).
+/// gains the extra border or weight a selection chip carries (design draft, AC5).
 pub fn menu_item_destructive(
     appearance: Appearance,
 ) -> impl Fn(&iced::Theme, button::Status) -> button::Style {

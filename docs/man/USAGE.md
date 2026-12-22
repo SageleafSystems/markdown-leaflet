@@ -46,4 +46,4 @@
 
 The app menu includes About and Quit; File has open, recent, and close actions; View has panel and appearance controls; Help lists shortcuts. macOS uses the native menu bar, while other platforms show these menus in the window.
 
-See [Configuration](CONFIGURATION.md) for `config.toml`, themes, and folder scan rules.
+Use `--config-path` to locate `config.toml`.

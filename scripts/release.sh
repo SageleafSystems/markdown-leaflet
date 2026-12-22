@@ -16,7 +16,7 @@
 # Does not build artifacts itself: pushing the tag to github triggers
 # .github/workflows/release.yml, which builds the AppImage/.deb/.rpm/.dmg on
 # GitHub-hosted runners and publishes the GitHub release with them attached.
-# See docs/CI_ROADMAP.md.
+# See the CI workflow for release verification.
 set -euo pipefail
 
 source_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
