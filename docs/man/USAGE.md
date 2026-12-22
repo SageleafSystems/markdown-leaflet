@@ -49,4 +49,6 @@
 
 The app menu includes About and Quit; File has open, recent, and close actions; View has panel and appearance controls; Help lists shortcuts. macOS uses the native menu bar, while other platforms show these menus in the window.
 
+While an in-window menu is open, Escape closes it. Navigation and editing shortcuts wait until the menu closes. Global shortcuts, including Open file, Open folder, Quit, panel controls, and Show keyboard shortcuts, remain available.
+
 Use `--config-path` to locate `config.toml`.

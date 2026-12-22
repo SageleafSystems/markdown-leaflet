@@ -156,6 +156,7 @@ pub enum KeyName {
     PageDown,
     F2,
     F11,
+    Insert,
     Delete,
     Backspace,
 }
@@ -270,6 +271,7 @@ impl Chord {
             KeyName::PageDown => "Page Down".to_string(),
             KeyName::F2 => "F2".to_string(),
             KeyName::F11 => "F11".to_string(),
+            KeyName::Insert => "Insert".to_string(),
             KeyName::Delete => "Delete".to_string(),
             KeyName::Backspace => {
                 if mac {
@@ -634,6 +636,16 @@ pub fn defaults() -> &'static [Binding] {
         binding(
             Copy,
             Chord::primary(Char('c')),
+            View,
+            Group::Navigation,
+            "Copy selected text",
+        ),
+        // The legacy X11/Windows copy chord (issue predates this table): always the literal
+        // Ctrl key, bound the same as Ctrl+C so menu/dialog/search containment comes from
+        // `Scope` instead of a hand-rolled guard at the call site.
+        binding(
+            Copy,
+            Chord::primary(Insert),
             View,
             Group::Navigation,
             "Copy selected text",
@@ -1106,6 +1118,25 @@ mod tests {
             resolve(&scopes, Chord::primary(KeyName::PageDown)),
             Some(Command::CycleRightTab)
         );
+    }
+
+    #[test]
+    fn ctrl_insert_aliases_copy_and_is_contained_like_any_other_view_binding() {
+        let ctrl_insert = Chord::primary(KeyName::Insert);
+        assert_eq!(
+            resolve(&[Scope::View, Scope::Global], ctrl_insert),
+            Some(Command::Copy),
+            "Ctrl+Insert must resolve the same as Ctrl+C"
+        );
+        // Ctrl+C is still the first (and thus displayed/tooltip) binding for Copy.
+        assert_eq!(
+            chord_for(Command::Copy),
+            Some(Chord::primary(KeyName::Char('c')))
+        );
+        // A table-driven binding is contained by scope like any other: no special-cased
+        // `menu_open()` guard needed at the call site.
+        assert_eq!(resolve(&[Scope::Menu, Scope::Global], ctrl_insert), None);
+        assert_eq!(resolve(&[Scope::Dialog], ctrl_insert), None);
     }
 
     #[test]

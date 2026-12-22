@@ -31,6 +31,7 @@ fn chord_from(key: &iced::keyboard::Key, modifiers: iced::keyboard::Modifiers) -
         Key::Named(Named::PageDown) => KeyName::PageDown,
         Key::Named(Named::F2) => KeyName::F2,
         Key::Named(Named::F11) => KeyName::F11,
+        Key::Named(Named::Insert) => KeyName::Insert,
         Key::Named(Named::Delete) => KeyName::Delete,
         Key::Named(Named::Backspace) => KeyName::Backspace,
         _ => return None,
@@ -47,20 +48,6 @@ impl State {
     pub(crate) fn update_keyboard(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::KeyPressed(key, modifiers, captured) => {
-                // Ctrl+Insert for copy doesn't fit the primary/shift/alt chord shape
-                // (it's always the literal Ctrl key, not ⌘ on macOS), so it stays a
-                // small special case rather than growing the schema for one binding.
-                if !captured
-                    && modifiers.control()
-                    && matches!(
-                        key.as_ref(),
-                        iced::keyboard::Key::Named(iced::keyboard::key::Named::Insert)
-                    )
-                    && self.selected_text().is_some()
-                {
-                    return self.update(Message::CopySelection);
-                }
-
                 // A draft being named owns the keyboard: Escape discards it, and only Global
                 // bindings (quit, open…) still act, so arrows and Tab stay in the field.
                 let drafting = self.nav.draft.is_some();
@@ -74,17 +61,14 @@ impl State {
                 }
                 // The focused text editor captures Escape itself (to unfocus), so it never
                 // reaches here as an uncaptured key the keymap could resolve; check for it
-                // directly, the same way the draft above does. Let any active surface
-                // above the editor handle Escape first.
-                if self.editing
-                    && self.menus.dialog.is_none()
-                    && !self.menu_open()
-                    && !self.search_focused
-                    && !self.find.visible
-                    && matches!(
-                        key.as_ref(),
-                        iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
-                    )
+                // directly, the same way the draft above does. Rather than repeat
+                // `input_scopes`'s dialog/menu/search/find ordering by hand (it kept drifting
+                // out of sync as new overlapping surfaces were added), ask it directly: Edit is
+                // innermost only when nothing above it claims the keyboard first.
+                if matches!(
+                    key.as_ref(),
+                    iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
+                ) && self.input_scopes().first() == Some(&Scope::Edit)
                 {
                     return self.update(Message::ExitEdit);
                 }
@@ -110,9 +94,7 @@ impl State {
     /// The file or folder the nav highlights, for F2 and Delete; nothing while a menu or dialog
     /// is up, which owns the keyboard.
     fn keyboard_nav_target(&self) -> Option<std::path::PathBuf> {
-        if self.menus.dialog.is_some()
-            || self.menus.context.is_some()
-            || !self.left_tab_visible(LeftTab::Files)
+        if self.menus.dialog.is_some() || self.menu_open() || !self.left_tab_visible(LeftTab::Files)
         {
             return None;
         }
@@ -624,6 +606,68 @@ mod tests {
         assert!(state.selection.is_none());
     }
 
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn app_and_recent_menus_contain_navigation_until_escape() {
+        use crate::app::AppMenu;
+
+        for recent_open in [false, true] {
+            let mut state = browsing_with_recents();
+            let cursor = state.nav.cursor.clone();
+            let _ = state.update(Message::ToggleMenu(AppMenu::File));
+            if recent_open {
+                let _ = state.update(Message::OpenRecentMenu);
+            }
+            for key in [
+                Named::ArrowDown,
+                Named::ArrowUp,
+                Named::Enter,
+                Named::F2,
+                Named::Delete,
+            ] {
+                press(&mut state, Key::Named(key), Modifiers::empty(), false);
+            }
+            assert_eq!(state.nav.cursor, cursor);
+            assert!(state.edit.is_none());
+            assert!(state.menus.dialog.is_none());
+
+            press(
+                &mut state,
+                Key::Named(Named::Escape),
+                Modifiers::empty(),
+                false,
+            );
+            assert!(!state.menu_open());
+            press(
+                &mut state,
+                Key::Named(Named::ArrowDown),
+                Modifiers::empty(),
+                false,
+            );
+            assert_ne!(state.nav.cursor, cursor);
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn global_shortcuts_remain_available_with_a_menu_open() {
+        use crate::app::AppMenu;
+
+        let mut state = browsing();
+        let _ = state.update(Message::ToggleMenu(AppMenu::File));
+        assert!(state.menu_open());
+        press(
+            &mut state,
+            Key::Character("/".into()),
+            Modifiers::CTRL,
+            false,
+        );
+        assert!(matches!(
+            state.menus.dialog,
+            Some(crate::app::Dialog::Shortcuts)
+        ));
+    }
+
     #[test]
     fn shift_click_extends_from_the_anchor_in_either_direction() {
         let mut state = with_text();
@@ -906,6 +950,27 @@ mod tests {
         ));
         assert!(state.editing && state.edit.as_ref().unwrap().is_dirty());
         (state, dir)
+    }
+
+    /// An open menu outranks the editor for Escape too, same as search and Find — covering the
+    /// combination the `input_scopes().first()` refactor must still get right.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn escape_closes_a_menu_before_leaving_the_editor() {
+        use crate::app::AppMenu;
+
+        let (mut state, _dir) = editing_document();
+        let _ = state.update(Message::ToggleMenu(AppMenu::File));
+        assert!(state.menu_open());
+
+        press(
+            &mut state,
+            Key::Named(Named::Escape),
+            Modifiers::empty(),
+            false,
+        );
+        assert!(!state.menu_open());
+        assert!(state.editing, "Escape closed the menu, not the editor");
     }
 
     #[test]
