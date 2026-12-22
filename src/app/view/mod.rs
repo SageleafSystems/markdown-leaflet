@@ -209,6 +209,22 @@ impl State {
                 key(Command::ExitEdit)
             );
         }
+        if self.fullscreen {
+            return format!(
+                "{} Exit full screen · ↑↓ Scroll line · PgUp/PgDn Scroll page",
+                key(Command::ToggleFullscreen)
+            );
+        }
+        let navigation = "↑↓ Select · ←→ Folders · PgUp/Dn Tabs";
+        let navigation = if self.viewport.width < 950.0 {
+            navigation.to_string()
+        } else {
+            let primary_key = if mac { "⌘" } else { "Ctrl+" };
+            format!("{navigation} · {primary_key}↑↓ Scroll line · {primary_key}PgUp/Dn Scroll page")
+        };
+        if self.viewport.width < 1600.0 {
+            return format!("{} Edit · {navigation}", key(Command::StartEdit));
+        }
         let panel_action = if self.reading_layout.is_some() {
             "Restore panels"
         } else if !self.gutters.sidebar_visible
@@ -219,18 +235,13 @@ impl State {
         } else {
             "Hide panels"
         };
-        let primary = format!(
-            "{} Edit · {} {} · {} Full screen",
+        format!(
+            "{} Edit · {} {} · {} Full screen · {navigation}",
             key(Command::StartEdit),
             key(Command::ToggleReadingLayout),
             panel_action,
             key(Command::ToggleFullscreen)
-        );
-        if self.viewport.width < 950.0 {
-            primary
-        } else {
-            format!("{primary} · {} Find", key(Command::FindInDocument))
-        }
+        )
     }
 
     /// A small warning glyph with a tooltip explaining why, shown in the footer's status area
