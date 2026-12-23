@@ -2,6 +2,11 @@
 
 All notable changes to this project are listed here, generated from the git log.
 
+## v0.1.0-alpha.10 - 2026-12-23
+
+### Features
+
+- **nav:** Keep the sidebar view on Recent picks, show the workspace path (#56) ([16ed8da](https://github.com/SageleafSystems/markdown-leaflet/commit/16ed8da002b9f280d22c0175c9a8d79bb992dce5))
 ## v0.1.0-alpha.9 - 2026-12-23
 
 ### Features
