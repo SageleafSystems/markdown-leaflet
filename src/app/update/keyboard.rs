@@ -431,7 +431,10 @@ mod tests {
             Modifiers::empty(),
             false,
         );
-        assert_eq!(state.menus.dialog, Some(crate::app::Dialog::SwitchWorkspace));
+        assert_eq!(
+            state.menus.dialog,
+            Some(crate::app::Dialog::SwitchWorkspace)
+        );
         assert_eq!(state.nav.opening, None);
         // Switch is the default button, so a second Enter completes it (D7).
         press(

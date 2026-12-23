@@ -78,7 +78,9 @@ impl OpenRequest {
     /// another workspace must land back in the folder it came from, tree and all (F3).
     pub fn from_recent(item: &recent::RecentItem) -> Self {
         match item.kind {
-            recent::RecentKind::File => Self::folder(item.workspace_root(), Some(item.path.clone())),
+            recent::RecentKind::File => {
+                Self::folder(item.workspace_root(), Some(item.path.clone()))
+            }
             recent::RecentKind::Folder => Self::folder(item.path.clone(), item.selected.clone()),
         }
     }

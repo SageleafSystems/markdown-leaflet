@@ -109,8 +109,7 @@ impl State {
                 text("OTHER WORKSPACES")
                     .size(chrome_size(11.0))
                     .color(theme::colors(self.appearance).text_muted),
-                scrollable(list)
-                    .height(Length::Fixed(spacing::list::RECENT_FOOTER_MAX_HEIGHT)),
+                scrollable(list).height(Length::Fixed(spacing::list::RECENT_FOOTER_MAX_HEIGHT)),
             ]
             .spacing(spacing::list::ROW_GAP)
             .into(),

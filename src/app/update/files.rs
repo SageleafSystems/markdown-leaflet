@@ -10,8 +10,8 @@ use crate::domain::links::{local_markdown_target, may_open_externally};
 use crate::domain::recent::{self, RecentItem, RecentKind};
 use crate::domain::walk::collect_markdown_files;
 use crate::domain::workspace::{OpenRequest, Workspace, include_selected};
-use crate::gutter::motion::{Easing, Tween};
 use crate::gutter::LeftTab;
+use crate::gutter::motion::{Easing, Tween};
 use crate::platform::dialogs::{pick_file, pick_folder};
 use crate::ui::nav_scroll::RevealCursor;
 use iced::Task;
@@ -407,7 +407,10 @@ impl State {
                     return close;
                 };
                 self.nav.recent_cursor = Some(item.path.clone());
-                Task::batch([close, self.open_workspace_guarded(OpenRequest::from_recent(&item))])
+                Task::batch([
+                    close,
+                    self.open_workspace_guarded(OpenRequest::from_recent(&item)),
+                ])
             }
             Message::CancelSwitchWorkspace => {
                 self.nav.pending_switch_workspace = None;
@@ -1039,9 +1042,14 @@ mod tests {
         let _ = state.update(Message::FileSelected(dir.join("b.md")));
         let doc = Document::open(dir.join("b.md")).unwrap();
         let _ = state.document_loaded(state.nav.load_generation, LoadedDocument::ready(Ok(doc)));
-        assert!(state.recents.iter().any(|item| item.kind == RecentKind::File
-            && item.path == dir.join("b.md")
-            && item.root.as_deref() == Some(dir.path())));
+        assert!(
+            state
+                .recents
+                .iter()
+                .any(|item| item.kind == RecentKind::File
+                    && item.path == dir.join("b.md")
+                    && item.root.as_deref() == Some(dir.path()))
+        );
     }
 
     #[test]
@@ -1052,7 +1060,10 @@ mod tests {
         let _ = state.update(Message::ActivateRecent(item));
         assert_eq!(state.gutters.left_tab, LeftTab::Files);
         assert!(state.menus.dialog.is_none());
-        assert_eq!(state.nav.cursor.as_deref(), Some(dir.join("b.md").as_path()));
+        assert_eq!(
+            state.nav.cursor.as_deref(),
+            Some(dir.join("b.md").as_path())
+        );
         match &state.mode {
             Mode::Folder { root, .. } => assert_eq!(root, &dir.to_path_buf()),
             Mode::Welcome => panic!("still in folder mode"),
@@ -1073,7 +1084,11 @@ mod tests {
         assert_eq!(state.gutters.left_tab, LeftTab::Files);
         assert_eq!(state.nav.cursor.as_deref(), Some(dir.join("sub").as_path()));
         assert!(state.nav.expanded.contains(&dir.join("sub")));
-        assert_eq!(selected_of(&state), None, "the folder's stats show, not a document");
+        assert_eq!(
+            selected_of(&state),
+            None,
+            "the folder's stats show, not a document"
+        );
     }
 
     #[test]

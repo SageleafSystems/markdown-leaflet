@@ -175,7 +175,10 @@ pub fn group<'a>(
 /// keyboard Up/Down walks, so it never drifts from what the panel actually shows (STORY-069 F7).
 /// On the Welcome screen (`current_root: None`), that's `items` itself, capped like the current
 /// workspace's own group.
-pub fn grouped_order<'a>(items: &'a [RecentItem], current_root: Option<&Path>) -> Vec<&'a RecentItem> {
+pub fn grouped_order<'a>(
+    items: &'a [RecentItem],
+    current_root: Option<&Path>,
+) -> Vec<&'a RecentItem> {
     if current_root.is_none() {
         return items.iter().take(HERE_CAP).collect();
     }
@@ -325,7 +328,11 @@ mod tests {
         let real_canonical = std::fs::canonicalize(&*real).unwrap();
         let items = [item];
         let (here, elsewhere) = group(&items, Some(&real_canonical));
-        assert_eq!(here.len(), 1, "the symlinked file is recognized as inside the real root");
+        assert_eq!(
+            here.len(),
+            1,
+            "the symlinked file is recognized as inside the real root"
+        );
         assert!(elsewhere.is_empty());
     }
 
