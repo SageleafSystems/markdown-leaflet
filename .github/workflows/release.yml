@@ -13,6 +13,12 @@ jobs:
     with:
       upload-artifacts: true
 
+  bundle-macos:
+    uses: ./.github/workflows/bundle-macos.yml
+    with:
+      upload-artifacts: true
+
+  # Must not need bundle-macos: macOS runners are often unavailable. attach-macos adds those later.
   publish:
     needs: bundle
     runs-on: ubuntu-latest
@@ -25,12 +31,14 @@ jobs:
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
         with:
           path: dist
-          pattern: release-*
+          pattern: release-{linux,windows}*
           merge-multiple: true
       - name: Install git-cliff
         run: cargo install git-cliff --locked
       - name: Render this version's changelog section
-        run: git cliff --latest --strip all -o notes.md
+        run: |
+          git cliff --latest --strip all -o notes.md
+          printf '\n_macOS disk images are attached separately and may appear later._\n' >>notes.md
       - name: Create the release and attach artifacts
         env:
           GH_TOKEN: ${{ github.token }}
@@ -43,3 +51,30 @@ jobs:
             --notes-file notes.md \
             "${prerelease_flag[@]}" \
             dist/*
+
+  # Runs even if one architecture failed, so the other still ships. "Re-run failed jobs" retries
+  # the missing build and then this job.
+  attach-macos:
+    needs: [publish, bundle-macos]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          path: dist
+          pattern: release-macos-*
+          merge-multiple: true
+      - name: Attach whichever disk images were built
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          shopt -s nullglob
+          files=(dist/*)
+          if ((${#files[@]} == 0)); then
+            echo "::warning::No macOS disk images were built."
+            exit 0
+          fi
+          gh release upload "$TAG" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"

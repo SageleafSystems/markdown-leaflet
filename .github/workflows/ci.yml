@@ -87,6 +87,9 @@ jobs:
   bundle:
     uses: ./.github/workflows/bundle.yml
 
+  bundle-macos:
+    uses: ./.github/workflows/bundle-macos.yml
+
   docs:
     runs-on: ubuntu-latest
     env:

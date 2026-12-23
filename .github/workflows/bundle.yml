@@ -60,39 +60,6 @@ jobs:
             target/windows/*.zip.sha256
           if-no-files-found: error
 
-  bundle-macos:
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [aarch64-apple-darwin, x86_64-apple-darwin]
-    runs-on: macos-latest
-    env:
-      TARGET: ${{ matrix.target }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install Rust toolchain
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup target add "$TARGET"
-          rustup default stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Build and verify the app bundle and disk image
-        run: scripts/bundle-macos.sh dmg
-      - name: Checksum the disk image
-        if: inputs.upload-artifacts
-        run: |
-          cd target/macos
-          dmg=$(ls ./*.dmg)
-          shasum -a 256 "$dmg" > "$dmg.sha256"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: inputs.upload-artifacts
-        with:
-          name: release-macos-${{ matrix.target }}
-          path: |
-            target/macos/*.dmg
-            target/macos/*.dmg.sha256
-          if-no-files-found: error
-
   bundle-linux:
     runs-on: ubuntu-latest
     steps:

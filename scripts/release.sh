@@ -14,8 +14,8 @@
 #   scripts/release.sh patch --write --yes # skip the push confirmation
 #
 # Does not build artifacts itself: pushing the tag to github triggers
-# .github/workflows/release.yml, which builds the AppImage/.deb/.rpm/.dmg on
-# GitHub-hosted runners and publishes the GitHub release with them attached.
+# .github/workflows/release.yml, which builds on GitHub-hosted runners, publishes
+# the GitHub release with the Windows and Linux packages, then attaches the .dmgs.
 # See the CI workflow for release verification.
 set -euo pipefail
 
@@ -194,5 +194,5 @@ fi
 git push origin main "$new_tag"
 printf 'Pushed %s to origin.\n' "$new_tag"
 printf 'The tag push to github triggers the release workflow: it builds the\n'
-printf 'AppImage/.deb/.rpm/.dmg and publishes the GitHub release with them attached.\n'
+printf 'Windows/Linux packages, publishes the GitHub release, then attaches the .dmgs.\n'
 printf 'Watch it with: gh run list --workflow=release.yml\n'

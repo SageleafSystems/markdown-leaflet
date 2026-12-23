@@ -190,10 +190,20 @@ if [[ $action == dmg ]]; then
   cp -R "$app" "$stage/"
   ln -s /Applications "$stage/Applications"
   rm -f "$dmg"
-  hdiutil create -quiet -volname "$app_title" -srcfolder "$stage" -ov -format UDZO "$dmg"
+  # Fails intermittently on CI runners, so retry.
+  attempt=1
+  until hdiutil create -volname "$app_title" -srcfolder "$stage" -ov -format UDZO "$dmg"; do
+    if ((attempt == 3)); then
+      printf 'hdiutil create failed %s times.\n' "$attempt" >&2
+      exit 1
+    fi
+    printf 'hdiutil create failed (attempt %s); retrying.\n' "$attempt" >&2
+    attempt=$((attempt + 1))
+    sleep 10
+  done
   if [[ $identity != - ]]; then
     codesign --force --sign "$identity" --timestamp "$dmg"
   fi
-  hdiutil verify -quiet "$dmg"
+  hdiutil verify "$dmg"
   printf 'Disk image: %s\n' "$dmg"
 fi
