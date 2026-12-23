@@ -147,6 +147,9 @@ pub(crate) enum Message {
     FolderPoll,
     /// The nav menu's "Show Text Files" row: list `.txt` files alongside Markdown, or stop.
     ToggleShowTextFiles,
+    /// The nav menu's "Show Images" row (STORY-054): list image files alongside Markdown, or
+    /// stop.
+    ToggleShowImages,
     FolderScanned(PathBuf, Vec<PathBuf>, std::time::Duration),
     /// A folder or file finished opening in the background. The number identifies the request, so
     /// a slower earlier open cannot replace a newer one.
@@ -212,6 +215,16 @@ pub(crate) enum Message {
     ReloadImage(ImageTarget),
     /// A right-click's "Reload All Images" was chosen: every image of the open document.
     ReloadAllImages,
+    /// A nav-selected image finished decoding (or failed) for the dedicated preview pane
+    /// (STORY-054); the path guards a stale result against a selection that moved on.
+    ImagePreviewLoaded(PathBuf, Result<Loaded, String>),
+    /// A nav row's thumbnail finished decoding (or failed) (STORY-054); the time guards a
+    /// stale result against a file that changed since its decode began.
+    ThumbnailLoaded(
+        PathBuf,
+        Option<std::time::SystemTime>,
+        Result<Loaded, String>,
+    ),
     /// Back in the session history.
     HistoryBack,
     /// Forward in the session history.

@@ -29,6 +29,7 @@ mod notifications;
 mod print;
 mod selection;
 mod tasks;
+mod thumbnails;
 
 impl State {
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
@@ -76,7 +77,9 @@ impl State {
             Message::FileOpened(..) => self.update_files(message),
             Message::FolderOpened(..) => self.update_files(message),
             Message::FileDropped(..) => self.update_files(message),
-            Message::FolderPoll | Message::ToggleShowTextFiles => self.update_files(message),
+            Message::FolderPoll | Message::ToggleShowTextFiles | Message::ToggleShowImages => {
+                self.update_files(message)
+            }
             Message::FolderScanned(..) | Message::WorkspaceOpened(..) => self.update_files(message),
             Message::FileSelected(..) => self.update_files(message),
             Message::FileDoubleClicked(..) => self.update_files(message),
@@ -115,6 +118,8 @@ impl State {
             Message::CopyImageUrl(..) => self.update_images(message),
             Message::ReloadImage(..) => self.update_images(message),
             Message::ReloadAllImages => self.update_images(message),
+            Message::ImagePreviewLoaded(..) => self.update_images(message),
+            Message::ThumbnailLoaded(..) => self.update_thumbnails(message),
             Message::ContextImagePressed(..) => self.update_context_menu(message),
             Message::HistoryBack => self.update_history(message),
             Message::HistoryForward => self.update_history(message),

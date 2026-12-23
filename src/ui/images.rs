@@ -33,6 +33,22 @@ pub enum Loaded {
     Svg(svg::Handle),
 }
 
+/// The image a nav selection previews (STORY-054): decoded off the UI thread through the same
+/// `domain::images::decode` pipeline an open document's embedded images use, but tracked here
+/// on its own since it isn't part of any document — a nav row names a file, not a `Document`.
+#[derive(Debug, Clone)]
+pub struct ImagePreview {
+    pub path: PathBuf,
+    pub state: ImagePreviewState,
+}
+
+#[derive(Debug, Clone)]
+pub enum ImagePreviewState {
+    Loading,
+    Ready(Loaded),
+    Failed(String),
+}
+
 /// What the preview shows for one image.
 #[derive(Debug, Clone)]
 pub enum Slot {

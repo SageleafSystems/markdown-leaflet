@@ -11,6 +11,7 @@ use crate::domain::minimap::{Block, Geometry};
 use crate::domain::recent;
 use crate::domain::recent::{RecentItem, RecentKind};
 use crate::domain::selection::{BlockId, Selection};
+use crate::domain::walk::is_image_path;
 use crate::domain::workspace::{OpenError, OpenRequest, SelectionIssue, Workspace};
 use crate::gutter::motion::{Eased, Tween};
 use crate::gutter::{GutterSide, GutterState, LeftTab};
@@ -210,6 +211,13 @@ pub(crate) struct State {
     pub(crate) focused: Option<usize>,
     /// The local images of the open document and their load states.
     pub(crate) images: ImageStore,
+    /// The image a nav row selected, shown in a dedicated read-only pane instead of being
+    /// opened as a document (STORY-054). `None` when the nav selection is a document, or
+    /// nothing at all.
+    pub(crate) image_preview: Option<crate::ui::images::ImagePreview>,
+    /// Nav-row thumbnails for the current folder's image files, decoded off the UI thread and
+    /// bounded to a few concurrent decodes (STORY-054).
+    pub(crate) thumbnails: crate::ui::thumbnails::ThumbnailStore,
     /// Footer's checkbox-save status: task-list write in flight, just finished, or failed
     /// (#68). Cleared on document change (no stale message from a previous file); otherwise
     /// only replaced by the next save event, so an error stays visible until superseded.
@@ -651,6 +659,8 @@ impl State {
             focus_targets: Vec::new(),
             focused: None,
             images: ImageStore::default(),
+            image_preview: None,
+            thumbnails: crate::ui::thumbnails::ThumbnailStore::default(),
             save_status: None,
             document_view: DocumentView::default(),
             notifications: Vec::new(),
@@ -794,6 +804,8 @@ impl State {
             focus_targets: Vec::new(),
             focused: None,
             images: ImageStore::default(),
+            image_preview: None,
+            thumbnails: crate::ui::thumbnails::ThumbnailStore::default(),
             save_status: None,
             document_view: DocumentView::default(),
             notifications: Vec::new(),
@@ -1017,6 +1029,11 @@ impl State {
             expand_file_ancestors(&root, doc, &mut self.nav.expanded);
         }
         self.remember(RecentKind::Folder, root.clone(), selected_path.clone());
+        let image_files: Vec<PathBuf> = files
+            .iter()
+            .filter(|path| is_image_path(path))
+            .cloned()
+            .collect();
         self.mode = Mode::Folder {
             root,
             files,
@@ -1027,6 +1044,9 @@ impl State {
         self.edit = None;
         self.editing = false;
         self.edit_border.snap_to(0.0);
+        // ...and any nav image preview (STORY-054): it would otherwise keep showing a file
+        // from the folder just left.
+        self.image_preview = None;
         match view {
             // Worth seeing in the Files tree, even when Recent (or nothing) was showing.
             ViewPolicy::ShowFiles => {
@@ -1055,7 +1075,10 @@ impl State {
         self.git = None;
         self.git_op_in_flight = None;
         self.git_refresh_pending = false;
-        self.refresh_git_status()
+        Task::batch([
+            self.refresh_git_status(),
+            self.start_thumbnails(image_files),
+        ])
     }
 
     /// Where each panel sits at the current window width.

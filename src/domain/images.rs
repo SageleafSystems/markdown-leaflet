@@ -212,6 +212,64 @@ pub fn decode_bytes(bytes: &[u8], is_svg: bool) -> Result<Decoded, ImageError> {
     })
 }
 
+/// Side length a nav thumbnail is decoded down to (STORY-054). A nav row's icon slot is much
+/// smaller than this, but the headroom avoids visible upscaling blur on a `HiDPI` display.
+pub const THUMBNAIL_MAX_SIDE: u32 = 64;
+
+/// Decodes `path` for a nav row thumbnail: identical to [`decode`], except a raster image
+/// larger than [`THUMBNAIL_MAX_SIDE`] on its long side is downscaled before it ever reaches a
+/// GPU texture upload. A nav row shows a tiny icon, not the source resolution, so decoding (and
+/// uploading) the full-size pixels for every image in a folder would waste CPU, memory and GPU
+/// bandwidth for nothing the user can see. An SVG is left as source: iced's renderer rasterizes
+/// it at draw size already, which is cheap for an icon-sized draw.
+pub fn decode_thumbnail(path: &Path) -> Result<Decoded, ImageError> {
+    match decode(path)? {
+        Decoded::Raster {
+            width,
+            height,
+            rgba,
+        } => Ok(downscale(width, height, rgba, THUMBNAIL_MAX_SIDE)),
+        svg @ Decoded::Svg(_) => Ok(svg),
+    }
+}
+
+/// `rgba` (a `width`x`height` buffer `decode` just produced), shrunk so its longer side is at
+/// most `max_side`, aspect ratio kept, never enlarged. `decode` guarantees `rgba.len() ==
+/// width * height * 4`, so `from_raw` only returns `None` in a mismatch that cannot actually
+/// happen here; that branch still returns a (blank) thumbnail rather than panicking (S14).
+fn downscale(width: u32, height: u32, rgba: Vec<u8>, max_side: u32) -> Decoded {
+    if width.max(height) <= max_side {
+        return Decoded::Raster {
+            width,
+            height,
+            rgba,
+        };
+    }
+    let Some(buffer) = image::RgbaImage::from_raw(width, height, rgba) else {
+        return Decoded::Raster {
+            width: 0,
+            height: 0,
+            rgba: Vec::new(),
+        };
+    };
+    let scale = f64::from(max_side) / f64::from(width.max(height));
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let new_width = ((f64::from(width) * scale).round() as u32).max(1);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let new_height = ((f64::from(height) * scale).round() as u32).max(1);
+    let resized = image::imageops::resize(
+        &buffer,
+        new_width,
+        new_height,
+        image::imageops::FilterType::Triangle,
+    );
+    Decoded::Raster {
+        width: new_width,
+        height: new_height,
+        rgba: resized.into_raw(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,6 +357,38 @@ mod tests {
         }
         assert!(matches!(
             decode(&dir.0.join("s.svg")).unwrap(),
+            Decoded::Svg(_)
+        ));
+    }
+
+    #[test]
+    fn decode_thumbnail_downscales_a_large_raster_but_leaves_a_small_one_and_svgs_alone() {
+        let dir = Dir::new("thumbnail");
+        write_png(
+            &dir.0.join("big.png"),
+            THUMBNAIL_MAX_SIDE * 4,
+            THUMBNAIL_MAX_SIDE * 2,
+        );
+        write_png(&dir.0.join("small.png"), 8, 4);
+        fs::write(
+            dir.0.join("s.svg"),
+            "<svg xmlns='http://www.w3.org/2000/svg'/>",
+        )
+        .unwrap();
+        match decode_thumbnail(&dir.0.join("big.png")).unwrap() {
+            Decoded::Raster { width, height, .. } => {
+                assert!(width.max(height) <= THUMBNAIL_MAX_SIDE);
+                // Aspect ratio (2:1) kept.
+                assert_eq!(width, height * 2);
+            }
+            other @ Decoded::Svg(_) => panic!("expected raster, got {other:?}"),
+        }
+        match decode_thumbnail(&dir.0.join("small.png")).unwrap() {
+            Decoded::Raster { width, height, .. } => assert_eq!((width, height), (8, 4)),
+            other @ Decoded::Svg(_) => panic!("expected raster, got {other:?}"),
+        }
+        assert!(matches!(
+            decode_thumbnail(&dir.0.join("s.svg")).unwrap(),
             Decoded::Svg(_)
         ));
     }
