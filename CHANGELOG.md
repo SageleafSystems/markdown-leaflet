@@ -2,6 +2,16 @@
 
 All notable changes to this project are listed here, generated from the git log.
 
+## v0.1.0-alpha.9 - 2026-12-23
+
+### Features
+
+- **layout:** Open the window wide enough for both gutters (#53) ([8dffc65](https://github.com/SageleafSystems/markdown-leaflet/commit/8dffc65d1eb8097bbd75f233f8f2c72f9d8d3853))
+- **recent:** Group Recent by workspace, warn before switching, reveal in Files (#55) ([c56ed77](https://github.com/SageleafSystems/markdown-leaflet/commit/c56ed77674566957978f3848fdedf90ecf7b8089))
+
+### Fixes
+
+- **toolbar:** Cap focused search growth, elide the title instead (#54) ([51e2d73](https://github.com/SageleafSystems/markdown-leaflet/commit/51e2d73bd98a04ac79d2194f210e09f2233afbf5))
 ## v0.1.0-alpha.8 - 2026-12-22
 
 ### Features
@@ -18,11 +28,6 @@ All notable changes to this project are listed here, generated from the git log.
 - **menu:** Contain keyboard shortcuts while menus are open (#50) ([1d0c31a](https://github.com/SageleafSystems/markdown-leaflet/commit/1d0c31a64f21374d63567f73f8f4e3475cca9e91))
 ## v0.1.0-alpha.7 - 2026-12-14
 
-### Fixes
-
-- **release:** Clear cached Windows bundle output (#40) ([2346bd4](https://github.com/SageleafSystems/markdown-leaflet/commit/2346bd4bb0b1628a661b18bbaf70ddd6e54754f8))
-## v0.1.0-alpha.6 - 2026-12-14
-
 ### Features
 
 - **release:** Publish Windows executable archive (#37) ([aa5ad43](https://github.com/SageleafSystems/markdown-leaflet/commit/aa5ad43e4c14b3537836e657cd171f74abd360be))
@@ -31,6 +36,7 @@ All notable changes to this project are listed here, generated from the git log.
 
 - **release:** Preview Windows build changelog entry (#38) ([6410981](https://github.com/SageleafSystems/markdown-leaflet/commit/64109812f6104453dc5e0ae290b55e8792a5a03c))
 - **release:** Update Cargo version portably (#39) ([18222fa](https://github.com/SageleafSystems/markdown-leaflet/commit/18222fa524c9a5870968c0007d713d3d23647bb0))
+- **release:** Clear cached Windows bundle output (#40) ([2346bd4](https://github.com/SageleafSystems/markdown-leaflet/commit/2346bd4bb0b1628a661b18bbaf70ddd6e54754f8))
 ## v0.1.0-alpha.5 - 2026-12-13
 
 ### Features
