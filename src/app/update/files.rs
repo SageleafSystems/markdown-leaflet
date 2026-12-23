@@ -10,7 +10,7 @@ use crate::domain::document::DocumentKind;
 use crate::domain::folder::expand_file_ancestors;
 use crate::domain::links::{local_markdown_target, may_open_externally};
 use crate::domain::recent::{self, RecentItem, RecentKind};
-use crate::domain::walk::collect_markdown_files;
+use crate::domain::walk::{collect_markdown_files, is_image_path};
 use crate::domain::workspace::{OpenRequest, Workspace, include_selected};
 use crate::gutter::LeftTab;
 use crate::gutter::motion::{Easing, Tween};
@@ -29,6 +29,12 @@ const METRIC_FLASH_DURATION: Duration = Duration::from_millis(500);
 /// a quick flash rather than a fade-in-then-out, so the copy reads as instant feedback.
 fn metric_flash() -> Tween {
     Tween::new(1.0, 0.0, Instant::now(), METRIC_FLASH_DURATION, Easing::Out)
+}
+
+/// Whether `path` should preview as an image rather than open as a document (STORY-054): a
+/// plugin claims first say over any extension, the same order `Document::open` uses.
+fn previews_as_image(path: &std::path::Path) -> bool {
+    crate::plugin::default_registry().resolve(path).is_none() && is_image_path(path)
 }
 
 impl State {
@@ -175,6 +181,15 @@ impl State {
             ));
         }
         let files_changed = *files != scanned_files;
+        let new_image_files: Vec<PathBuf> = if files_changed {
+            scanned_files
+                .iter()
+                .filter(|path| is_image_path(path))
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
         if files_changed {
             tracing::debug!(context = "watcher", path = %scanned_root.display(), "folder contents changed externally");
             *files = scanned_files;
@@ -195,7 +210,10 @@ impl State {
         // this poll tick (TASK-041) -- e.g. another process committed, stashed, or switched
         // branches while this folder was open.
         if files_changed {
-            self.maybe_refresh_git_status()
+            Task::batch([
+                self.maybe_refresh_git_status(),
+                self.start_thumbnails(new_image_files),
+            ])
         } else {
             Task::none()
         }
@@ -283,6 +301,12 @@ impl State {
     /// `edit_after_load` in that case, so the double-click's "also start editing" intent is
     /// simply dropped rather than firing on whatever the user navigates to next.
     fn file_double_clicked(&mut self, path: PathBuf) -> Task<Message> {
+        if previews_as_image(&path) {
+            // Nothing extra to do on a double-click: the image already opened in the preview
+            // pane on the single click that selected it (STORY-054). "Edit on open" and a
+            // configured external editor are both for text documents.
+            return self.update(Message::FileSelected(path));
+        }
         if let Some(editor) = self.config.default_editor_choice() {
             let (name, command) = (editor.name, editor.command);
             if let Err(err) = self.opener.open_with(&path, command) {
@@ -485,6 +509,22 @@ impl State {
                 self.nav.scan_in_flight = false;
                 self.folder_poll()
             }
+            Message::ToggleShowImages => {
+                let shown = !self.config.files.show_images;
+                match Config::save_show_images(shown) {
+                    Ok(()) => {
+                        self.config.files.show_images = shown;
+                        self.error = None;
+                    }
+                    Err(error) => {
+                        self.error = Some(ErrorNotice::new(error, None));
+                        return Task::none();
+                    }
+                }
+                // Rescan now under the new rules; a scan already running used the old ones.
+                self.nav.scan_in_flight = false;
+                self.folder_poll()
+            }
             Message::FolderScanned(scanned_root, scanned_files, took) => {
                 self.folder_scanned(scanned_root, scanned_files, took)
             }
@@ -499,6 +539,10 @@ impl State {
                 if !matches!(self.mode, Mode::Folder { .. }) {
                     return Task::none();
                 }
+                if previews_as_image(&path) {
+                    return self.open_image_preview(path);
+                }
+                self.image_preview = None;
                 self.nav.history_target = None;
                 self.load_after_reading_scroll(path)
             }
@@ -1304,5 +1348,96 @@ mod tests {
         assert!(state.menus.dialog.is_none(), "nothing to close");
         state.complete_pending_open();
         assert_eq!(state.gutters.left_tab, LeftTab::Recent);
+    }
+
+    #[test]
+    fn previews_as_image_matches_only_unclaimed_image_extensions() {
+        assert!(previews_as_image(Path::new("a.png")));
+        assert!(previews_as_image(Path::new("b.SVG")));
+        assert!(!previews_as_image(Path::new("c.md")));
+        assert!(!previews_as_image(Path::new("d.txt")));
+    }
+
+    #[test]
+    fn selecting_an_image_file_shows_a_loading_preview_instead_of_opening_a_document() {
+        let (mut state, dir) = open_folder_state("image-select");
+        std::fs::write(dir.join("photo.png"), b"not a real png, extension only").unwrap();
+        let _ = state.update(Message::FileSelected(dir.join("photo.png")));
+        assert_eq!(state.nav.cursor, Some(dir.join("photo.png")));
+        // The open *document* is untouched: an image never becomes one.
+        assert_eq!(selected_of(&state), Some(dir.join("a.md")));
+        let preview = state
+            .image_preview
+            .as_ref()
+            .expect("preview starts loading");
+        assert_eq!(preview.path, dir.join("photo.png"));
+        assert!(matches!(
+            preview.state,
+            crate::ui::images::ImagePreviewState::Loading
+        ));
+    }
+
+    #[test]
+    fn selecting_a_document_after_an_image_clears_the_preview() {
+        let (mut state, dir) = open_folder_state("image-then-doc");
+        std::fs::write(dir.join("photo.png"), b"stub").unwrap();
+        let _ = state.update(Message::FileSelected(dir.join("photo.png")));
+        assert!(state.image_preview.is_some());
+        let _ = state.update(Message::FileSelected(dir.join("b.md")));
+        assert!(state.image_preview.is_none());
+    }
+
+    #[test]
+    fn double_clicking_an_image_opens_the_preview_pane_not_an_editor() {
+        let (mut state, dir) = open_folder_state("image-double-click");
+        std::fs::write(dir.join("photo.png"), b"stub").unwrap();
+        let _ = state.update(Message::FileDoubleClicked(dir.join("photo.png")));
+        assert!(state.image_preview.is_some());
+    }
+
+    #[test]
+    fn a_stale_image_preview_load_is_ignored_once_the_selection_moved_on() {
+        let (mut state, dir) = open_folder_state("image-stale-load");
+        std::fs::write(dir.join("a.png"), b"stub-a").unwrap();
+        std::fs::write(dir.join("b.png"), b"stub-b").unwrap();
+        let _ = state.update(Message::FileSelected(dir.join("a.png")));
+        let _ = state.update(Message::FileSelected(dir.join("b.png")));
+        let handle = iced::widget::image::Handle::from_rgba(1, 1, vec![0; 4]);
+        let _ = state.update(Message::ImagePreviewLoaded(
+            dir.join("a.png"),
+            Ok(crate::ui::images::Loaded::Raster(handle)),
+        ));
+        let preview = state.image_preview.as_ref().unwrap();
+        assert_eq!(preview.path, dir.join("b.png"));
+        assert!(matches!(
+            preview.state,
+            crate::ui::images::ImagePreviewState::Loading
+        ));
+    }
+
+    #[test]
+    fn a_matching_image_preview_load_lands_as_ready() {
+        let (mut state, dir) = open_folder_state("image-load-ok");
+        std::fs::write(dir.join("a.png"), b"stub").unwrap();
+        let _ = state.update(Message::FileSelected(dir.join("a.png")));
+        let handle = iced::widget::image::Handle::from_rgba(1, 1, vec![0; 4]);
+        let _ = state.update(Message::ImagePreviewLoaded(
+            dir.join("a.png"),
+            Ok(crate::ui::images::Loaded::Raster(handle)),
+        ));
+        let preview = state.image_preview.as_ref().unwrap();
+        assert!(matches!(
+            preview.state,
+            crate::ui::images::ImagePreviewState::Ready(_)
+        ));
+    }
+
+    #[test]
+    fn a_changed_scan_starts_thumbnails_for_its_image_files() {
+        let (mut state, dir) = open_folder_state("thumbnails-scan");
+        std::fs::write(dir.join("photo.png"), b"stub").unwrap();
+        let files = vec![dir.join("a.md"), dir.join("b.md"), dir.join("photo.png")];
+        let _ = state.folder_scanned(dir.to_path_buf(), files, Duration::from_millis(1));
+        assert!(state.thumbnails.slot(&dir.join("photo.png")).is_some());
     }
 }

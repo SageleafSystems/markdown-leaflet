@@ -58,13 +58,14 @@ impl State {
                         self.config.preview.load_remote_images,
                     ),
                 };
-                // Every menu in the file nav can switch tree/list (issue #123) and turn text files on or
-                // off (issue #79).
+                // Every menu in the file nav can switch tree/list (issue #123) and turn text files
+                // (issue #79) or images (STORY-054) on or off.
                 if in_nav {
                     entries.push(ContextEntry::Divider);
                     entries.extend(layout_entries(self.nav.layout));
                     entries.push(ContextEntry::Divider);
                     entries.push(show_text_entry(self.config.files.show_text));
+                    entries.push(show_images_entry(self.config.files.show_images));
                 }
                 self.menus.context = Some(ContextMenu {
                     position,
@@ -207,6 +208,21 @@ fn show_text_entry(shown: bool) -> ContextEntry {
         shortcut: None,
         checked: shown,
         message: Some(Message::ToggleShowTextFiles),
+        info: None,
+        destructive: false,
+    }
+}
+
+/// The "Include Images" row at the foot of the nav menus (STORY-054): the checkmark, not the
+/// label, shows whether image files are listed.
+fn show_images_entry(shown: bool) -> ContextEntry {
+    ContextEntry::Item {
+        label: "Include Images".into(),
+        // No icon: a row only draws its checkmark in the icon's place.
+        icon: None,
+        shortcut: None,
+        checked: shown,
+        message: Some(Message::ToggleShowImages),
         info: None,
         destructive: false,
     }
@@ -1188,24 +1204,30 @@ mod tests {
             .flat_map(|shown| targets().map(move |target| (shown, target)))
         {
             state.config.files.show_text = shown;
+            state.config.files.show_images = shown;
             let _ = state.update(Message::OpenContextMenu(target, iced::Point::ORIGIN));
             let menu = state.menus.context.take().expect("menu opens");
             assert!(matches!(
                 menu.entries.last(),
-                Some(ContextEntry::Item { label, icon: None, checked, message: Some(Message::ToggleShowTextFiles), .. })
+                Some(ContextEntry::Item { label, icon: None, checked, message: Some(Message::ToggleShowImages), .. })
+                    if label.as_ref() == "Include Images" && *checked == shown
+            ));
+            assert!(matches!(
+                &menu.entries[menu.entries.len() - 2],
+                ContextEntry::Item { label, icon: None, checked, message: Some(Message::ToggleShowTextFiles), .. }
                     if label.as_ref() == "Include Text Files (.txt)" && *checked == shown
             ));
             assert!(matches!(
-                menu.entries[menu.entries.len() - 2],
+                menu.entries[menu.entries.len() - 3],
                 ContextEntry::Divider
             ));
             // Above it, a divider and the checked tree/list pair.
             let n = menu.entries.len();
             assert!(
-                matches!(menu.entries[n - 4], ContextEntry::Item { ref label, checked: true, .. } if label.as_ref() == "View as Tree")
+                matches!(menu.entries[n - 5], ContextEntry::Item { ref label, checked: true, .. } if label.as_ref() == "View as Tree")
             );
             assert!(
-                matches!(menu.entries[n - 3], ContextEntry::Item { ref label, checked: false, .. } if label.as_ref() == "View as List")
+                matches!(menu.entries[n - 4], ContextEntry::Item { ref label, checked: false, .. } if label.as_ref() == "View as List")
             );
         }
         // The New dropdown does not carry it, and neither does the preview's menu.
@@ -1218,7 +1240,7 @@ mod tests {
         assert!(!menu.entries.iter().any(|entry| matches!(
             entry,
             ContextEntry::Item {
-                message: Some(Message::ToggleShowTextFiles),
+                message: Some(Message::ToggleShowTextFiles) | Some(Message::ToggleShowImages),
                 ..
             }
         )));

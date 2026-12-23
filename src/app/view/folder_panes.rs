@@ -26,10 +26,10 @@ use crate::ui::slide::{Edge, SlideLayer};
 use crate::ui::theme::{Appearance, Ends};
 use crate::ui::{icons, theme};
 use iced::widget::{
-    Column, Space, button, center, column, container, row, scrollable, stack, svg, text,
+    Column, Space, button, center, column, container, image, row, scrollable, stack, svg, text,
     text_editor, text_input, tooltip,
 };
-use iced::{Alignment, Element, Fill, Length, Padding};
+use iced::{Alignment, ContentFit, Element, Fill, Length, Padding};
 use std::path::{Path, PathBuf};
 
 /// A mode's body plus, when a gutter is open and would otherwise sit in a
@@ -118,6 +118,47 @@ impl State {
         ElidedTooltip::new(text, tip(whole, None, self.appearance)).into()
     }
 
+    /// A nav row's leading icon: the decoded, downscaled thumbnail for an image file whose
+    /// thumbnail has finished decoding (STORY-054), or the plain file icon otherwise -- while
+    /// it's still decoding, failed, or the file isn't an image at all.
+    fn nav_file_icon(&self, path: &Path, selected: bool) -> Element<'static, Message> {
+        use crate::ui::images::Loaded;
+        use crate::ui::thumbnails::ThumbnailSlot;
+        let colors = theme::colors(self.appearance);
+        if crate::domain::walk::is_image_path(path)
+            && let Some(ThumbnailSlot::Ready(loaded)) = self.thumbnails.slot(path)
+        {
+            let thumb: Element<'static, Message> = match loaded {
+                Loaded::Raster(handle) => image(handle.clone())
+                    .width(spacing::list::ICON_SLOT)
+                    .height(spacing::list::ICON_SLOT)
+                    .content_fit(ContentFit::Contain)
+                    .into(),
+                Loaded::Svg(handle) => svg(handle.clone())
+                    .width(spacing::list::ICON_SLOT)
+                    .height(spacing::list::ICON_SLOT)
+                    .content_fit(ContentFit::Contain)
+                    .into(),
+            };
+            return container(thumb)
+                .width(spacing::list::ICON_SLOT)
+                .align_x(Alignment::Center)
+                .into();
+        }
+        container(svg_icon(
+            icons::FILE,
+            if selected {
+                colors.on_accent
+            } else {
+                colors.file_icon
+            },
+            14.0,
+        ))
+        .width(spacing::list::ICON_SLOT)
+        .align_x(Alignment::Center)
+        .into()
+    }
+
     pub(crate) fn folder_file_row(
         &self,
         root: &Path,
@@ -155,17 +196,7 @@ impl State {
                 ));
             }
         }
-        let file_icon = container(svg_icon(
-            icons::FILE,
-            if selected {
-                colors.on_accent
-            } else {
-                colors.file_icon
-            },
-            14.0,
-        ))
-        .width(spacing::list::ICON_SLOT)
-        .align_x(Alignment::Center);
+        let file_icon = self.nav_file_icon(path, selected);
         // In the tree, the chevron's slot stays empty so file icons line up with folder icons. It
         // sits outside the highlight, with the indent, so a file's highlight hugs its own icon
         // and text at every depth, root included. Flat search results have no tree and no slot,
@@ -580,6 +611,9 @@ impl State {
         if State::demo_loading() {
             return self.loading_indicator();
         }
+        if let Some(preview) = &self.image_preview {
+            return self.image_preview_pane(preview);
+        }
         let searching_blank =
             !query.trim().is_empty() && self.visible_matches(root, files, query).is_empty();
         if selected.is_none() && !searching_blank {
@@ -777,6 +811,58 @@ impl State {
             .align_x(Alignment::Center),
         )
         .into()
+    }
+
+    /// The dedicated, read-only pane for a nav-selected image (STORY-054): the decoded image
+    /// scaled to fit, or a loading/error state while it decodes off the UI thread. Never part
+    /// of the editable document pipeline — find-in-document, selection and Edit mode all stay
+    /// text-only; this is just a picture and its name.
+    fn image_preview_pane<'a>(
+        &'a self,
+        preview: &'a crate::ui::images::ImagePreview,
+    ) -> Element<'a, Message> {
+        use crate::ui::images::{ImagePreviewState, Loaded};
+        let colors = theme::colors(self.appearance);
+        let name = preview.path.file_name().map_or_else(
+            || preview.path.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        match &preview.state {
+            ImagePreviewState::Loading => self.loading_indicator(),
+            ImagePreviewState::Failed(reason) => center(
+                column![
+                    text(name).size(chrome_size(15.0)).color(colors.text),
+                    text(reason.clone())
+                        .size(chrome_size(12.0))
+                        .color(colors.text_muted),
+                ]
+                .spacing(spacing::GAP)
+                .align_x(Alignment::Center),
+            )
+            .into(),
+            ImagePreviewState::Ready(loaded) => {
+                let picture: Element<'a, Message> = match loaded {
+                    Loaded::Raster(handle) => image(handle.clone())
+                        .content_fit(ContentFit::Contain)
+                        .into(),
+                    Loaded::Svg(handle) => {
+                        svg(handle.clone()).content_fit(ContentFit::Contain).into()
+                    }
+                };
+                column![
+                    container(picture)
+                        .width(Fill)
+                        .height(Fill)
+                        .padding(spacing::units(2.0)),
+                    text(name).size(chrome_size(12.0)).color(colors.text_muted),
+                ]
+                .spacing(spacing::GAP)
+                .align_x(Alignment::Center)
+                .width(Fill)
+                .height(Fill)
+                .into()
+            }
+        }
     }
 
     /// Wraps `left`/`right` in a floating gutter card wherever the plan docks or overlays them.

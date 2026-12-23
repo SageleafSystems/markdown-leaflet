@@ -21,4 +21,5 @@ pub mod slide;
 pub mod source_view;
 pub mod syntax;
 pub mod theme;
+pub mod thumbnails;
 pub mod title_search;

@@ -142,6 +142,10 @@ pub struct PreviewConfig {
 pub struct FilesConfig {
     /// Whether plain-text (`.txt`) files are listed alongside Markdown (issue #79).
     pub show_text: bool,
+    /// Whether image files are listed alongside Markdown (STORY-054). Off by default, same
+    /// reasoning as `show_text`: most folders aren't full of images, and a nav full of
+    /// thumbnails isn't what everyone wants by default.
+    pub show_images: bool,
 }
 
 /// The `[editing]` table (issue #84).
@@ -476,6 +480,10 @@ impl Config {
         Self::save_with(|raw| update_show_text(raw, shown))
     }
 
+    pub fn save_show_images(shown: bool) -> Result<(), ConfigError> {
+        Self::save_with(|raw| update_show_images(raw, shown))
+    }
+
     pub fn save_external_link_action(choice: ExternalLinkAction) -> Result<(), ConfigError> {
         Self::save_with(|raw| update_external_link_action(raw, choice))
     }
@@ -511,6 +519,7 @@ impl Config {
         ScanRules::default()
             .with_exclude(self.exclude.clone())
             .with_text(self.files.show_text)
+            .with_images(self.files.show_images)
     }
 
     /// What double-clicking a file opens it with (issue #84): `None` for the built-in editor,
@@ -619,6 +628,20 @@ fn update_show_text(raw: &str, shown: bool) -> Result<String, UpdateError> {
         .as_table_mut()
         .ok_or(UpdateError::FilesNotTable)?;
     table.insert("show_text", toml_edit::value(shown));
+    Ok(doc.to_string())
+}
+
+fn update_show_images(raw: &str, shown: bool) -> Result<String, UpdateError> {
+    let config: Config = toml::from_str(raw)?;
+    config.theme.parse()?;
+    let mut doc = raw.parse::<toml_edit::DocumentMut>()?;
+    if !doc.contains_key("files") {
+        doc["files"] = toml_edit::Item::Table(toml_edit::Table::new());
+    }
+    let table = doc["files"]
+        .as_table_mut()
+        .ok_or(UpdateError::FilesNotTable)?;
+    table.insert("show_images", toml_edit::value(shown));
     Ok(doc.to_string())
 }
 
@@ -945,6 +968,23 @@ mod tests {
             update_show_text("", true)
                 .unwrap()
                 .contains("show_text = true")
+        );
+    }
+
+    #[test]
+    fn show_images_defaults_off_and_saving_keeps_comments() {
+        let config = toml::from_str::<Config>("").unwrap();
+        assert!(!config.files.show_images);
+        assert!(!config.scan_rules().lists(std::path::Path::new("a.png")));
+        let updated = update_show_images("# keep\n[files]\n", true).unwrap();
+        assert!(updated.contains("# keep"));
+        let config: Config = toml::from_str(&updated).unwrap();
+        assert!(config.files.show_images);
+        assert!(config.scan_rules().lists(std::path::Path::new("a.png")));
+        assert!(
+            update_show_images("", true)
+                .unwrap()
+                .contains("show_images = true")
         );
     }
 

@@ -39,6 +39,8 @@ pub struct ScanRules {
     exclude: Vec<String>,
     /// Whether plain-text (`.txt`) files are listed alongside Markdown (issue #79).
     include_text: bool,
+    /// Whether image files are listed alongside Markdown (STORY-054).
+    include_images: bool,
 }
 
 impl ScanRules {
@@ -56,10 +58,17 @@ impl ScanRules {
         self
     }
 
+    /// These rules, listing image files too when `show` is true (STORY-054).
+    #[must_use]
+    pub fn with_images(mut self, show: bool) -> Self {
+        self.include_images = show;
+        self
+    }
+
     /// Whether a scan lists `path`: a Markdown file always, a plain-text file only when the
-    /// rules include text, a file a registered `plugin::DocumentPlugin` claims always (task
-    /// #69 — unlike `.txt`, a plugin format is not an opt-in display mode), and never one named
-    /// in `exclude`.
+    /// rules include text, an image file only when the rules include images, a file a
+    /// registered `plugin::DocumentPlugin` claims always (task #69 — unlike `.txt`, a plugin
+    /// format is not an opt-in display mode), and never one named in `exclude`.
     pub fn lists(&self, path: &Path) -> bool {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if self.exclude.iter().any(|e| e == name) {
@@ -67,6 +76,7 @@ impl ScanRules {
         }
         is_markdown_path(path)
             || (self.include_text && is_text_path(path))
+            || (self.include_images && is_image_path(path))
             || crate::plugin::default_registry().resolve(path).is_some()
     }
 
@@ -94,6 +104,13 @@ pub fn is_markdown_path(path: &Path) -> bool {
 /// Whether `path` has a plain-text extension (case-insensitive).
 pub fn is_text_path(path: &Path) -> bool {
     has_extension(path, TEXT_EXTENSIONS)
+}
+
+/// Whether `path` has an extension the preview can draw (STORY-054) — the same list
+/// `domain::images::is_supported` uses for images embedded in a document, so the nav's "Show
+/// Images" toggle and the preview's own image support never drift apart.
+pub fn is_image_path(path: &Path) -> bool {
+    crate::domain::images::is_supported(path)
 }
 
 /// Deepest folder level the scan descends to. Real note trees are far shallower; the cap keeps a
@@ -368,6 +385,27 @@ mod tests {
         let on = names(&ScanRules::default().with_text(true));
         assert!(on.contains(&"notes.txt".to_string()));
         assert!(on.contains(&"LOUD.TXT".to_string()));
+        assert!(!on.contains(&"data.csv".to_string()));
+    }
+
+    #[test]
+    fn image_files_are_listed_only_when_the_rules_include_them() {
+        let root = fixture("image-files");
+        std::fs::write(root.join("photo.png"), b"not a real png, extension only").unwrap();
+        std::fs::write(root.join("docs/ICON.SVG"), b"<svg/>").unwrap();
+        std::fs::write(root.join("data.csv"), "a,b").unwrap();
+        let names = |rules: &ScanRules| -> Vec<String> {
+            collect_markdown_files(&root, rules)
+                .iter()
+                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .collect()
+        };
+        let off = names(&ScanRules::default());
+        assert!(off.contains(&"root.md".to_string()));
+        assert!(!off.contains(&"photo.png".to_string()));
+        let on = names(&ScanRules::default().with_images(true));
+        assert!(on.contains(&"photo.png".to_string()));
+        assert!(on.contains(&"ICON.SVG".to_string()));
         assert!(!on.contains(&"data.csv".to_string()));
     }
 

@@ -8,6 +8,7 @@ use crate::domain::remote_images;
 use crate::ui::images::{ImageTarget, Loaded, PendingLoad};
 use iced::Task;
 use iced::widget::{image, svg};
+use std::path::PathBuf;
 
 impl State {
     /// Resolves the open document's images and starts loading the ones not already current.
@@ -92,6 +93,17 @@ impl State {
                         .chain(remote_pending.into_iter().map(load_remote)),
                 )
             }
+            Message::ImagePreviewLoaded(path, result) => {
+                if let Some(preview) = &mut self.image_preview
+                    && preview.path == path
+                {
+                    preview.state = match result {
+                        Ok(loaded) => crate::ui::images::ImagePreviewState::Ready(loaded),
+                        Err(reason) => crate::ui::images::ImagePreviewState::Failed(reason),
+                    };
+                }
+                Task::none()
+            }
             _ => unreachable!("image messages are routed by State::update"),
         }
     }
@@ -113,6 +125,16 @@ impl State {
                 }
             }
         }
+    }
+
+    /// Shows `path` in the dedicated nav image-preview pane (STORY-054) instead of trying to
+    /// open it as a document, and starts its decode off the UI thread.
+    pub(crate) fn open_image_preview(&mut self, path: PathBuf) -> Task<Message> {
+        self.image_preview = Some(crate::ui::images::ImagePreview {
+            path: path.clone(),
+            state: crate::ui::images::ImagePreviewState::Loading,
+        });
+        load_image_preview(path)
     }
 
     /// Deletes the on-disk remote-image cache and refetches whatever's currently showing,
@@ -143,7 +165,7 @@ impl State {
     }
 }
 
-fn decoded_to_loaded(decoded: Decoded) -> Loaded {
+pub(crate) fn decoded_to_loaded(decoded: Decoded) -> Loaded {
     match decoded {
         Decoded::Raster {
             width,
@@ -169,6 +191,26 @@ fn load_one(PendingLoad { path, mtime }: PendingLoad) -> Task<Message> {
             }
         },
         move |result| Message::ImageLoaded(path.clone(), mtime, result),
+    )
+}
+
+/// Decodes a nav-selected image for the dedicated preview pane (STORY-054), off the UI thread
+/// through the same `domain::images::decode` + size/dimension caps every other image load uses.
+fn load_image_preview(path: PathBuf) -> Task<Message> {
+    Task::perform(
+        {
+            let path = path.clone();
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    images::decode(&path)
+                        .map(decoded_to_loaded)
+                        .map_err(|error| error.to_string())
+                })
+                .await
+                .unwrap_or_else(|error| Err(error.to_string()))
+            }
+        },
+        move |result| Message::ImagePreviewLoaded(path.clone(), result),
     )
 }
 
