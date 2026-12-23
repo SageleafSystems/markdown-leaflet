@@ -12,6 +12,7 @@ use crate::domain::document::Document;
 use crate::domain::document::DocumentKind;
 use crate::domain::folder::{FolderNode, FolderStats, is_highlighted, parent_key};
 use crate::domain::minimap::Marks;
+use crate::domain::path_label;
 use crate::gutter::{GutterSide, LeftTab, RightTab};
 use crate::layout::spacing;
 use crate::layout::{LayoutPlan, Placement, budget};
@@ -103,6 +104,18 @@ impl State {
             text = text.color(color);
         }
         ElidedTooltip::new(text, tip(label, None, self.appearance)).into()
+    }
+
+    /// The open workspace's path, pinned above the Files and Recent lists so either one says
+    /// where it is. Shortened from the middle to fit, and shown whole on hover.
+    pub(crate) fn workspace_heading(&self, root: &Path) -> Element<'static, Message> {
+        let mut forms = path_label::forms(root, dirs::home_dir().as_deref()).into_iter();
+        let whole = forms.next().unwrap_or_default();
+        let text = EllipsisText::new(whole.clone())
+            .shorter_forms(forms.collect())
+            .size(chrome_size(11.0))
+            .color(theme::colors(self.appearance).text_muted);
+        ElidedTooltip::new(text, tip(whole, None, self.appearance)).into()
     }
 
     pub(crate) fn folder_file_row(
@@ -515,6 +528,7 @@ impl State {
                 (self.recent_panel(), self.recent_footer())
             } else {
                 let nav = column![
+                    self.workspace_heading(root),
                     self.nav_new_item_field(),
                     self.file_list(root, files, query, selected),
                 ]

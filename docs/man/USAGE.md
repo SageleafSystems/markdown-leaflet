@@ -40,6 +40,8 @@
 
 ## Other behavior
 
+- Files and Recent name the open workspace above the list, with your home folder as `~`. A path too
+  long for the sidebar drops folders from its middle (`~/../notes`); hover it to see all of it.
 - Folders start collapsed.
 - Folder search matches filenames or relative paths; selecting a result expands its ancestor folders.
 - Find highlights matches in rendered text, wraps at the ends, and closes with Escape.

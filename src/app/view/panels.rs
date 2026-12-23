@@ -4,6 +4,7 @@ use crate::app::{Message, chrome_size};
 use crate::domain::document::{Document, human_size};
 use crate::domain::frontmatter::FrontmatterValue;
 use crate::domain::outline::OutlineEntry;
+use crate::domain::path_label;
 use crate::domain::stats::{DocumentStats, StatsFormat, group_thousands};
 use crate::gutter::motion::Tween;
 use crate::layout::spacing;
@@ -15,7 +16,6 @@ use crate::ui::theme::Appearance;
 use iced::widget::{Space, button, column, container, row, scrollable, text, tooltip};
 use iced::{Alignment, Color, Element, Fill, Font, font};
 use std::collections::HashMap;
-use std::path::Path;
 use std::time::Instant;
 
 /// A section label: small, uppercase, muted.
@@ -451,7 +451,7 @@ fn path_row(doc: &Document, appearance: Appearance) -> Element<'_, Message> {
                 copy
             ]
             .align_y(Alignment::Center),
-            text(abbreviate_home(&doc.path))
+            text(path_label::forms(&doc.path, dirs::home_dir().as_deref()).swap_remove(0),)
                 .size(chrome_size(12.0))
                 .color(colors.text_muted)
                 .width(Fill),
@@ -520,14 +520,4 @@ fn detail_row_stacked(
     )
     .padding(ROW_PAD)
     .into()
-}
-
-/// The path with the home directory shown as `~`.
-fn abbreviate_home(path: &Path) -> String {
-    dirs::home_dir()
-        .and_then(|home| path.strip_prefix(home).ok().map(Path::to_path_buf))
-        .map_or_else(
-            || path.display().to_string(),
-            |rest| format!("~/{}", rest.display()),
-        )
 }

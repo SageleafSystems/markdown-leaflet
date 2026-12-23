@@ -36,6 +36,8 @@ pub(crate) fn truncate_middle(text: &str, max_chars: usize) -> String {
 
 pub struct EllipsisText {
     content: String,
+    /// Shorter ways to say `content`, longest first, tried before cutting it off.
+    shorter: Vec<String>,
     format: core_text::Format<iced::Font>,
     color: Option<Color>,
 }
@@ -44,6 +46,7 @@ impl EllipsisText {
     pub fn new(content: impl Into<String>) -> Self {
         Self {
             content: content.into(),
+            shorter: Vec::new(),
             format: core_text::Format {
                 width: Length::Fill,
                 wrapping: adv_text::Wrapping::None,
@@ -51,6 +54,11 @@ impl EllipsisText {
             },
             color: None,
         }
+    }
+
+    pub fn shorter_forms(mut self, forms: Vec<String>) -> Self {
+        self.shorter = forms;
+        self
     }
 
     pub fn size(mut self, size: impl Into<Pixels>) -> Self {
@@ -86,12 +94,14 @@ struct State {
 }
 
 impl State {
-    /// The text to display: `content` whole when it fits `available`,
-    /// otherwise its longest prefix that still fits once `…` is appended.
+    /// The text to display: `content` whole when it fits `available`, else the first of
+    /// `shorter` that does, else the longest prefix of the last of those that still fits once
+    /// `…` is appended.
     fn fit(
         &mut self,
         renderer: &iced::Renderer,
         content: &str,
+        shorter: &[String],
         format: core_text::Format<iced::Font>,
         available: f32,
     ) -> &str {
@@ -118,9 +128,13 @@ impl State {
             });
             self.scratch.min_width()
         };
-        let shown = if !available.is_finite() || width_of(content) <= available {
-            content.to_owned()
+        let whole = std::iter::once(content)
+            .chain(shorter.iter().map(String::as_str))
+            .find(|form| !available.is_finite() || width_of(form) <= available);
+        let shown = if let Some(form) = whole {
+            form.to_owned()
         } else {
+            let content = shorter.last().map_or(content, String::as_str);
             let ends: Vec<usize> = content
                 .char_indices()
                 .map(|(index, _)| index)
@@ -171,7 +185,13 @@ impl<Message, Theme> Widget<Message, Theme, iced::Renderer> for EllipsisText {
         let state = tree.state.downcast_mut::<State>();
         let available = limits.max().width;
         let shown = state
-            .fit(renderer, &self.content, self.format, available)
+            .fit(
+                renderer,
+                &self.content,
+                &self.shorter,
+                self.format,
+                available,
+            )
             .to_owned();
         core_text::layout(&mut state.shown, renderer, limits, &shown, self.format)
     }
