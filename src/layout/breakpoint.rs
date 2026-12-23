@@ -197,6 +197,11 @@ mod tests {
 
         // `allows_two_gutters` (checked above) already needs `DEFAULT_WIDTH >= TWO_GUTTERS_FROM`;
         // this guards the other half, that the preview still keeps its minimum width.
-        assert!(budget::both_fit(true, DEFAULT_WIDTH, LEFT_DEFAULT, RIGHT_DEFAULT));
+        assert!(budget::both_fit(
+            true,
+            DEFAULT_WIDTH,
+            LEFT_DEFAULT,
+            RIGHT_DEFAULT
+        ));
     }
 }

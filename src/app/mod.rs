@@ -141,7 +141,8 @@ const MIN_FITTED_HEIGHT: f32 = 480.0;
 fn fitted_window_size(monitor: iced::Size) -> Option<iced::Size> {
     let available_width = monitor.width - MONITOR_SAFETY_MARGIN;
     let available_height = monitor.height - MONITOR_SAFETY_MARGIN;
-    if available_width >= breakpoint::DEFAULT_WIDTH && available_height >= breakpoint::DEFAULT_HEIGHT
+    if available_width >= breakpoint::DEFAULT_WIDTH
+        && available_height >= breakpoint::DEFAULT_HEIGHT
     {
         return None;
     }
