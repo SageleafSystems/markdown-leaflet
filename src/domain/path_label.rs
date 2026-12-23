@@ -4,7 +4,7 @@
 use std::path::{Component, MAIN_SEPARATOR_STR, Path};
 
 /// `path` written from longest to shortest, for the first form that fits: whole (home as `~`),
-/// then with more of its middle replaced by `..`, ending at the folder's own name. The first
+/// then with more of its middle replaced by `…`, ending at the folder's own name. The first
 /// and last parts stay longest because they say which tree it is and which folder.
 pub fn forms(path: &Path, home: Option<&Path>) -> Vec<String> {
     let in_home = home.and_then(|home| path.strip_prefix(home).ok());
@@ -39,7 +39,7 @@ pub fn forms(path: &Path, home: Option<&Path>) -> Vec<String> {
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let mut forms = vec![join(&[&[head.as_str()], names.as_slice()].concat())];
     for hidden in 1..names.len() {
-        forms.push(join(&[&[head.as_str(), ".."], &names[hidden..]].concat()));
+        forms.push(join(&[&[head.as_str(), "…"], &names[hidden..]].concat()));
     }
     if let Some(name) = names.last() {
         forms.push((*name).to_string());
@@ -68,7 +68,7 @@ mod tests {
     fn a_folder_under_home_keeps_the_tilde_and_its_name_as_the_middle_goes() {
         assert_eq!(
             forms(Path::new("/home/sam/code/org/notes"), Some(home())),
-            expect(&["~/code/org/notes", "~/../org/notes", "~/../notes", "notes"])
+            expect(&["~/code/org/notes", "~/…/org/notes", "~/…/notes", "notes"])
         );
     }
 
@@ -78,8 +78,8 @@ mod tests {
             forms(Path::new("/srv/shared/team/docs"), Some(home())),
             expect(&[
                 "/srv/shared/team/docs",
-                "/srv/../team/docs",
-                "/srv/../docs",
+                "/srv/…/team/docs",
+                "/srv/…/docs",
                 "docs"
             ])
         );
