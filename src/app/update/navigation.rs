@@ -262,7 +262,8 @@ impl State {
     /// walking the current workspace's group then every other workspace's, the same order the
     /// panel renders them in (STORY-069 F7), rather than `self.recents`' raw storage order.
     pub(crate) fn move_recent_selection(&mut self, direction: isize) -> Task<Message> {
-        let order = crate::domain::recent::grouped_order(&self.recents, self.root());
+        let recents = self.shown_recents();
+        let order = crate::domain::recent::grouped_order(&recents, self.root());
         if order.is_empty() {
             self.nav.recent_cursor = None;
             return Task::none();

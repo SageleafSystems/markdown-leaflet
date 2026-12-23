@@ -3,6 +3,8 @@
 //! `Message` to the handler for its area.
 
 use crate::app::{Message, State};
+use crate::gutter::LeftTab;
+use crate::ui::nav_scroll::RevealCursor;
 use iced::Task;
 
 mod context_menu;
@@ -30,6 +32,24 @@ mod tasks;
 
 impl State {
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.dispatch(message);
+        Task::batch([task, self.settle_sidebar()])
+    }
+
+    /// Keeps sidebar bookkeeping true however a view came or went: tab, toggle or resize.
+    fn settle_sidebar(&mut self) -> Task<Message> {
+        if !self.left_tab_visible(LeftTab::Recent) {
+            self.nav.recent_hold = None;
+        }
+        if self.nav.reveal_in_files && self.left_tab_visible(LeftTab::Files) {
+            self.nav.reveal_in_files = false;
+            return iced::advanced::widget::operate(RevealCursor::new())
+                .map(Message::NavCursorLocated);
+        }
+        Task::none()
+    }
+
+    fn dispatch(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::MenuAction(..) => self.update_menu(message),
             #[cfg(not(target_os = "macos"))]

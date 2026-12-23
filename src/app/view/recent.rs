@@ -67,9 +67,10 @@ impl State {
     /// treatment.
     pub(crate) fn recent_panel(&self) -> Element<'_, Message> {
         let root = self.root();
+        let recents = self.shown_recents();
         let items: Vec<&RecentItem> = match root {
-            Some(root) => recent::group(&self.recents, Some(root)).0,
-            None => self.recents.iter().take(recent::HERE_CAP).collect(),
+            Some(root) => recent::group(&recents, Some(root)).0,
+            None => recents.iter().take(recent::HERE_CAP).collect(),
         };
         if items.is_empty() {
             let message = if root.is_some() {
@@ -77,17 +78,26 @@ impl State {
             } else {
                 "No recent items"
             };
-            return center(text(message).color(theme::colors(self.appearance).text_muted)).into();
+            let empty = center(text(message).color(theme::colors(self.appearance).text_muted));
+            return self.under_heading(empty.into());
         }
         let mut list = column![].spacing(spacing::list::TREE_ROW_GAP);
         for item in items {
             list = list.push(self.recent_row(item));
         }
-        scrollable(list)
-            .id(RECENT_SCROLL)
-            .width(Fill)
-            .height(Fill)
-            .into()
+        let list = scrollable(list).id(RECENT_SCROLL).width(Fill).height(Fill);
+        self.under_heading(list.into())
+    }
+
+    /// Welcome has no workspace to name, so its list stands alone.
+    fn under_heading<'a>(&self, body: Element<'a, Message>) -> Element<'a, Message> {
+        match self.root() {
+            Some(root) => column![self.workspace_heading(root), body]
+                .spacing(spacing::GAP)
+                .height(Fill)
+                .into(),
+            None => body,
+        }
     }
 
     /// The Recent tab's "other workspaces" footer card, a sibling of the main card rather than
@@ -96,7 +106,8 @@ impl State {
     /// AC#1/#4).
     pub(crate) fn recent_footer(&self) -> Option<Element<'_, Message>> {
         let root = self.root()?;
-        let elsewhere = recent::group(&self.recents, Some(root)).1;
+        let recents = self.shown_recents();
+        let elsewhere = recent::group(&recents, Some(root)).1;
         if elsewhere.is_empty() {
             return None;
         }

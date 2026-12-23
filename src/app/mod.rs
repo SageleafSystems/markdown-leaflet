@@ -107,8 +107,9 @@ fn boot() -> (State, iced::Task<Message>) {
         state.error = State::demo_error();
         state.demo_toast();
     }
-    let open = State::startup_request()
-        .map_or_else(iced::Task::none, |request| state.request_open(request));
+    let open = State::startup_request().map_or_else(iced::Task::none, |request| {
+        state.request_open(request, ViewPolicy::ShowFiles)
+    });
     let size = iced::window::oldest()
         .and_then(iced::window::size)
         .map(Message::WindowResized);

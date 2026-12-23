@@ -288,10 +288,10 @@ mod tests {
     fn opening_another_folder_discards_the_draft() {
         let (mut state, root) = open_scratch("workspace");
         let _ = state.update(Message::NewMarkdownFile(root.to_path_buf()));
-        let _ = state.show_workspace(crate::domain::workspace::Workspace::new(
-            root.to_path_buf(),
-            vec![],
-        ));
+        let _ = state.show_workspace(
+            crate::domain::workspace::Workspace::new(root.to_path_buf(), vec![]),
+            crate::app::ViewPolicy::ShowFiles,
+        );
         assert!(state.nav.draft.is_none());
     }
 

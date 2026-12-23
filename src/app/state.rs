@@ -21,6 +21,7 @@ use crate::ui::images::ImageStore;
 use crate::ui::theme::{Appearance, AppearanceKind};
 use iced::widget::markdown;
 use iced::{Point, Task};
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
@@ -374,6 +375,12 @@ pub(crate) struct NavState {
     pub(crate) cursor: Option<PathBuf>,
     /// Recent keeps its own highlighted path when the Files tab is active.
     pub(crate) recent_cursor: Option<PathBuf>,
+    /// The Recent order on screen, frozen by a pick from it; dropped once Recent is off screen.
+    pub(crate) recent_hold: Option<Vec<PathBuf>>,
+    /// A Recent pick changed the Files selection; scroll to it when Files is next on screen.
+    pub(crate) reveal_in_files: bool,
+    /// What the open in progress does to the sidebar once it lands.
+    pub(crate) opening_view: ViewPolicy,
     /// Identifies the latest pending cursor move, so a superseded delayed open is discarded.
     pub(crate) generation: u64,
     pub(crate) scan_in_flight: bool,
@@ -440,12 +447,22 @@ pub(crate) struct NavState {
     pub(crate) content_search_generation: u64,
 }
 
+/// What opening a workspace does to the sidebar.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum ViewPolicy {
+    /// Reveal the left gutter on the Files tab.
+    #[default]
+    ShowFiles,
+    /// Leave the sidebar as it is, for picks from Recent (STORY-070).
+    Keep,
+}
+
 /// An action `State::guard_dirty_action` deferred behind `Dialog::DiscardEditChanges`, to
 /// replay once the dialog resolves (issue #84).
 #[derive(Debug, Clone)]
 pub(crate) enum PendingDiscard {
     OpenFile(PathBuf),
-    OpenWorkspace(OpenRequest),
+    OpenWorkspace(OpenRequest, ViewPolicy),
     ToggleFolder(PathBuf),
     SelectFolder(PathBuf),
     ExitEdit,
@@ -875,6 +892,14 @@ impl State {
         ));
     }
 
+    /// Recent entries in the order the panel shows them.
+    pub(crate) fn shown_recents(&self) -> Cow<'_, [RecentItem]> {
+        match &self.nav.recent_hold {
+            Some(held) => Cow::Owned(recent::in_held_order(&self.recents, held)),
+            None => Cow::Borrowed(&self.recents),
+        }
+    }
+
     fn remember_item(&mut self, item: RecentItem) {
         recent::remember(&mut self.recents, item);
         if !self
@@ -892,7 +917,8 @@ impl State {
     /// Starts opening a folder or file on a worker, so a big tree does not freeze the window. The
     /// result arrives as `Message::WorkspaceOpened`; until then the current view stays and the
     /// footer says what is opening.
-    pub(crate) fn request_open(&mut self, request: OpenRequest) -> Task<Message> {
+    pub(crate) fn request_open(&mut self, request: OpenRequest, view: ViewPolicy) -> Task<Message> {
+        self.nav.opening_view = view;
         self.nav.open_generation = self.nav.open_generation.wrapping_add(1);
         let generation = self.nav.open_generation;
         self.nav.opening = Some(request.clone());
@@ -924,7 +950,7 @@ impl State {
                         .map(|doc| doc.path.clone()),
                 };
                 let root = workspace.root.clone();
-                let task = self.show_workspace(workspace);
+                let task = self.show_workspace(workspace, self.nav.opening_view);
                 if let Some(opened) = opened {
                     self.remember_file_in(opened, root);
                 }
@@ -961,7 +987,11 @@ impl State {
     /// Shows a newly opened or changed workspace, and starts a fresh git-status query for its
     /// root — the open/change trigger of the footer's three refresh triggers (TASK-014.05; the
     /// other two are the manual Refresh Status action and window focus regain).
-    pub(crate) fn show_workspace(&mut self, workspace: Workspace) -> Task<Message> {
+    pub(crate) fn show_workspace(
+        &mut self,
+        workspace: Workspace,
+        view: ViewPolicy,
+    ) -> Task<Message> {
         let Workspace {
             root,
             files,
@@ -997,10 +1027,14 @@ impl State {
         self.edit = None;
         self.editing = false;
         self.edit_border.snap_to(0.0);
-        self.gutters.reveal(GutterSide::Left);
-        // Opening a workspace is always worth seeing in the Files tree, even when Recent (or,
-        // once opened, nothing) was showing before (STORY-069 AC#6/#7/#9).
-        self.gutters.left_tab = LeftTab::Files;
+        match view {
+            // Worth seeing in the Files tree, even when Recent (or nothing) was showing.
+            ViewPolicy::ShowFiles => {
+                self.gutters.reveal(GutterSide::Left);
+                self.gutters.left_tab = LeftTab::Files;
+            }
+            ViewPolicy::Keep => self.nav.reveal_in_files = true,
+        }
         self.nav.history.clear();
         self.nav.history_target = None;
         self.nav.scroll_y = 0.0;
@@ -1300,12 +1334,12 @@ mod tests {
         let mut state = State::blank();
         let mut ws = crate::domain::workspace::Workspace::new(PathBuf::from("/notes"), vec![]);
         ws.unreadable = vec![PathBuf::from("/notes/private")];
-        let _ = state.show_workspace(ws);
+        let _ = state.show_workspace(ws, crate::app::ViewPolicy::ShowFiles);
         assert!(state.error.as_ref().unwrap().message.contains("“private”"));
-        let _ = state.show_workspace(crate::domain::workspace::Workspace::new(
-            PathBuf::from("/notes"),
-            vec![],
-        ));
+        let _ = state.show_workspace(
+            crate::domain::workspace::Workspace::new(PathBuf::from("/notes"), vec![]),
+            crate::app::ViewPolicy::ShowFiles,
+        );
         assert!(state.error.is_none());
     }
 
@@ -1325,10 +1359,10 @@ mod tests {
             conflicted: 0,
             changed_files: Vec::new(),
         });
-        let _ = state.show_workspace(crate::domain::workspace::Workspace::new(
-            PathBuf::from("/new"),
-            vec![],
-        ));
+        let _ = state.show_workspace(
+            crate::domain::workspace::Workspace::new(PathBuf::from("/new"), vec![]),
+            crate::app::ViewPolicy::ShowFiles,
+        );
         // The old root's status is dropped immediately, not shown under the new workspace's
         // name while a fresh query for it is in flight.
         assert!(state.git.is_none());
@@ -1351,10 +1385,10 @@ mod tests {
         state.edit = Some(edit);
         state.editing = true;
         assert!(state.edit.as_ref().unwrap().is_dirty());
-        let _ = state.show_workspace(crate::domain::workspace::Workspace::new(
-            PathBuf::from("/other"),
-            vec![],
-        ));
+        let _ = state.show_workspace(
+            crate::domain::workspace::Workspace::new(PathBuf::from("/other"), vec![]),
+            crate::app::ViewPolicy::ShowFiles,
+        );
         assert!(state.edit.is_none());
         assert!(!state.editing);
     }

@@ -110,7 +110,7 @@ impl State {
         self.visible_files_target()
     }
 
-    fn left_tab_visible(&self, tab: LeftTab) -> bool {
+    pub(crate) fn left_tab_visible(&self, tab: LeftTab) -> bool {
         self.gutters.left_tab == tab && self.layout_plan().shows(GutterSide::Left)
     }
 

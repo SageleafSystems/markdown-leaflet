@@ -2,6 +2,7 @@
 //! A link to a Markdown file outside the open folder: ask what to do with it, or apply the
 //! remembered choice.
 
+use crate::app::ViewPolicy;
 use crate::app::{Dialog, ErrorNotice, Message, Mode, State};
 use crate::config::{Config, ExternalLinkAction};
 use crate::domain::links::external_markdown_target;
@@ -39,7 +40,9 @@ impl State {
         match choice {
             // The file's folder becomes the workspace, which also resets history as any
             // workspace change does.
-            ExternalLinkAction::Folder => self.open_workspace_guarded(OpenRequest::file(&path)),
+            ExternalLinkAction::Folder => {
+                self.open_workspace_guarded(OpenRequest::file(&path), ViewPolicy::ShowFiles)
+            }
             // Load the file alone; the open folder and its file list stay as they are.
             ExternalLinkAction::Document => self.update(Message::FileSelected(path)),
             ExternalLinkAction::Ask => Task::none(),
