@@ -47,11 +47,14 @@
 - Open documents are checked for edits every ~600 ms; open folders are rescanned every ~3 s.
 - Recent paths are stored locally in the OS configuration directory. With a folder open, Recent
   splits into the current workspace's own entries, newest first, and a second group below for
-  every other workspace, styled like the git status card. Picking a current-workspace entry opens
-  it in place and switches to Files, with it expanded and selected; picking another workspace's
-  entry (from the panel, Enter, the File menu, or the macOS Recent menu) asks first, since it
-  closes the current workspace — Finder, the command line, a dropped file, the Open pickers, and
-  Retry never ask. Up and Down move through both groups in the order shown.
+  every other workspace, styled like the git status card. Picking an entry opens it and leaves
+  the sidebar as it is: Recent stays showing, and Files has the entry expanded, selected, and
+  scrolled into view when you switch to it. A hidden sidebar stays hidden. Rows keep their places
+  while Recent is showing; the new order appears the next time you switch to it. Picking another
+  workspace's entry (from the panel, Enter, the File menu, or the macOS Recent menu) asks first,
+  since it closes the current workspace. With no workspace open it opens at once. Finder, the
+  command line, a dropped file, the Open pickers, and Retry never ask, and show Files. Up and
+  Down move through both groups in the order shown.
 
 ## The app menu
 

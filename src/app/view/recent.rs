@@ -67,9 +67,10 @@ impl State {
     /// treatment.
     pub(crate) fn recent_panel(&self) -> Element<'_, Message> {
         let root = self.root();
+        let recents = self.shown_recents();
         let items: Vec<&RecentItem> = match root {
-            Some(root) => recent::group(&self.recents, Some(root)).0,
-            None => self.recents.iter().take(recent::HERE_CAP).collect(),
+            Some(root) => recent::group(&recents, Some(root)).0,
+            None => recents.iter().take(recent::HERE_CAP).collect(),
         };
         if items.is_empty() {
             let message = if root.is_some() {
@@ -96,7 +97,8 @@ impl State {
     /// AC#1/#4).
     pub(crate) fn recent_footer(&self) -> Option<Element<'_, Message>> {
         let root = self.root()?;
-        let elsewhere = recent::group(&self.recents, Some(root)).1;
+        let recents = self.shown_recents();
+        let elsewhere = recent::group(&recents, Some(root)).1;
         if elsewhere.is_empty() {
             return None;
         }

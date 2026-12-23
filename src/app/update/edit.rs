@@ -285,7 +285,7 @@ impl State {
     fn replay(&mut self, action: PendingDiscard) -> Task<Message> {
         match action {
             PendingDiscard::OpenFile(path) => self.update(Message::FileSelected(path)),
-            PendingDiscard::OpenWorkspace(request) => self.request_open(request),
+            PendingDiscard::OpenWorkspace(request, view) => self.request_open(request, view),
             PendingDiscard::ToggleFolder(path) => self.update(Message::ToggleFolder(path)),
             PendingDiscard::SelectFolder(path) => self.select_folder(path),
             PendingDiscard::ExitEdit => self.update(Message::ExitEdit),

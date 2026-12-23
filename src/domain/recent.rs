@@ -186,6 +186,18 @@ pub fn grouped_order<'a>(
     here.into_iter().chain(elsewhere).collect()
 }
 
+/// `items` rearranged to match `held`, the order already on screen, so picking a row does not
+/// move it (STORY-070). Entries `held` has never seen stay newest first, ahead of the rest.
+pub fn in_held_order(items: &[RecentItem], held: &[PathBuf]) -> Vec<RecentItem> {
+    let mut ordered = items.to_vec();
+    ordered.sort_by_key(|item| {
+        held.iter()
+            .position(|path| *path == item.path)
+            .map_or(0, |index| index + 1)
+    });
+    ordered
+}
+
 pub fn save(items: &[RecentItem]) {
     let Some(path) = store_path() else {
         return;
