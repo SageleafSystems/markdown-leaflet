@@ -2,6 +2,7 @@
 use crate::app::{Dialog, Message, State, chrome_size};
 use crate::domain::git::ChangeState;
 use crate::domain::keymap;
+use crate::domain::recent::RecentItem;
 use crate::layout::spacing;
 use crate::ui::theme;
 use iced::Element;
@@ -16,6 +17,7 @@ impl State {
             Dialog::DiscardEditChanges => return self.discard_edit_dialog(),
             Dialog::ExcludePatterns => return self.exclude_patterns_dialog(),
             Dialog::GitCommit => return self.git_commit_dialog(),
+            Dialog::SwitchWorkspace => return self.switch_workspace_dialog(),
             Dialog::About | Dialog::Shortcuts | Dialog::GitChangedFiles => {}
         }
         let appearance = self.appearance;
@@ -39,7 +41,8 @@ impl State {
             | Dialog::ExternalLink
             | Dialog::DiscardEditChanges
             | Dialog::ExcludePatterns
-            | Dialog::GitCommit => {
+            | Dialog::GitCommit
+            | Dialog::SwitchWorkspace => {
                 unreachable!("drawn above")
             }
         };
@@ -65,7 +68,8 @@ impl State {
             | Dialog::ExternalLink
             | Dialog::DiscardEditChanges
             | Dialog::ExcludePatterns
-            | Dialog::GitCommit => {
+            | Dialog::GitCommit
+            | Dialog::SwitchWorkspace => {
                 unreachable!("drawn above")
             }
             Dialog::GitChangedFiles => {
@@ -176,6 +180,60 @@ impl State {
                     .color(theme::colors(appearance).text_muted),
             );
         }
+        container(content)
+            .width(iced::Length::Fixed(400.0))
+            .padding(spacing::units(3.0))
+            .style(move |_| theme::dialog_panel(appearance))
+            .into()
+    }
+}
+
+impl State {
+    /// Warns, naming the target folder, before a user-initiated pick of another workspace's
+    /// Recent entry switches to it (STORY-069 D6/D7): Switch is the default (Enter, Enter
+    /// completes it) since the dirty-edit guard still runs first, on top of this dialog, so
+    /// nothing is lost by confirming at once.
+    pub(crate) fn switch_workspace_dialog(&self) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        let name = self
+            .nav
+            .pending_switch_workspace
+            .as_ref()
+            .map(RecentItem::workspace_root)
+            .and_then(|root| {
+                root.file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+            })
+            .unwrap_or_default();
+        let highlight = self.menus.dialog_highlight;
+        let content = column![
+            text("Switch Workspace?").size(chrome_size(19.0)),
+            text(format!(
+                "This entry is in “{name}”, a different folder than the one open now. \
+                 Switching to it will close the current workspace."
+            ))
+            .size(chrome_size(13.0)),
+            row![
+                button(text("Switch").size(chrome_size(13.0)))
+                    .padding([spacing::units(0.75), spacing::units(2.0)])
+                    .style(theme::with_focus_ring(
+                        theme::dialog_button_primary(appearance),
+                        appearance,
+                        highlight == crate::app::SWITCH_WORKSPACE_SWITCH,
+                    ))
+                    .on_press(Message::ConfirmSwitchWorkspace),
+                button(text("Cancel").size(chrome_size(13.0)))
+                    .padding([spacing::units(0.75), spacing::units(2.0)])
+                    .style(theme::with_focus_ring(
+                        theme::dialog_button_secondary(appearance),
+                        appearance,
+                        highlight == crate::app::SWITCH_WORKSPACE_CANCEL,
+                    ))
+                    .on_press(Message::CancelSwitchWorkspace),
+            ]
+            .spacing(spacing::GAP),
+        ]
+        .spacing(spacing::units(1.5));
         container(content)
             .width(iced::Length::Fixed(400.0))
             .padding(spacing::units(3.0))

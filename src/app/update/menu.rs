@@ -39,6 +39,10 @@ impl State {
                 crate::app::DISCARD_DIALOG_DISCARD => self.update(Message::ConfirmDiscardEdit),
                 _ => self.update(Message::CancelDiscardEdit),
             },
+            Some(Dialog::SwitchWorkspace) => match self.menus.dialog_highlight {
+                crate::app::SWITCH_WORKSPACE_SWITCH => self.update(Message::ConfirmSwitchWorkspace),
+                _ => self.update(Message::CancelSwitchWorkspace),
+            },
             Some(
                 Dialog::NewItem
                 | Dialog::ExternalLink
@@ -126,7 +130,7 @@ impl State {
                 .unwrap_or_else(iced::exit),
             MenuAction::OpenFile => self.update(Message::OpenFileClicked),
             MenuAction::OpenFolder => self.update(Message::OpenFolderClicked),
-            MenuAction::Recent(item) => self.update(Message::OpenRecent(item)),
+            MenuAction::Recent(item) => self.update(Message::ActivateRecent(item)),
             MenuAction::CloseCurrent => {
                 if let Some(guard) = self.guard_dirty_action(PendingDiscard::CloseCurrent) {
                     return guard;

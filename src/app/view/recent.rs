@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The left gutter's Recent tab: every remembered file or folder as a sidebar row, newest first
-//! (`self.recents` is already kept in that order; see `domain::recent::remember`).
+//! The left gutter's Recent tab. With a folder open, entries inside it sit in the main card,
+//! newest first, and entries from every other workspace sit below in their own card, like the
+//! Files tab's git-status footer (STORY-069 AC#1); `domain::recent::group` does the splitting, so
+//! the keyboard (`app::update::navigation::move_recent_selection`) walks the same order this
+//! renders. On the Welcome screen there is no open workspace to split against, so it stays one
+//! plain list, as it always has.
 use crate::app::{Message, State, chrome_size};
-use crate::domain::recent::{RecentItem, RecentKind};
+use crate::domain::recent::{self, RecentItem, RecentKind};
 use crate::layout::spacing;
 use crate::ui::icons::{self, svg_icon};
 use crate::ui::nav_scroll::{RECENT_CURSOR, RECENT_SCROLL};
 use crate::ui::theme;
 use iced::widget::{button, center, column, container, row, scrollable, text};
-use iced::{Alignment, Element, Fill};
+use iced::{Alignment, Element, Fill, Length};
 use std::path::Path;
 
 impl State {
@@ -48,7 +52,7 @@ impl State {
                 self.appearance,
                 self.nav.recent_cursor.as_ref() == Some(&item.path),
             ))
-            .on_press(Message::OpenRecent(item.clone()))
+            .on_press(Message::ActivateRecent(item.clone()))
             .into();
         if self.nav.recent_cursor.as_ref() == Some(&item.path) {
             container(row).id(RECENT_CURSOR).into()
@@ -57,17 +61,26 @@ impl State {
         }
     }
 
-    /// The left gutter's Recent tab content: a plain "No recent items" in place of an empty
-    /// list, mirroring `file_list`'s "No Markdown files" treatment.
+    /// The left gutter's Recent tab's main card: with a folder open, only the entries inside it
+    /// (STORY-069 AC#1/#3); on the Welcome screen, every entry, exactly as before. Either way, a
+    /// plain placeholder in place of an empty list, mirroring `file_list`'s "No Markdown files"
+    /// treatment.
     pub(crate) fn recent_panel(&self) -> Element<'_, Message> {
-        if self.recents.is_empty() {
-            return center(
-                text("No recent items").color(theme::colors(self.appearance).text_muted),
-            )
-            .into();
+        let root = self.root();
+        let items: Vec<&RecentItem> = match root {
+            Some(root) => recent::group(&self.recents, Some(root)).0,
+            None => self.recents.iter().take(recent::HERE_CAP).collect(),
+        };
+        if items.is_empty() {
+            let message = if root.is_some() {
+                "Nothing opened in this workspace yet."
+            } else {
+                "No recent items"
+            };
+            return center(text(message).color(theme::colors(self.appearance).text_muted)).into();
         }
         let mut list = column![].spacing(spacing::list::TREE_ROW_GAP);
-        for item in &self.recents {
+        for item in items {
             list = list.push(self.recent_row(item));
         }
         scrollable(list)
@@ -75,5 +88,31 @@ impl State {
             .width(Fill)
             .height(Fill)
             .into()
+    }
+
+    /// The Recent tab's "other workspaces" footer card, a sibling of the main card rather than
+    /// nested inside it (`gutters::gutter_card`'s `footer`, the same slot the Files tab's git
+    /// status uses) — `None` with no open workspace, or when every entry is inside it (STORY-069
+    /// AC#1/#4).
+    pub(crate) fn recent_footer(&self) -> Option<Element<'_, Message>> {
+        let root = self.root()?;
+        let elsewhere = recent::group(&self.recents, Some(root)).1;
+        if elsewhere.is_empty() {
+            return None;
+        }
+        let mut list = column![].spacing(spacing::list::TREE_ROW_GAP);
+        for item in elsewhere {
+            list = list.push(self.recent_row(item));
+        }
+        Some(
+            column![
+                text("OTHER WORKSPACES")
+                    .size(chrome_size(11.0))
+                    .color(theme::colors(self.appearance).text_muted),
+                scrollable(list).height(Length::Fixed(spacing::list::RECENT_FOOTER_MAX_HEIGHT)),
+            ]
+            .spacing(spacing::list::ROW_GAP)
+            .into(),
+        )
     }
 }

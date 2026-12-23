@@ -14,3 +14,4 @@ The user navigates Files, Recent, search, or the document, or opens a menu, over
 - Navigation moves a visible selection in the active surface.
 - Files, Recent, search, and the document show where keyboard focus is.
 - An action that would replace a dirty document first offers save, discard, or cancel. Cancel leaves the document and edits in place.
+- Picking a Recent entry from another workspace first asks to confirm the switch, since it closes the current workspace; picking one already inside the current workspace does not. Opening a file or folder from outside Recent (Finder, the command line, a drop, a picker, or Retry) never asks.

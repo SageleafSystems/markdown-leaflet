@@ -47,6 +47,10 @@ impl State {
             #[cfg(target_os = "macos")]
             Message::NativeMenuTick => self.update_menu(message),
             Message::OpenRecent(..) => self.update_files(message),
+            Message::ActivateRecent(..) => self.update_files(message),
+            Message::ConfirmSwitchWorkspace | Message::CancelSwitchWorkspace => {
+                self.update_files(message)
+            }
             Message::OpenFileClicked => self.update_files(message),
             Message::OpenFolderClicked => self.update_files(message),
             Message::FileOpened(..) => self.update_files(message),

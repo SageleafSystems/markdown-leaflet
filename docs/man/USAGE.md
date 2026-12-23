@@ -45,7 +45,13 @@
 - Find highlights matches in rendered text, wraps at the ends, and closes with Escape.
 - In document view, Enter temporarily hides the gutters and minimap; press Enter again to restore their previous state. If all three were already hidden, Enter opens Files instead. F11 independently toggles the native fullscreen window and centers a readable text column; Up, Down, Page Up, and Page Down scroll the document while fullscreen.
 - Open documents are checked for edits every ~600 ms; open folders are rescanned every ~3 s.
-- Recent paths are stored locally in the OS configuration directory.
+- Recent paths are stored locally in the OS configuration directory. With a folder open, Recent
+  splits into the current workspace's own entries, newest first, and a second group below for
+  every other workspace, styled like the git status card. Picking a current-workspace entry opens
+  it in place and switches to Files, with it expanded and selected; picking another workspace's
+  entry (from the panel, Enter, the File menu, or the macOS Recent menu) asks first, since it
+  closes the current workspace — Finder, the command line, a dropped file, the Open pickers, and
+  Retry never ask. Up and Down move through both groups in the order shown.
 
 ## The app menu
 

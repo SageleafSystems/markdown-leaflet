@@ -7,11 +7,13 @@ use crate::config::Config;
 use crate::domain::document::DocumentKind;
 use crate::domain::folder::expand_file_ancestors;
 use crate::domain::links::{local_markdown_target, may_open_externally};
-use crate::domain::recent::{RecentItem, RecentKind};
+use crate::domain::recent::{self, RecentItem, RecentKind};
 use crate::domain::walk::collect_markdown_files;
 use crate::domain::workspace::{OpenRequest, Workspace, include_selected};
+use crate::gutter::LeftTab;
 use crate::gutter::motion::{Easing, Tween};
 use crate::platform::dialogs::{pick_file, pick_folder};
+use crate::ui::nav_scroll::RevealCursor;
 use iced::Task;
 use iced::widget::markdown;
 use std::path::PathBuf;
@@ -34,6 +36,36 @@ impl State {
             return guard;
         }
         self.request_open(request)
+    }
+
+    /// A user-initiated pick of a Recent entry (STORY-069 D5/D6): one already inside the open
+    /// workspace stays there — a file is selected in place, a folder is revealed and selected in
+    /// the tree — while one from elsewhere asks first, through `Dialog::SwitchWorkspace`, since
+    /// only that case leaves the current workspace.
+    fn activate_recent(&mut self, item: RecentItem) -> Task<Message> {
+        self.nav.recent_cursor = Some(item.path.clone());
+        let here = self
+            .root()
+            .is_some_and(|root| recent::is_within(root, &item.path));
+        if !here {
+            self.nav.pending_switch_workspace = Some(item);
+            self.open_dialog(crate::app::Dialog::SwitchWorkspace);
+            return Task::none();
+        }
+        match item.kind {
+            RecentKind::File => {
+                self.gutters.left_tab = LeftTab::Files;
+                self.update(Message::FileSelected(item.path))
+            }
+            RecentKind::Folder => {
+                self.gutters.left_tab = LeftTab::Files;
+                if let Mode::Folder { root, .. } = &self.mode {
+                    expand_file_ancestors(root, &item.path, &mut self.nav.expanded);
+                }
+                self.nav.expanded.insert(item.path.clone());
+                self.select_folder(item.path)
+            }
+        }
     }
 
     /// The Markdown file a clicked link names, when it lives in the open
@@ -100,11 +132,10 @@ impl State {
             );
             self.error = Some(ErrorNotice::new(
                 format!("Folder is unavailable: {}", scanned_root.display()),
-                Some(Message::OpenRecent(RecentItem {
-                    kind: RecentKind::Folder,
-                    path: scanned_root.clone(),
-                    selected: None,
-                })),
+                Some(Message::OpenRecent(RecentItem::folder(
+                    scanned_root.clone(),
+                    None,
+                ))),
             ));
             return Task::none();
         }
@@ -212,11 +243,21 @@ impl State {
                 }
             }
         }
+        let mut reveal = Task::none();
         if let (Some(root), Some(path)) = (recent_folder, opened) {
             expand_file_ancestors(&root, &path, &mut self.nav.expanded);
-            self.remember(RecentKind::Folder, root, Some(path));
+            self.remember(RecentKind::Folder, root.clone(), Some(path.clone()));
+            // Selecting a file from the Files tree (or a link to one) only ever updated the
+            // workspace's `Folder` entry above, never its own `File` entry, so Recent could not
+            // list it separately (STORY-069 D1/F1).
+            self.remember_file_in(path, root);
+            // A no-op when the row was already visible (it usually was — the user just clicked
+            // it); scrolls it into view when it was not, which an activation from Recent needs
+            // (STORY-069 AC#6/#9).
+            reveal =
+                iced::advanced::widget::operate(RevealCursor::new()).map(Message::NavCursorLocated);
         }
-        Task::batch([scroll, images, remeasure, start_edit_task])
+        Task::batch([scroll, images, remeasure, start_edit_task, reveal])
     }
 
     /// A file row was double-clicked (issue #84): hand it to the configured external editor, or
@@ -358,6 +399,22 @@ impl State {
             Message::OpenRecent(item) => {
                 self.nav.recent_cursor = Some(item.path.clone());
                 self.open_workspace_guarded(OpenRequest::from_recent(&item))
+            }
+            Message::ActivateRecent(item) => self.activate_recent(item),
+            Message::ConfirmSwitchWorkspace => {
+                let close = self.close_dialog();
+                let Some(item) = self.nav.pending_switch_workspace.take() else {
+                    return close;
+                };
+                self.nav.recent_cursor = Some(item.path.clone());
+                Task::batch([
+                    close,
+                    self.open_workspace_guarded(OpenRequest::from_recent(&item)),
+                ])
+            }
+            Message::CancelSwitchWorkspace => {
+                self.nav.pending_switch_workspace = None;
+                self.close_dialog()
             }
             Message::WorkspaceOpened(generation, request, loaded) => {
                 // A newer open has started since; its result is the one to show.
@@ -581,11 +638,7 @@ mod tests {
     }
 
     fn folder_item(path: &Path) -> RecentItem {
-        RecentItem {
-            kind: RecentKind::Folder,
-            path: path.to_path_buf(),
-            selected: None,
-        }
+        RecentItem::folder(path.to_path_buf(), None)
     }
 
     fn make_dirty(state: &mut State) {
@@ -717,11 +770,7 @@ mod tests {
     fn opening_a_recent_file_selects_it_in_its_folder() {
         let (_state, dir) = open_folder_state("recent-file");
         let mut state = State::blank();
-        let item = RecentItem {
-            kind: RecentKind::File,
-            path: dir.join("b.md"),
-            selected: None,
-        };
+        let item = RecentItem::file(dir.join("b.md"), dir.to_path_buf());
         let _ = state.update(Message::OpenRecent(item));
         state.complete_pending_open();
         assert!(selected_of(&state).is_some_and(|path| path.ends_with("b.md")));
@@ -983,5 +1032,140 @@ mod tests {
         let other = Document::open(dir.join("b.md")).unwrap();
         let _ = state.update(Message::DocumentReloaded(LoadedDocument::ready(Ok(other))));
         assert!(!state.git_loading);
+    }
+
+    // STORY-069: Recent grouped by workspace.
+
+    #[test]
+    fn selecting_a_file_in_the_tree_also_remembers_it_as_a_file_entry() {
+        let (mut state, dir) = open_folder_state("tree-select-remembers-file");
+        let _ = state.update(Message::FileSelected(dir.join("b.md")));
+        let doc = Document::open(dir.join("b.md")).unwrap();
+        let _ = state.document_loaded(state.nav.load_generation, LoadedDocument::ready(Ok(doc)));
+        // `remember_file_in` canonicalizes what it stores (STORY-069 D4/F6), so the expected
+        // paths must be too, or this fails wherever the raw and canonical forms of the scratch
+        // dir differ textually (e.g. an 8.3 short name on Windows).
+        let b_md = crate::domain::recent::absolute(&dir.join("b.md"));
+        let root = crate::domain::recent::absolute(dir.path());
+        assert!(
+            state
+                .recents
+                .iter()
+                .any(|item| item.kind == RecentKind::File
+                    && item.path == b_md
+                    && item.root.as_deref() == Some(root.as_path()))
+        );
+    }
+
+    #[test]
+    fn activating_a_file_inside_the_open_workspace_stays_rooted_and_shows_files() {
+        let (mut state, dir) = open_folder_state("activate-here-file");
+        state.gutters.left_tab = LeftTab::Recent;
+        let item = RecentItem::file(dir.join("b.md"), dir.to_path_buf());
+        let _ = state.update(Message::ActivateRecent(item));
+        assert_eq!(state.gutters.left_tab, LeftTab::Files);
+        assert!(state.menus.dialog.is_none());
+        assert_eq!(
+            state.nav.cursor.as_deref(),
+            Some(dir.join("b.md").as_path())
+        );
+        match &state.mode {
+            Mode::Folder { root, .. } => assert_eq!(root, &dir.to_path_buf()),
+            Mode::Welcome => panic!("still in folder mode"),
+        }
+    }
+
+    #[test]
+    fn activating_a_nested_folder_inside_the_open_workspace_expands_and_selects_it() {
+        let (mut state, dir) = open_folder_state("activate-here-folder");
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("sub/c.md"), "# c").unwrap();
+        if let Mode::Folder { files, .. } = &mut state.mode {
+            files.push(dir.join("sub/c.md"));
+        }
+        state.gutters.left_tab = LeftTab::Recent;
+        let item = RecentItem::folder(dir.join("sub"), None);
+        let _ = state.update(Message::ActivateRecent(item));
+        assert_eq!(state.gutters.left_tab, LeftTab::Files);
+        assert_eq!(state.nav.cursor.as_deref(), Some(dir.join("sub").as_path()));
+        assert!(state.nav.expanded.contains(&dir.join("sub")));
+        assert_eq!(
+            selected_of(&state),
+            None,
+            "the folder's stats show, not a document"
+        );
+    }
+
+    #[test]
+    fn activating_an_entry_from_another_workspace_asks_before_switching() {
+        let (mut state, _dir) = open_folder_state("activate-elsewhere");
+        let other = crate::testutil::scratch_dir("files-elsewhere-other");
+        std::fs::write(other.join("note.md"), "# note").unwrap();
+        let item = RecentItem::file(other.join("note.md"), other.to_path_buf());
+        let _ = state.update(Message::ActivateRecent(item.clone()));
+        assert_eq!(state.menus.dialog, Some(Dialog::SwitchWorkspace));
+        assert_eq!(state.nav.pending_switch_workspace, Some(item));
+        assert!(state.nav.opening.is_none());
+    }
+
+    #[test]
+    fn confirming_the_switch_opens_the_other_workspace_and_shows_it_in_files() {
+        let (mut state, _dir) = open_folder_state("activate-elsewhere-confirm");
+        let other = crate::testutil::scratch_dir("files-elsewhere-confirm-other");
+        std::fs::write(other.join("note.md"), "# note").unwrap();
+        let item = RecentItem::file(other.join("note.md"), other.to_path_buf());
+        let _ = state.update(Message::ActivateRecent(item));
+        let _ = state.update(Message::ConfirmSwitchWorkspace);
+        assert!(state.menus.dialog.is_none());
+        assert!(state.nav.pending_switch_workspace.is_none());
+        state.complete_pending_open();
+        // `open_folder` canonicalizes what it restores, so the expected path must be too (see
+        // `selecting_a_file_in_the_tree_also_remembers_it_as_a_file_entry`).
+        let note_md = crate::domain::recent::absolute(&other.join("note.md"));
+        assert_eq!(selected_of(&state), Some(note_md));
+        assert_eq!(state.gutters.left_tab, LeftTab::Files);
+    }
+
+    #[test]
+    fn cancelling_the_switch_leaves_the_current_workspace_untouched() {
+        let (mut state, dir) = open_folder_state("activate-elsewhere-cancel");
+        let other = crate::testutil::scratch_dir("files-elsewhere-cancel-other");
+        std::fs::write(other.join("note.md"), "# note").unwrap();
+        let item = RecentItem::file(other.join("note.md"), other.to_path_buf());
+        let _ = state.update(Message::ActivateRecent(item));
+        let _ = state.update(Message::CancelSwitchWorkspace);
+        assert!(state.menus.dialog.is_none());
+        assert!(state.nav.pending_switch_workspace.is_none());
+        assert!(state.nav.opening.is_none());
+        match &state.mode {
+            Mode::Folder { root, .. } => assert_eq!(root, &dir.to_path_buf()),
+            Mode::Welcome => panic!("still in folder mode"),
+        }
+    }
+
+    #[test]
+    fn switching_workspace_while_dirty_still_asks_about_unsaved_changes() {
+        let (mut state, _dir) = open_folder_state("activate-elsewhere-dirty");
+        make_dirty(&mut state);
+        let other = crate::testutil::scratch_dir("files-elsewhere-dirty-other");
+        std::fs::write(other.join("note.md"), "# note").unwrap();
+        let item = RecentItem::file(other.join("note.md"), other.to_path_buf());
+        let _ = state.update(Message::ActivateRecent(item));
+        assert_eq!(state.menus.dialog, Some(Dialog::SwitchWorkspace));
+        let _ = state.update(Message::ConfirmSwitchWorkspace);
+        // The dirty-edit guard still runs, on top of the switch dialog (STORY-069 AC#10).
+        assert_eq!(state.menus.dialog, Some(Dialog::DiscardEditChanges));
+        assert!(state.nav.opening.is_none());
+    }
+
+    #[test]
+    fn finder_and_retry_opens_never_ask_before_switching() {
+        let (mut state, _dir) = open_folder_state("raw-open-no-dialog");
+        let other = crate::testutil::scratch_dir("files-raw-open-other");
+        std::fs::write(other.join("note.md"), "# note").unwrap();
+        let item = RecentItem::file(other.join("note.md"), other.to_path_buf());
+        let _ = state.update(Message::OpenRecent(item));
+        assert!(state.menus.dialog.is_none());
+        assert!(state.nav.opening.is_some());
     }
 }

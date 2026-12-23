@@ -109,6 +109,10 @@ pub mod list {
     /// [`SCROLL_GUTTER`].
     pub const SCROLLBAR_WIDTH: f32 = 6.0;
     pub const SCROLLBAR_MARGIN: f32 = 1.0;
+    /// Caps the Recent panel's "other workspaces" footer card at a few rows before it scrolls on
+    /// its own, so it cannot crowd the current workspace's own card out of a short window
+    /// (STORY-069 F8).
+    pub const RECENT_FOOTER_MAX_HEIGHT: f32 = super::units(24.0);
 }
 
 #[cfg(test)]
