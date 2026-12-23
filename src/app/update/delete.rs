@@ -18,8 +18,7 @@ impl State {
                     return Task::none();
                 }
                 self.nav.pending_delete = Some(path);
-                self.open_dialog(Dialog::ConfirmDelete);
-                Task::none()
+                self.open_dialog(Dialog::ConfirmDelete)
             }
             Message::CancelDelete => {
                 self.nav.pending_delete = None;
@@ -135,10 +134,7 @@ mod tests {
         // anything (issue #115).
         let (mut state, _root, file) = state_with("enter-cancels-by-default");
         let _ = state.update(Message::DeleteItem(file.clone()));
-        assert_eq!(
-            state.menus.dialog_highlight,
-            crate::app::CONFIRM_DELETE_CANCEL
-        );
+        assert_eq!(state.dialog_control(), Some(crate::app::Control::Cancel));
         let _ = state.dialog_default_action();
         assert!(file.exists(), "Cancel is the safe default, not Trash");
         assert!(state.menus.dialog.is_none());
@@ -149,10 +145,7 @@ mod tests {
         let (mut state, _root, file) = state_with("tab-then-confirm");
         let _ = state.update(Message::DeleteItem(file.clone()));
         let _ = state.dialog_focus_move(1);
-        assert_eq!(
-            state.menus.dialog_highlight,
-            crate::app::CONFIRM_DELETE_TRASH
-        );
+        assert_eq!(state.dialog_control(), Some(crate::app::Control::Trash));
         let _ = state.dialog_default_action();
         assert!(!file.exists());
         assert!(state.menus.dialog.is_none());

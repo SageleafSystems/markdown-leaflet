@@ -87,6 +87,8 @@ impl State {
         self.gutters.reveal(GutterSide::Left);
         self.nav.draft_hover = false;
         self.nav.draft = Some(draft);
+        // Should it need a dialog, it starts on the name field.
+        self.menus.dialog_highlight = 0;
         let select = match select_to {
             Some(end) => iced::widget::operation::select_range(NEW_ITEM_INPUT, 0, end),
             None => iced::widget::operation::select_all(NEW_ITEM_INPUT),

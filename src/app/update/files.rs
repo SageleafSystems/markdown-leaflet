@@ -75,8 +75,7 @@ impl State {
             .is_some_and(|root| recent::is_within(root, &item.path));
         if !here {
             self.nav.pending_switch_workspace = Some(item);
-            self.open_dialog(crate::app::Dialog::SwitchWorkspace);
-            return Task::none();
+            return self.open_dialog(crate::app::Dialog::SwitchWorkspace);
         }
         self.nav.reveal_in_files = true;
         match item.kind {

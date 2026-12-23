@@ -318,8 +318,7 @@ impl State {
         // is pending. A confirmed workspace action starts a fresh open.
         self.nav.open_generation = self.nav.open_generation.wrapping_add(1);
         self.nav.opening = None;
-        self.open_dialog(Dialog::DiscardEditChanges);
-        Some(Task::none())
+        Some(self.open_dialog(Dialog::DiscardEditChanges))
     }
 }
 
@@ -327,7 +326,7 @@ impl State {
 mod tests {
     use super::*;
     use crate::actions::MenuAction;
-    use crate::app::{DISCARD_DIALOG_CANCEL, DISCARD_DIALOG_DISCARD, DISCARD_DIALOG_SAVE};
+    use crate::app::Control;
     use crate::domain::document::Document;
     use iced::keyboard::{Key, Modifiers, key::Named};
     use iced::widget::text_editor::{Action, Edit, Motion};
@@ -620,13 +619,13 @@ mod tests {
         let (mut state, _, _) = dirty_beside_another("modal-arrows");
         let _ = state.update(Message::ExitEdit);
         for (key, highlight) in [
-            (Named::ArrowLeft, DISCARD_DIALOG_DISCARD),
-            (Named::ArrowUp, DISCARD_DIALOG_SAVE),
-            (Named::ArrowRight, DISCARD_DIALOG_DISCARD),
-            (Named::ArrowDown, DISCARD_DIALOG_CANCEL),
+            (Named::ArrowLeft, Control::Discard),
+            (Named::ArrowUp, Control::Save),
+            (Named::ArrowRight, Control::Discard),
+            (Named::ArrowDown, Control::Cancel),
         ] {
             press(&mut state, key, Modifiers::empty());
-            assert_eq!(state.menus.dialog_highlight, highlight);
+            assert_eq!(state.dialog_control(), Some(highlight));
         }
         assert_eq!(state.nav.cursor, None);
         assert!(pending_exit(&state));
@@ -671,7 +670,7 @@ mod tests {
             true,
         ));
         assert_eq!(state.edit.as_ref().unwrap().text(), before);
-        assert_eq!(state.menus.dialog_highlight, DISCARD_DIALOG_DISCARD);
+        assert_eq!(state.dialog_control(), Some(crate::app::Control::Cancel));
     }
 
     #[test]

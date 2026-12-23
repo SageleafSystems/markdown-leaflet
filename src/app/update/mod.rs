@@ -9,6 +9,8 @@ use iced::Task;
 
 mod context_menu;
 mod delete;
+mod dialog;
+pub(crate) use dialog::Control;
 mod edit;
 mod exclude;
 mod external_link;

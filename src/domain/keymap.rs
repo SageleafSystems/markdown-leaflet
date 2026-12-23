@@ -39,6 +39,10 @@ pub enum Command {
     /// Arrows: move between a button dialog's buttons; nothing in any other dialog.
     DialogArrowPrevious,
     DialogArrowNext,
+    DialogUp,
+    DialogDown,
+    DialogPageUp,
+    DialogPageDown,
     NavUp,
     NavDown,
     NavExpand,
@@ -521,28 +525,42 @@ pub fn defaults() -> &'static [Binding] {
             Chord::new(ArrowLeft),
             Dialog,
             Group::App,
-            "Move between dialog buttons",
+            "Move between dialog controls",
         ),
         binding(
-            DialogArrowPrevious,
+            DialogUp,
             Chord::new(ArrowUp),
             Dialog,
             Group::App,
-            "Move between dialog buttons",
+            "Scroll dialog list, or move up",
         ),
         binding(
             DialogArrowNext,
             Chord::new(ArrowRight),
             Dialog,
             Group::App,
-            "Move between dialog buttons",
+            "Move between dialog controls",
         ),
         binding(
-            DialogArrowNext,
+            DialogDown,
             Chord::new(ArrowDown),
             Dialog,
             Group::App,
-            "Move between dialog buttons",
+            "Scroll dialog list, or move down",
+        ),
+        binding(
+            DialogPageUp,
+            Chord::new(PageUp),
+            Dialog,
+            Group::App,
+            "Scroll dialog list up a page",
+        ),
+        binding(
+            DialogPageDown,
+            Chord::new(PageDown),
+            Dialog,
+            Group::App,
+            "Scroll dialog list down a page",
         ),
         binding(
             DialogDefaultAction,
@@ -1168,7 +1186,10 @@ mod tests {
                 }
             }
         }
-        assert_eq!(resolve(&[Scope::Dialog], Chord::new(KeyName::PageUp)), None);
+        assert_eq!(
+            resolve(&[Scope::Dialog], Chord::new(KeyName::PageUp)),
+            Some(Command::DialogPageUp)
+        );
     }
 
     #[test]

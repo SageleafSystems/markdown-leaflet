@@ -2,7 +2,7 @@
 //! Rendering of the current state; no transitions live here.
 
 use crate::app::view::toolbar::tip;
-use crate::app::{Dialog, Message, Mode, State, chrome_size};
+use crate::app::{Message, Mode, State, chrome_size};
 use crate::domain::workspace::OpenRequest;
 use crate::layout::spacing;
 use crate::ui::icons::{self, svg_icon};
@@ -354,11 +354,7 @@ impl State {
             Some(menu) => self.with_context_menu(root, menu),
             None => root,
         };
-        // A draft that has no room inline is named in a dialog instead.
-        let dialog = self.menus.dialog.or_else(|| {
-            (self.nav.draft.is_some() && !self.draft_inline()).then_some(Dialog::NewItem)
-        });
-        if let Some(dialog) = dialog {
+        if let Some(dialog) = self.active_dialog() {
             let appearance = self.appearance;
             // `opaque` stops clicks reaching whatever is behind the dialog.
             root.push(opaque(
