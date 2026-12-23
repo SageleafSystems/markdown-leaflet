@@ -1042,13 +1042,18 @@ mod tests {
         let _ = state.update(Message::FileSelected(dir.join("b.md")));
         let doc = Document::open(dir.join("b.md")).unwrap();
         let _ = state.document_loaded(state.nav.load_generation, LoadedDocument::ready(Ok(doc)));
+        // `remember_file_in` canonicalizes what it stores (STORY-069 D4/F6), so the expected
+        // paths must be too, or this fails wherever the raw and canonical forms of the scratch
+        // dir differ textually (e.g. an 8.3 short name on Windows).
+        let b_md = crate::domain::recent::absolute(&dir.join("b.md"));
+        let root = crate::domain::recent::absolute(dir.path());
         assert!(
             state
                 .recents
                 .iter()
                 .any(|item| item.kind == RecentKind::File
-                    && item.path == dir.join("b.md")
-                    && item.root.as_deref() == Some(dir.path()))
+                    && item.path == b_md
+                    && item.root.as_deref() == Some(root.as_path()))
         );
     }
 
@@ -1114,10 +1119,10 @@ mod tests {
         assert!(state.menus.dialog.is_none());
         assert!(state.nav.pending_switch_workspace.is_none());
         state.complete_pending_open();
-        assert_eq!(
-            selected_of(&state).as_deref(),
-            Some(other.join("note.md").as_path())
-        );
+        // `open_folder` canonicalizes what it restores, so the expected path must be too (see
+        // `selecting_a_file_in_the_tree_also_remembers_it_as_a_file_entry`).
+        let note_md = crate::domain::recent::absolute(&other.join("note.md"));
+        assert_eq!(selected_of(&state), Some(note_md));
         assert_eq!(state.gutters.left_tab, LeftTab::Files);
     }
 

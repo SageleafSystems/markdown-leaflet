@@ -177,6 +177,11 @@ impl Workspace {
         }
         let root = recent::absolute(&root);
         let Scan { files, unreadable } = scan_markdown_files(&root, rules);
+        // `files` is built from the now-canonicalized `root`, so `selected` (which may still be
+        // in whatever form its caller had it in) must be canonicalized the same way before it is
+        // compared, or a selection that is really present looks missing (STORY-069 regression on
+        // Windows, where a short 8.3-form path and its canonical long form differ textually).
+        let selected = selected.map(|path| recent::absolute(&path));
         let (selected, issue) = match selected {
             Some(path) if files.contains(&path) => match Document::open(path.clone()) {
                 Ok(doc) => (Some(doc), None),
