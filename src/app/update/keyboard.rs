@@ -77,7 +77,8 @@ impl State {
                 };
                 // A focused text input already claimed this exact key (arrows,
                 // Ctrl+A/C, etc.); only Global bindings may still act on it.
-                let scopes = if (captured || drafting) && self.menus.dialog.is_none() {
+                let dialog_open = self.active_dialog().is_some();
+                let scopes = if (captured || drafting) && !dialog_open {
                     vec![Scope::Global]
                 } else {
                     self.input_scopes()
@@ -85,6 +86,19 @@ impl State {
                 let Some(command) = keymap::resolve(&scopes, chord) else {
                     return Task::none();
                 };
+                // A focused field that took Enter or an arrow has used it.
+                if captured
+                    && matches!(
+                        command,
+                        Command::DialogDefaultAction
+                            | Command::DialogArrowPrevious
+                            | Command::DialogArrowNext
+                            | Command::DialogUp
+                            | Command::DialogDown
+                    )
+                {
+                    return Task::none();
+                }
                 // Fullscreen keeps plain Page keys on the document, as a reading surface.
                 if command == Command::CycleRightTab && self.fullscreen {
                     return iced::advanced::widget::operate(match chord.key {
@@ -103,7 +117,9 @@ impl State {
     /// The file or folder the nav highlights, for F2 and Delete; nothing while a menu or dialog
     /// is up, which owns the keyboard.
     fn keyboard_nav_target(&self) -> Option<std::path::PathBuf> {
-        if self.menus.dialog.is_some() || self.menu_open() || !self.left_tab_visible(LeftTab::Files)
+        if self.active_dialog().is_some()
+            || self.menu_open()
+            || !self.left_tab_visible(LeftTab::Files)
         {
             return None;
         }
@@ -153,11 +169,15 @@ impl State {
                 self.update(Message::MenuAction(MenuAction::ToggleSourceView))
             }
             Command::ShowDetails => self.update(Message::SelectRightTab(RightTab::Details)),
-            Command::DialogFocusNext => self.dialog_focus_move(1),
-            Command::DialogFocusPrevious => self.dialog_focus_move(-1),
+            Command::DialogFocusNext | Command::DialogArrowNext => self.dialog_focus_move(1),
+            Command::DialogFocusPrevious | Command::DialogArrowPrevious => {
+                self.dialog_focus_move(-1)
+            }
             Command::DialogDefaultAction => self.dialog_default_action(),
-            Command::DialogArrowPrevious => self.dialog_arrow(-1),
-            Command::DialogArrowNext => self.dialog_arrow(1),
+            Command::DialogUp => self.dialog_vertical(-1),
+            Command::DialogDown => self.dialog_vertical(1),
+            Command::DialogPageUp => self.dialog_page(-1),
+            Command::DialogPageDown => self.dialog_page(1),
             Command::CycleRightTab => {
                 if !matches!(self.mode, Mode::Folder { .. }) {
                     return Task::none();
@@ -769,13 +789,13 @@ mod tests {
     fn closing_a_dialog_returns_focus_to_the_search_it_interrupted() {
         let mut state = State::blank();
         state.search_focused = true;
-        state.open_dialog(crate::app::Dialog::About);
+        let _ = state.open_dialog(crate::app::Dialog::About);
         assert!(state.dialog_restores_search);
         let _ = state.close_dialog();
         assert!(state.menus.dialog.is_none() && !state.dialog_restores_search);
         // Without prior focus there is nothing to restore.
         state.search_focused = false;
-        state.open_dialog(crate::app::Dialog::About);
+        let _ = state.open_dialog(crate::app::Dialog::About);
         assert!(!state.dialog_restores_search);
     }
 
@@ -1141,8 +1161,8 @@ mod tests {
         let (mut state, dir) = editing_dirty_document();
         let _ = state.update(Message::FileSelected(dir.join("other.md")));
         assert_eq!(
-            state.menus.dialog_highlight,
-            crate::app::DISCARD_DIALOG_CANCEL,
+            state.dialog_control(),
+            Some(crate::app::Control::Cancel),
             "Cancel is the safe default before any Tab press"
         );
         press(
@@ -1151,24 +1171,18 @@ mod tests {
             Modifiers::empty(),
             false,
         );
-        assert_eq!(
-            state.menus.dialog_highlight,
-            crate::app::DISCARD_DIALOG_SAVE
-        );
+        assert_eq!(state.dialog_control(), Some(crate::app::Control::Save));
         press(
             &mut state,
             Key::Named(Named::Tab),
             Modifiers::empty(),
             false,
         );
-        assert_eq!(
-            state.menus.dialog_highlight,
-            crate::app::DISCARD_DIALOG_DISCARD
-        );
+        assert_eq!(state.dialog_control(), Some(crate::app::Control::Discard));
         press(&mut state, Key::Named(Named::Tab), Modifiers::SHIFT, false);
         assert_eq!(
-            state.menus.dialog_highlight,
-            crate::app::DISCARD_DIALOG_SAVE,
+            state.dialog_control(),
+            Some(crate::app::Control::Save),
             "Shift+Tab cycles the other way"
         );
         press(

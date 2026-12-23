@@ -12,6 +12,10 @@ const DOCUMENT_EDITOR: &str = "document-editor";
 const FIND_INPUT: &str = "document-find";
 const NEW_ITEM_INPUT: &str = "new-item-name";
 const EXCLUDE_INPUT: &str = "exclude-pattern-input";
+const EXCLUDE_LIST: &str = "exclude-pattern-list";
+const GIT_COMMIT_INPUT: &str = "git-commit-message";
+/// The scrolling list of whichever read-only dialog is open.
+const DIALOG_SCROLL: &str = "dialog-list";
 const RELOAD_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(600);
 const FOLDER_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3);
 const NAV_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(160);
@@ -49,6 +53,7 @@ mod state;
 mod subscription;
 mod update;
 mod view;
+pub(crate) use update::Control;
 
 pub(crate) use message::*;
 pub(crate) use state::*;

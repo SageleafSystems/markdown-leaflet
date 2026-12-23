@@ -652,6 +652,24 @@ pub fn with_focus_ring(
     }
 }
 
+/// The same accent ring for a control `with_focus_ring` can't style (a checkbox), drawn around
+/// the container that wraps it.
+pub fn focus_outline(appearance: Appearance, focused: bool) -> container::Style {
+    let color = if focused {
+        colors(appearance).accent
+    } else {
+        Color::TRANSPARENT
+    };
+    container::Style {
+        border: Border {
+            color,
+            width: 2.0,
+            radius: 6.0.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
 /// A dialog's pill-shaped default action: solid accent fill, the same
 /// treatment a native dialog gives its default button.
 pub fn dialog_button_primary(

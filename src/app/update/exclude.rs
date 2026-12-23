@@ -11,8 +11,7 @@ impl State {
         match message {
             Message::OpenExcludeDialog => {
                 self.menus.exclude_input.clear();
-                self.open_dialog(Dialog::ExcludePatterns);
-                Task::none()
+                self.open_dialog(Dialog::ExcludePatterns)
             }
             Message::ExcludeInputChanged(value) => {
                 self.menus.exclude_input = value;

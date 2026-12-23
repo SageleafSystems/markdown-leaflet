@@ -46,15 +46,11 @@ impl State {
                 let result = self.opener.open_in_terminal(&dir);
                 self.report_failure(result, "open a terminal in", &dir, Message::OpenGitTerminal)
             }
-            Message::ShowGitChangedFiles => {
-                self.menus.dialog = Some(crate::app::Dialog::GitChangedFiles);
-                Task::none()
-            }
+            Message::ShowGitChangedFiles => self.open_dialog(crate::app::Dialog::GitChangedFiles),
             Message::ShowGitCommit => {
                 self.git_commit_message.clear();
                 self.git_commit_error = None;
-                self.menus.dialog = Some(crate::app::Dialog::GitCommit);
-                Task::none()
+                self.open_dialog(crate::app::Dialog::GitCommit)
             }
             Message::GitCommitMessageChanged(text) => {
                 self.git_commit_message = text;
@@ -66,10 +62,10 @@ impl State {
                 };
                 match git::commit(&status.repo_root, &self.git_commit_message) {
                     Ok(_) => {
-                        self.menus.dialog = None;
+                        let restore = self.close_dialog();
                         self.git_commit_message.clear();
                         self.git_commit_error = None;
-                        self.refresh_git_status()
+                        Task::batch([restore, self.refresh_git_status()])
                     }
                     Err(error) => {
                         tracing::warn!(context = "git", %error, "commit failed");

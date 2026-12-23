@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Menus and dialogs.
+//! Menus.
 
 use crate::actions::MenuAction;
 use crate::app::{
@@ -11,98 +11,6 @@ use crate::ui::theme::Appearance;
 use iced::Task;
 
 impl State {
-    /// Shows `dialog`, remembering whether the folder search had focus so closing can return it.
-    pub(crate) fn open_dialog(&mut self, dialog: Dialog) {
-        self.dialog_restores_search = self.search_focused;
-        self.menus.dialog = Some(dialog);
-        self.menus.dialog_highlight = dialog.safe_default_index();
-    }
-
-    /// Activates whichever button Enter should hit in the open dialog, since
-    /// `iced` buttons can't take keyboard focus for Tab/Space to reach. Only
-    /// a dialog with one unambiguous, non-destructive-by-default action gets
-    /// a binding; `ExternalLink` offers several open choices and no single
-    /// default, so it falls through to Cancel via Escape instead. A dialog
-    /// with `Dialog::button_count().is_some()` instead activates whichever of
-    /// its buttons `self.menus.dialog_highlight` currently names.
-    pub(crate) fn dialog_default_action(&mut self) -> Task<Message> {
-        match self.menus.dialog {
-            Some(Dialog::About | Dialog::Shortcuts | Dialog::GitChangedFiles) => {
-                self.update(Message::DismissDialog)
-            }
-            Some(Dialog::ConfirmDelete) => match self.menus.dialog_highlight {
-                crate::app::CONFIRM_DELETE_TRASH => self.update(Message::ConfirmDelete),
-                _ => self.update(Message::CancelDelete),
-            },
-            Some(Dialog::DiscardEditChanges) => match self.menus.dialog_highlight {
-                crate::app::DISCARD_DIALOG_SAVE => self.update(Message::SaveEdit),
-                crate::app::DISCARD_DIALOG_DISCARD => self.update(Message::ConfirmDiscardEdit),
-                _ => self.update(Message::CancelDiscardEdit),
-            },
-            Some(Dialog::SwitchWorkspace) => match self.menus.dialog_highlight {
-                crate::app::SWITCH_WORKSPACE_SWITCH => self.update(Message::ConfirmSwitchWorkspace),
-                _ => self.update(Message::CancelSwitchWorkspace),
-            },
-            Some(
-                Dialog::NewItem
-                | Dialog::ExternalLink
-                | Dialog::ExcludePatterns
-                | Dialog::GitCommit,
-            )
-            | None => Task::none(),
-        }
-    }
-
-    /// Tab/Shift+Tab inside a dialog. A dialog with `Dialog::button_count().is_some()` has no
-    /// text input to move real keyboard focus to, so this instead cycles
-    /// `MenuState::dialog_highlight` among its buttons (wrapping); every other dialog keeps the
-    /// original `focus_next`/`focus_previous` behavior, for a text input such as `NewItem`'s
-    /// name field.
-    pub(crate) fn dialog_focus_move(&mut self, direction: i32) -> Task<Message> {
-        if let Some(count) = self.menus.dialog.and_then(Dialog::button_count) {
-            let count = count as i32;
-            let current = self.menus.dialog_highlight as i32;
-            self.menus.dialog_highlight = (current + direction).rem_euclid(count) as usize;
-            return Task::none();
-        }
-        if direction > 0 {
-            iced::widget::operation::focus_next()
-        } else {
-            iced::widget::operation::focus_previous()
-        }
-    }
-
-    /// Arrows move between buttons only: in any other dialog they belong to its own widgets.
-    pub(crate) fn dialog_arrow(&mut self, direction: i32) -> Task<Message> {
-        match self.menus.dialog.and_then(Dialog::button_count) {
-            Some(_) => self.dialog_focus_move(direction),
-            None => Task::none(),
-        }
-    }
-
-    /// Hides the dialog and hands focus back to whatever held it before it opened.
-    pub(crate) fn close_dialog(&mut self) -> Task<Message> {
-        // Still editing means Save/Discard was not chosen: go back to the edited document.
-        let back_to_editor = self.menus.dialog == Some(Dialog::DiscardEditChanges) && self.editing;
-        if back_to_editor {
-            self.nav.cursor = self.current_document().map(|doc| doc.path.clone());
-            self.nav.invalidate_pending();
-        }
-        self.menus.dialog = None;
-        // Dismissing by Escape leaves nothing pending for the next dialog to act on.
-        self.nav.pending_external = None;
-        self.nav.pending_discard = None;
-        self.nav.edit_after_load = false;
-        self.menus.exclude_input.clear();
-        if std::mem::take(&mut self.dialog_restores_search) {
-            iced::widget::operation::focus(crate::app::SEARCH_INPUT)
-        } else if back_to_editor {
-            iced::widget::operation::focus(crate::app::DOCUMENT_EDITOR)
-        } else {
-            Task::none()
-        }
-    }
-
     /// Carries out a command chosen from the native or in-window menu.
     fn menu_action(&mut self, action: MenuAction) -> Task<Message> {
         #[cfg(not(target_os = "macos"))]
@@ -117,14 +25,8 @@ impl State {
             return Task::none();
         }
         match action {
-            MenuAction::About => {
-                self.open_dialog(Dialog::About);
-                Task::none()
-            }
-            MenuAction::Shortcuts => {
-                self.open_dialog(Dialog::Shortcuts);
-                Task::none()
-            }
+            MenuAction::About => self.open_dialog(Dialog::About),
+            MenuAction::Shortcuts => self.open_dialog(Dialog::Shortcuts),
             MenuAction::Quit => self
                 .guard_dirty_action(PendingDiscard::Quit)
                 .unwrap_or_else(iced::exit),

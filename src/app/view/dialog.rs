@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use crate::app::{Dialog, Message, State, chrome_size};
+use crate::app::Control;
+use crate::app::{DIALOG_SCROLL, Dialog, GIT_COMMIT_INPUT, Message, State, chrome_size};
 use crate::domain::git::ChangeState;
 use crate::domain::keymap;
 use crate::domain::recent::RecentItem;
@@ -92,10 +93,14 @@ impl State {
                     }
                 }
                 content = content.push(
-                    container(scrollable(body).height(iced::Length::Fixed(320.0)))
-                        .width(iced::Length::Fill)
-                        .padding(spacing::units(1.5))
-                        .style(move |_| theme::dialog_well(appearance)),
+                    container(
+                        scrollable(body)
+                            .id(DIALOG_SCROLL)
+                            .height(iced::Length::Fixed(320.0)),
+                    )
+                    .width(iced::Length::Fill)
+                    .padding(spacing::units(1.5))
+                    .style(move |_| theme::dialog_well(appearance)),
                 );
             }
             Dialog::Shortcuts => {
@@ -107,17 +112,25 @@ impl State {
                     }
                 }
                 content = content.push(
-                    container(scrollable(body).height(iced::Length::Fixed(360.0)))
-                        .width(iced::Length::Fill)
-                        .padding(spacing::units(1.5))
-                        .style(move |_| theme::dialog_well(appearance)),
+                    container(
+                        scrollable(body)
+                            .id(DIALOG_SCROLL)
+                            .height(iced::Length::Fixed(360.0)),
+                    )
+                    .width(iced::Length::Fill)
+                    .padding(spacing::units(1.5))
+                    .style(move |_| theme::dialog_well(appearance)),
                 );
             }
         }
         content = content.push(
             button(text("Close").size(chrome_size(13.0)))
                 .padding([spacing::units(0.75), spacing::units(2.0)])
-                .style(theme::dialog_button_primary(appearance))
+                .style(theme::with_focus_ring(
+                    theme::dialog_button_primary(appearance),
+                    appearance,
+                    self.dialog_ring(&Control::Close),
+                ))
                 .on_press(Message::DismissDialog),
         );
         container(content)
@@ -135,12 +148,7 @@ impl State {
     pub(crate) fn git_commit_dialog(&self) -> Element<'_, Message> {
         let appearance = self.appearance;
         let staged = self.git.as_ref().map_or(0, |status| status.staged);
-        let message_empty = self.git_commit_message.trim().is_empty();
-        let disabled_reason = match (staged == 0, message_empty) {
-            (true, _) => Some("Nothing staged to commit"),
-            (false, true) => Some("A commit message is required"),
-            (false, false) => None,
-        };
+        let disabled_reason = self.commit_blocker();
         let mut content = column![
             text("Commit").size(chrome_size(19.0)),
             text(format!(
@@ -150,6 +158,7 @@ impl State {
             .size(chrome_size(12.0))
             .color(theme::colors(appearance).text_muted),
             text_input("Commit message...", &self.git_commit_message)
+                .id(GIT_COMMIT_INPUT)
                 .on_input(Message::GitCommitMessageChanged)
                 .on_submit(Message::CommitGit)
                 .size(chrome_size(13.0))
@@ -166,11 +175,19 @@ impl State {
         }
         let commit = button(text("Commit").size(chrome_size(13.0)))
             .padding([spacing::units(0.75), spacing::units(2.0)])
-            .style(theme::dialog_button_primary(appearance))
+            .style(theme::with_focus_ring(
+                theme::dialog_button_primary(appearance),
+                appearance,
+                self.dialog_ring(&Control::Confirm),
+            ))
             .on_press_maybe(disabled_reason.is_none().then_some(Message::CommitGit));
         let cancel = button(text("Cancel").size(chrome_size(13.0)))
             .padding([spacing::units(0.75), spacing::units(2.0)])
-            .style(theme::dialog_button_secondary(appearance))
+            .style(theme::with_focus_ring(
+                theme::dialog_button_secondary(appearance),
+                appearance,
+                self.dialog_ring(&Control::Cancel),
+            ))
             .on_press(Message::DismissDialog);
         content = content.push(row![commit, cancel].spacing(spacing::GAP));
         if let Some(reason) = disabled_reason {
@@ -205,7 +222,6 @@ impl State {
                     .map(|name| name.to_string_lossy().into_owned())
             })
             .unwrap_or_default();
-        let highlight = self.menus.dialog_highlight;
         let content = column![
             text("Switch Workspace?").size(chrome_size(19.0)),
             text(format!(
@@ -219,7 +235,7 @@ impl State {
                     .style(theme::with_focus_ring(
                         theme::dialog_button_primary(appearance),
                         appearance,
-                        highlight == crate::app::SWITCH_WORKSPACE_SWITCH,
+                        self.dialog_ring(&Control::Switch),
                     ))
                     .on_press(Message::ConfirmSwitchWorkspace),
                 button(text("Cancel").size(chrome_size(13.0)))
@@ -227,7 +243,7 @@ impl State {
                     .style(theme::with_focus_ring(
                         theme::dialog_button_secondary(appearance),
                         appearance,
-                        highlight == crate::app::SWITCH_WORKSPACE_CANCEL,
+                        self.dialog_ring(&Control::Cancel),
                     ))
                     .on_press(Message::CancelSwitchWorkspace),
             ]

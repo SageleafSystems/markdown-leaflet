@@ -26,8 +26,7 @@ impl State {
             ExternalLinkAction::Ask => {
                 self.nav.pending_external = Some(path);
                 self.nav.external_always = false;
-                self.open_dialog(Dialog::ExternalLink);
-                Task::none()
+                self.open_dialog(Dialog::ExternalLink)
             }
             choice @ (ExternalLinkAction::Folder | ExternalLinkAction::Document) => {
                 self.apply_external(path, choice)

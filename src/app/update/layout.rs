@@ -45,6 +45,7 @@ impl State {
             }
             Message::WindowModeRead(None) => Task::none(),
             Message::WindowResized(size) => {
+                let had_dialog = self.active_dialog().is_some();
                 self.viewport = self.viewport.resized(size.width).with_height(size.height);
                 self.menus.context = None;
                 // A window edge being dragged must never wait on a slide.
@@ -55,7 +56,13 @@ impl State {
                         drag.max_width = max_width;
                     }
                 }
-                self.measure_preview_soon()
+                let measure = self.measure_preview_soon();
+                // Narrowing can move an inline name field into a dialog, which must be focused.
+                if !had_dialog && self.active_dialog().is_some() {
+                    Task::batch([measure, self.sync_dialog_focus()])
+                } else {
+                    measure
+                }
             }
             _ => unreachable!("layout messages are routed by State::update"),
         }
