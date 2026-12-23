@@ -131,6 +131,15 @@ pub(crate) enum Message {
     OpenFileClicked,
     OpenFolderClicked,
     OpenRecent(RecentItem),
+    /// A user-initiated pick of a Recent entry (panel row, Enter, File menu, macOS native Recent
+    /// menu): decides whether it stays in the current workspace or needs `Dialog::SwitchWorkspace`
+    /// first, unlike `OpenRecent`'s unprompted raw open (Finder, CLI, drop, pickers, Retry never
+    /// warn — STORY-069 D6/F5).
+    ActivateRecent(RecentItem),
+    /// `Dialog::SwitchWorkspace` was confirmed: opens `NavState::pending_switch_workspace` exactly
+    /// like `OpenRecent`.
+    ConfirmSwitchWorkspace,
+    CancelSwitchWorkspace,
     FileOpened(Option<PathBuf>),
     FolderOpened(Option<(PathBuf, crate::domain::walk::Scan)>),
     /// A file or folder (or a zip, extracted first) was dragged onto the window.

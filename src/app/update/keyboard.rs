@@ -140,7 +140,7 @@ impl State {
                         .and_then(|path| self.recents.iter().find(|item| &item.path == path))
                         .cloned();
                     if let Some(item) = selected {
-                        self.update(Message::OpenRecent(item))
+                        self.update(Message::ActivateRecent(item))
                     } else {
                         self.update(Message::ToggleReadingLayout)
                     }
@@ -316,7 +316,7 @@ impl State {
 mod tests {
     use crate::app::Mode;
     use crate::app::{ContextTarget, Message, State};
-    use crate::domain::recent::{RecentItem, RecentKind};
+    use crate::domain::recent::RecentItem;
     use crate::domain::selection::BlockId;
     use crate::domain::workspace::OpenRequest;
     use crate::gutter::{GutterSide, LeftTab, RightTab};
@@ -356,11 +356,7 @@ mod tests {
         state.nav.cursor = Some("/notes/a.md".into());
         state.recents = ["/older", "/middle", "/newer"]
             .into_iter()
-            .map(|path| RecentItem {
-                kind: RecentKind::Folder,
-                path: path.into(),
-                selected: None,
-            })
+            .map(|path| RecentItem::folder(path.into(), None))
             .collect();
         state
     }
@@ -427,6 +423,17 @@ mod tests {
             Modifiers::empty(),
             false,
         );
+        // "/middle" is a different workspace than "/notes", so Enter asks first (STORY-069 D6)
+        // rather than opening it right away.
+        press(
+            &mut state,
+            Key::Named(Named::Enter),
+            Modifiers::empty(),
+            false,
+        );
+        assert_eq!(state.menus.dialog, Some(crate::app::Dialog::SwitchWorkspace));
+        assert_eq!(state.nav.opening, None);
+        // Switch is the default button, so a second Enter completes it (D7).
         press(
             &mut state,
             Key::Named(Named::Enter),
@@ -904,11 +911,7 @@ mod tests {
     #[test]
     fn focused_document_link_takes_enter_over_a_recent_selection() {
         let (mut state, dir, opener) = with_focused_link();
-        state.recents = vec![RecentItem {
-            kind: RecentKind::Folder,
-            path: dir.to_path_buf(),
-            selected: None,
-        }];
+        state.recents = vec![RecentItem::folder(dir.to_path_buf(), None)];
         cycle_left_tab(&mut state);
         assert_eq!(state.gutters.left_tab, LeftTab::Recent);
         press(

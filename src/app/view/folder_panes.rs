@@ -509,7 +509,10 @@ impl State {
     ) {
         let (left, left_footer): (Element<'a, Message>, Option<GitFooter<'a>>) =
             if self.gutters.left_tab == LeftTab::Recent {
-                (self.recent_panel(), None)
+                // The "other workspaces" card is a sibling of the Recent card, not nested inside
+                // it, the same `footer` slot the Files tab's git status uses below (STORY-069
+                // AC#1).
+                (self.recent_panel(), self.recent_footer())
             } else {
                 let nav = column![
                     self.nav_new_item_field(),

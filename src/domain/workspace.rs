@@ -72,10 +72,13 @@ impl OpenRequest {
         Self::Dropped(recent::absolute(&path))
     }
 
-    /// The request a recent item stands for.
+    /// The request a recent item stands for. A `File` entry opens its remembered workspace (its
+    /// parent folder, when none was stored — STORY-069 D8) with itself selected, rather than
+    /// re-rooting at its own parent the way a fresh `OpenRequest::file` would: reopening it from
+    /// another workspace must land back in the folder it came from, tree and all (F3).
     pub fn from_recent(item: &recent::RecentItem) -> Self {
         match item.kind {
-            recent::RecentKind::File => Self::file(&item.path),
+            recent::RecentKind::File => Self::folder(item.workspace_root(), Some(item.path.clone())),
             recent::RecentKind::Folder => Self::folder(item.path.clone(), item.selected.clone()),
         }
     }
@@ -361,10 +364,31 @@ mod tests {
                 .run(&rules)
                 .is_err()
         );
+        let item = recent::RecentItem::folder(root.clone(), Some(root.join("a.md")));
+        assert_eq!(
+            OpenRequest::from_recent(&item),
+            OpenRequest::folder(root.clone(), Some(root.join("a.md")))
+        );
+    }
+
+    #[test]
+    fn a_recent_file_reopens_its_remembered_workspace_not_just_its_parent() {
+        let (_guard, root) = fixture("recent-file-root");
+        let item = recent::RecentItem::file(root.join("a.md"), root.clone());
+        assert_eq!(
+            OpenRequest::from_recent(&item),
+            OpenRequest::folder(root.clone(), Some(root.join("a.md")))
+        );
+    }
+
+    #[test]
+    fn a_recent_file_with_no_stored_root_falls_back_to_its_parent_folder() {
+        let (_guard, root) = fixture("recent-file-no-root");
         let item = recent::RecentItem {
-            kind: recent::RecentKind::Folder,
-            path: root.clone(),
-            selected: Some(root.join("a.md")),
+            kind: recent::RecentKind::File,
+            path: root.join("a.md"),
+            selected: None,
+            root: None,
         };
         assert_eq!(
             OpenRequest::from_recent(&item),

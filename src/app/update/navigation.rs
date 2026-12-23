@@ -258,24 +258,24 @@ impl State {
         }
     }
 
-    /// Recent follows the same clamped arrow behavior as Files, with an independent cursor.
+    /// Recent follows the same clamped arrow behavior as Files, with an independent cursor —
+    /// walking the current workspace's group then every other workspace's, the same order the
+    /// panel renders them in (STORY-069 F7), rather than `self.recents`' raw storage order.
     pub(crate) fn move_recent_selection(&mut self, direction: isize) -> Task<Message> {
-        if self.recents.is_empty() {
+        let order = crate::domain::recent::grouped_order(&self.recents, self.root());
+        if order.is_empty() {
             self.nav.recent_cursor = None;
             return Task::none();
         }
-        let index = self
-            .recents
+        let index = order
             .iter()
             .position(|item| Some(&item.path) == self.nav.recent_cursor.as_ref());
         let next = match index {
-            Some(index) => index
-                .saturating_add_signed(direction)
-                .min(self.recents.len() - 1),
-            None if direction < 0 => self.recents.len() - 1,
+            Some(index) => index.saturating_add_signed(direction).min(order.len() - 1),
+            None if direction < 0 => order.len() - 1,
             None => 0,
         };
-        self.nav.recent_cursor = Some(self.recents[next].path.clone());
+        self.nav.recent_cursor = Some(order[next].path.clone());
         iced::advanced::widget::operate(RevealCursor::for_ids(RECENT_SCROLL, RECENT_CURSOR))
             .map(Message::RecentCursorLocated)
     }
@@ -821,5 +821,35 @@ mod tests {
         assert_eq!(state.nav.cursor, Some(sub));
         assert!(state.current_document().is_none());
         assert!(state.nav.pending_discard.is_none());
+    }
+
+    #[test]
+    fn recent_arrows_walk_the_current_workspace_before_other_workspaces() {
+        use crate::domain::recent::RecentItem;
+        let mut state = folder_state(); // root: "/notes"
+        // Stored newest-first with "elsewhere" on top, so the raw storage order would visit it
+        // first; the panel always shows the current workspace's own group first (STORY-069 F7),
+        // and the arrow keys must walk that same order, not the raw one.
+        state.recents = vec![
+            RecentItem::file("/elsewhere/b.md".into(), "/elsewhere".into()),
+            RecentItem::file("/notes/a.md".into(), "/notes".into()),
+        ];
+        let _ = state.move_recent_selection(1);
+        assert_eq!(
+            state.nav.recent_cursor,
+            Some(PathBuf::from("/notes/a.md")),
+            "the current workspace's entry comes first"
+        );
+        let _ = state.move_recent_selection(1);
+        assert_eq!(
+            state.nav.recent_cursor,
+            Some(PathBuf::from("/elsewhere/b.md"))
+        );
+        // Clamped at the far end, same as Files' own arrow behavior.
+        let _ = state.move_recent_selection(1);
+        assert_eq!(
+            state.nav.recent_cursor,
+            Some(PathBuf::from("/elsewhere/b.md"))
+        );
     }
 }

@@ -61,6 +61,11 @@ pub(crate) enum Dialog {
     /// draft text lives in `State::git_commit_message`, not in this variant, same as `NewItem`'s
     /// draft lives in `NavState::draft`.
     GitCommit,
+    /// Warns that activating `NavState::pending_switch_workspace` will leave the open workspace,
+    /// before a user-initiated pick of another workspace's Recent entry acts on it (STORY-069
+    /// D6/F5) — never shown for `OpenRecent`'s unprompted raw open (Finder, CLI, drop, pickers,
+    /// Retry).
+    SwitchWorkspace,
 }
 
 /// Which network write operation (TASK-014.06's `fetch`/`pull_rebase`/`push`) is currently running, if
@@ -82,6 +87,10 @@ pub(crate) const DISCARD_DIALOG_CANCEL: usize = 2;
 pub(crate) const CONFIRM_DELETE_TRASH: usize = 0;
 pub(crate) const CONFIRM_DELETE_CANCEL: usize = 1;
 
+/// `Dialog::SwitchWorkspace`'s buttons, in display order.
+pub(crate) const SWITCH_WORKSPACE_SWITCH: usize = 0;
+pub(crate) const SWITCH_WORKSPACE_CANCEL: usize = 1;
+
 impl Dialog {
     /// `Some(n)` for a dialog whose only interactive surface is `n` buttons, in display order —
     /// opts it into `MenuState::dialog_highlight` cycling (Tab/Shift+Tab), Enter activating
@@ -98,7 +107,7 @@ impl Dialog {
     /// else needs touching — the cycling, activation, and ring are shared.
     pub(crate) fn button_count(self) -> Option<usize> {
         match self {
-            Self::ConfirmDelete => Some(2),
+            Self::ConfirmDelete | Self::SwitchWorkspace => Some(2),
             Self::DiscardEditChanges => Some(3),
             Self::About
             | Self::Shortcuts
@@ -113,9 +122,14 @@ impl Dialog {
     /// Which button index Enter activates before any Tab press — always the non-destructive
     /// choice, so a reflex Enter never does something irreversible. Only meaningful when
     /// `button_count` is `Some`.
+    ///
+    /// `SwitchWorkspace` is the deliberate exception (D7): its default is Switch, not Cancel, so
+    /// Enter, Enter completes the activation that opened it. Nothing is lost by doing so — the
+    /// dirty-edit guard still runs, before the switch, on top of this dialog (`open_workspace_guarded`).
     pub(crate) fn safe_default_index(self) -> usize {
         match self {
             Self::ConfirmDelete => CONFIRM_DELETE_CANCEL,
+            Self::SwitchWorkspace => SWITCH_WORKSPACE_SWITCH,
             _ => DISCARD_DIALOG_CANCEL,
         }
     }
@@ -404,6 +418,9 @@ pub(crate) struct NavState {
     /// The action a `guard_dirty_action` call deferred, while the discard-changes dialog asks
     /// about the dirty editing session in the way (issue #84).
     pub(crate) pending_discard: Option<PendingDiscard>,
+    /// The other workspace's Recent entry `Dialog::SwitchWorkspace` is asking about (STORY-069
+    /// D6/F5).
+    pub(crate) pending_switch_workspace: Option<RecentItem>,
     /// Set by a double-click that asked to edit a file not already open (issue #84): once its
     /// `DocumentLoaded` lands, `files::document_loaded` starts editing it. Left `false` by a
     /// double-click deferred behind the discard-changes dialog, so cancelling or discarding
@@ -721,6 +738,7 @@ impl State {
             kind,
             path,
             selected: None,
+            root: None,
         })
     }
 
@@ -838,14 +856,27 @@ impl State {
     }
 
     pub(crate) fn remember(&mut self, kind: RecentKind, path: PathBuf, selected: Option<PathBuf>) {
-        recent::remember(
-            &mut self.recents,
-            RecentItem {
-                kind,
-                path: recent::absolute(&path),
-                selected: selected.map(|path| recent::absolute(&path)),
-            },
-        );
+        self.remember_item(RecentItem {
+            kind,
+            path: recent::absolute(&path),
+            selected: selected.map(|path| recent::absolute(&path)),
+            root: None,
+        });
+    }
+
+    /// Remembers `path` as a file opened within the workspace rooted at `root` — unlike `remember`
+    /// with `RecentKind::File`, this keeps that workspace so reopening the entry later, from
+    /// another workspace, restores it instead of just the file's immediate parent (STORY-069
+    /// D1/F3/F4).
+    pub(crate) fn remember_file_in(&mut self, path: PathBuf, root: PathBuf) {
+        self.remember_item(RecentItem::file(
+            recent::absolute(&path),
+            recent::absolute(&root),
+        ));
+    }
+
+    fn remember_item(&mut self, item: RecentItem) {
+        recent::remember(&mut self.recents, item);
         if !self
             .recents
             .iter()
@@ -892,9 +923,10 @@ impl State {
                         .filter(|doc| doc.path == *path)
                         .map(|doc| doc.path.clone()),
                 };
+                let root = workspace.root.clone();
                 let task = self.show_workspace(workspace);
                 if let Some(opened) = opened {
-                    self.remember(RecentKind::File, opened, None);
+                    self.remember_file_in(opened, root);
                 }
                 task
             }
@@ -902,11 +934,9 @@ impl State {
                 tracing::warn!(context = "fs", error = %err, "failed to open");
                 let retry = match request {
                     OpenRequest::File(path) => Message::FileOpened(Some(path)),
-                    OpenRequest::Folder { root, selected } => Message::OpenRecent(RecentItem {
-                        kind: RecentKind::Folder,
-                        path: root,
-                        selected,
-                    }),
+                    OpenRequest::Folder { root, selected } => {
+                        Message::OpenRecent(RecentItem::folder(root, selected))
+                    }
                     OpenRequest::Dropped(path) => Message::FileDropped(path),
                 };
                 self.error = Some(ErrorNotice::new(err.to_string(), Some(retry)));
@@ -968,6 +998,9 @@ impl State {
         self.editing = false;
         self.edit_border.snap_to(0.0);
         self.gutters.reveal(GutterSide::Left);
+        // Opening a workspace is always worth seeing in the Files tree, even when Recent (or,
+        // once opened, nothing) was showing before (STORY-069 AC#6/#7/#9).
+        self.gutters.left_tab = LeftTab::Files;
         self.nav.history.clear();
         self.nav.history_target = None;
         self.nav.scroll_y = 0.0;
