@@ -315,6 +315,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn grouping_is_symlink_aware_because_paths_are_canonicalized_before_it_runs() {
         let real = crate::testutil::scratch_dir("recent-symlink-real");
         std::fs::write(real.join("a.md"), "# a").unwrap();
