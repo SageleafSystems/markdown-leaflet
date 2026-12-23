@@ -2,17 +2,17 @@
 //! The toolbar's title and search field, laid out together in the one slot between the left
 //! cluster and the right actions. The title sits at the slot's start and the search at its end.
 //! At rest the search keeps its width and the title takes what is left (up to a maximum); as
-//! `expand` goes from 0 to 1 the title shrinks to a third of its width and the search grows into
-//! the room it leaves, so the two share one slot and can never overlap or leave a jump.
+//! `expand` goes from 0 to 1 the search grows by a modest, fixed amount (STORY-060 — focusing
+//! search should not make it consume most of the slot) rather than taking everything the title
+//! would otherwise concede, and the title gives up only the room that growth actually needs,
+//! eliding (its own `EllipsisText`) before it ever touches the search. The two share one slot
+//! and can never overlap or leave a jump.
 
 use iced::advanced::widget::{Operation, Tree};
 use iced::advanced::{
     Clipboard, Layout, Shell, Widget, layout, mouse, overlay as adv_overlay, renderer,
 };
 use iced::{Element, Event, Length, Point, Rectangle, Size, Vector};
-
-/// How much of its width the title keeps when the search is fully expanded.
-pub const TITLE_SHRUNK_TO: f32 = 1.0 / 3.0;
 
 /// The two widths for a slot `available` wide.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -22,28 +22,36 @@ pub struct Split {
 }
 
 /// Splits `available` between a title whose natural width is `title_natural` (capped at
-/// `title_max`) and a search field that rests at `search_rest`, `gap` apart, with the search
-/// `expand` of the way to filling everything the shrinking title leaves.
+/// `title_max`) and a search field that rests at `search_rest`, `gap` apart. As `expand` goes
+/// from 0 to 1 the search grows by `search_growth` at most — a modest amount regardless of how
+/// much room the slot has — and the title gives up only the width that growth needs, down to
+/// nothing if the slot is too narrow for both: the title's own `EllipsisText` elides whatever
+/// that leaves it, rather than the search ever consuming the room the title gives up.
 pub fn split(
     available: f32,
     title_natural: f32,
     expand: f32,
     search_rest: f32,
+    search_growth: f32,
     title_max: f32,
     gap: f32,
 ) -> Split {
     let expand = expand.clamp(0.0, 1.0);
     let rest = search_rest.min(available).max(0.0);
     // At rest the title may take only what the search leaves it.
-    let room = (available - rest - gap).max(0.0);
-    let full = title_natural.min(title_max).min(room);
-    let title = full * (1.0 - (1.0 - TITLE_SHRUNK_TO) * expand);
-    let gap = if title > 0.0 { gap } else { 0.0 };
-    let grown = (available - title - gap).max(rest);
-    Split {
-        title,
-        search: rest + (grown - rest) * expand,
-    }
+    let room_at_rest = (available - rest - gap).max(0.0);
+    let title_at_rest = title_natural.min(title_max).min(room_at_rest);
+
+    // Fully focused, the search wants only a modest bit more than its resting width, never
+    // everything the title would otherwise concede; the title gives up just enough room for
+    // that, eliding the rest, rather than the search growing to fill the slot.
+    let search_at_full = (rest + search_growth).min(available);
+    let room_at_full = (available - search_at_full - gap).max(0.0);
+    let title_at_full = title_at_rest.min(room_at_full);
+
+    let title = title_at_rest + (title_at_full - title_at_rest) * expand;
+    let search = rest + (search_at_full - rest) * expand;
+    Split { title, search }
 }
 
 pub struct TitleSearch<'a, Message> {
@@ -51,6 +59,7 @@ pub struct TitleSearch<'a, Message> {
     children: [Element<'a, Message>; 2],
     expand: f32,
     search_rest: f32,
+    search_growth: f32,
     title_max: f32,
     gap: f32,
 }
@@ -61,6 +70,7 @@ impl<'a, Message> TitleSearch<'a, Message> {
         search: impl Into<Element<'a, Message>>,
         expand: f32,
         search_rest: f32,
+        search_growth: f32,
         title_max: f32,
         gap: f32,
     ) -> Self {
@@ -68,6 +78,7 @@ impl<'a, Message> TitleSearch<'a, Message> {
             children: [title.into(), search.into()],
             expand,
             search_rest,
+            search_growth,
             title_max,
             gap,
         }
@@ -118,6 +129,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TitleSearch<'_, M
             natural,
             self.expand,
             self.search_rest,
+            self.search_growth,
             self.title_max,
             self.gap,
         );
@@ -262,11 +274,12 @@ mod tests {
     use super::*;
 
     const REST: f32 = 220.0;
+    const GROWTH: f32 = 24.0;
     const MAX: f32 = 240.0;
     const GAP: f32 = 8.0;
 
     fn at(available: f32, natural: f32, expand: f32) -> Split {
-        split(available, natural, expand, REST, MAX, GAP)
+        split(available, natural, expand, REST, GROWTH, MAX, GAP)
     }
 
     #[test]
@@ -291,10 +304,27 @@ mod tests {
     }
 
     #[test]
-    fn expanding_shrinks_the_title_to_a_third_and_the_search_fills_the_rest() {
-        let split = at(800.0, 240.0, 1.0);
-        assert!((split.title - 240.0 * TITLE_SHRUNK_TO).abs() < 1e-3);
-        assert!((split.search - (800.0 - split.title - GAP)).abs() < 1e-3);
+    fn test_growth_matches_the_real_spacing_constant() {
+        assert_eq!(GROWTH, crate::layout::spacing::SEARCH_EXPAND_GROWTH);
+    }
+
+    #[test]
+    fn focusing_search_in_a_wide_toolbar_grows_it_only_slightly_and_leaves_the_title_alone() {
+        // Plenty of room for both the title's full size and the search's modest growth target,
+        // so the title should not have to give up anything at all.
+        let split = at(1400.0, 240.0, 1.0);
+        assert_eq!(split.search, REST + GROWTH);
+        assert_eq!(split.title, 240.0);
+    }
+
+    #[test]
+    fn a_narrow_slot_elides_the_title_before_capping_the_searchs_growth() {
+        // Not enough width for both the title's full size and the search's growth target: the
+        // title gives up the shortfall (its own ellipsis handles the rest); the search still
+        // reaches its modest target rather than being squeezed itself.
+        let split = at(450.0, 240.0, 1.0);
+        assert_eq!(split.search, REST + GROWTH);
+        assert_eq!(split.title, 450.0 - (REST + GROWTH) - GAP);
     }
 
     #[test]
@@ -325,10 +355,10 @@ mod tests {
     }
 
     #[test]
-    fn with_no_title_the_search_takes_the_whole_slot_without_a_stray_gap() {
+    fn with_no_title_the_search_still_only_grows_by_its_modest_amount() {
         let split = at(800.0, 0.0, 1.0);
         assert_eq!(split.title, 0.0);
-        assert_eq!(split.search, 800.0);
+        assert_eq!(split.search, REST + GROWTH);
         assert_eq!(at(800.0, 0.0, 0.0).search, REST);
     }
 

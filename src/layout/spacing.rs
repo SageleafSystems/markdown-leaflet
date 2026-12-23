@@ -37,6 +37,11 @@ pub const WELL_PAD: f32 = 2.0;
 pub const WELL_INSET: f32 = WELL_BORDER + WELL_PAD;
 /// The toolbar's search field at rest, in a full-width toolbar.
 pub const SEARCH_WIDTH: f32 = units(27.5);
+/// How much wider than [`SEARCH_WIDTH`] the search field may grow once focused (STORY-060):
+/// deliberately modest, so focusing it reads as a small nudge rather than the field consuming
+/// most of the title/search slot. The document title gives up room for this growth, eliding
+/// with an ellipsis, before the field's own growth is ever limited by it.
+pub const SEARCH_EXPAND_GROWTH: f32 = units(3.0);
 /// The widest the toolbar's document title grows.
 pub const TITLE_MAX_WIDTH: f32 = units(30.0);
 /// Space between a tooltip and the control it describes.

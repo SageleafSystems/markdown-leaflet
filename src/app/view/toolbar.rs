@@ -977,6 +977,7 @@ impl State {
                 search_widget,
                 self.search_expand.value(),
                 spacing::SEARCH_WIDTH,
+                spacing::SEARCH_EXPAND_GROWTH,
                 spacing::TITLE_MAX_WIDTH,
                 spacing::GAP,
             )
