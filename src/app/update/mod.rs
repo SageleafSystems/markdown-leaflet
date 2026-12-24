@@ -9,6 +9,7 @@ use iced::Task;
 
 mod context_menu;
 mod delete;
+mod diagrams;
 mod dialog;
 pub(crate) use dialog::Control;
 mod edit;
@@ -121,6 +122,7 @@ impl State {
             Message::ReloadImage(..) => self.update_images(message),
             Message::ReloadAllImages => self.update_images(message),
             Message::ImagePreviewLoaded(..) => self.update_images(message),
+            Message::DiagramRendered(..) => self.update_diagrams(message),
             Message::ThumbnailLoaded(..) => self.update_thumbnails(message),
             Message::ContextImagePressed(..) => self.update_context_menu(message),
             Message::HistoryBack => self.update_history(message),

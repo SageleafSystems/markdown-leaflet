@@ -234,6 +234,7 @@ impl State {
         let mut opened = None;
         let mut scroll = Task::none();
         let mut images = Task::none();
+        let mut diagrams = Task::none();
         let mut remeasure = Task::none();
         let mut start_edit_task = Task::none();
         if let Mode::Folder { selected, .. } = &mut self.mode {
@@ -264,6 +265,7 @@ impl State {
                         scroll = self.finish_load(path.clone());
                     }
                     images = self.load_images();
+                    diagrams = self.load_diagrams();
                     remeasure = self.measure_preview_soon();
                     if start_edit {
                         start_edit_task = self.update(Message::StartEdit);
@@ -291,7 +293,7 @@ impl State {
             reveal =
                 iced::advanced::widget::operate(RevealCursor::new()).map(Message::NavCursorLocated);
         }
-        Task::batch([scroll, images, remeasure, start_edit_task, reveal])
+        Task::batch([scroll, images, diagrams, remeasure, start_edit_task, reveal])
     }
 
     /// A file row was double-clicked (issue #84): hand it to the configured external editor, or
@@ -431,7 +433,12 @@ impl State {
         } else {
             Task::none()
         };
-        Task::batch([self.load_images(), self.measure_preview_soon(), git_refresh])
+        Task::batch([
+            self.load_images(),
+            self.load_diagrams(),
+            self.measure_preview_soon(),
+            git_refresh,
+        ])
     }
 
     pub(crate) fn update_files(&mut self, message: Message) -> Task<Message> {

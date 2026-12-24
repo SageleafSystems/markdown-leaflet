@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Rendering a `mermaid` fence's source to SVG. The only module that knows about `merman`;
-//! `ui::rasterize` turns the SVG this produces into a bitmap, off the UI thread, without ever
+//! `domain::raster` turns the SVG this produces into a bitmap, off the UI thread, without ever
 //! involving this module or `merman` again.
 
+use iced::widget::markdown;
 use merman::Renderer;
 use merman::model::MermaidConfig;
 
@@ -10,6 +11,44 @@ use merman::model::MermaidConfig;
 /// is prose, not a payload, and a huge fence is either a mistake or an attempt to make rendering
 /// expensive.
 pub const MAX_SOURCE_BYTES: usize = 64 * 1024;
+
+/// Every `mermaid` fenced code block's source in `items`, in document order, looking inside
+/// lists and quotes the same way `domain::images::image_urls` does for images. A fence is a
+/// diagram when the first word of its info string is `mermaid`, ignoring case; any other fence
+/// (including one with trailing info, e.g. `mermaid foo`) is left alone.
+pub fn mermaid_sources(items: &[markdown::Item]) -> Vec<&str> {
+    let mut sources = Vec::new();
+    collect(items, &mut sources);
+    sources
+}
+
+fn collect<'a>(items: &'a [markdown::Item], sources: &mut Vec<&'a str>) {
+    for item in items {
+        match item {
+            markdown::Item::CodeBlock { language, code, .. } if is_mermaid(language.as_deref()) => {
+                sources.push(code.as_str());
+            }
+            markdown::Item::Quote(inner) => collect(inner, sources),
+            markdown::Item::List { bullets, .. } => {
+                for bullet in bullets {
+                    match bullet {
+                        markdown::Bullet::Point { items }
+                        | markdown::Bullet::Task { items, .. } => {
+                            collect(items, sources);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn is_mermaid(language: Option<&str>) -> bool {
+    language
+        .and_then(|language| language.split_whitespace().next())
+        .is_some_and(|word| word.eq_ignore_ascii_case("mermaid"))
+}
 
 /// The colors a diagram renders with, derived from the active appearance (`ui::theme`) plus any
 /// user colors from the config file. Every field is a CSS color string, fed straight into
@@ -100,9 +139,54 @@ mod tests {
         }
     }
 
+    fn items(source: &str) -> Vec<markdown::Item> {
+        markdown::parse(source).collect()
+    }
+
+    #[test]
+    fn a_mermaid_fence_is_found_ignoring_case_and_other_fences_are_left_alone() {
+        let source = "```mermaid\nflowchart LR\nA --> B\n```\n\n```rust\nfn x() {}\n```";
+        assert_eq!(
+            mermaid_sources(&items(source)),
+            vec!["flowchart LR\nA --> B\n"]
+        );
+
+        let shouting = "```MERMAID\nflowchart LR\nA --> B\n```";
+        assert_eq!(
+            mermaid_sources(&items(shouting)),
+            vec!["flowchart LR\nA --> B\n"]
+        );
+    }
+
+    #[test]
+    fn a_fence_whose_info_string_only_starts_with_mermaid_is_still_a_diagram() {
+        let source = "```mermaid title=\"demo\"\nflowchart LR\nA --> B\n```";
+        assert_eq!(
+            mermaid_sources(&items(source)),
+            vec!["flowchart LR\nA --> B\n"]
+        );
+    }
+
+    #[test]
+    fn a_fence_whose_info_string_merely_contains_mermaid_is_not_a_diagram() {
+        let source = "```not-mermaid\nflowchart LR\nA --> B\n```";
+        assert!(mermaid_sources(&items(source)).is_empty());
+    }
+
+    #[test]
+    fn mermaid_fences_inside_lists_and_quotes_are_found_too() {
+        let source = "- a bullet\n  ```mermaid\n  flowchart LR\n  A --> B\n  ```\n\n> a quote\n> ```mermaid\n> flowchart LR\n> C --> D\n> ```";
+        let items = items(source);
+        let found = mermaid_sources(&items);
+        assert_eq!(found.len(), 2);
+        assert!(found[0].contains("A --> B"));
+        assert!(found[1].contains("C --> D"));
+    }
+
     #[test]
     fn renders_several_diagram_types_with_their_labels() {
-        let flowchart = render("flowchart LR\nA[Start] --> B[Finish]", &palette("#89b4fa")).unwrap();
+        let flowchart =
+            render("flowchart LR\nA[Start] --> B[Finish]", &palette("#89b4fa")).unwrap();
         assert!(flowchart.contains("Start"));
         assert!(flowchart.contains("Finish"));
 

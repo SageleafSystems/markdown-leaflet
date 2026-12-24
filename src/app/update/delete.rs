@@ -92,7 +92,7 @@ impl State {
             self.nav.invalidate_pending();
         }
         self.nav.expanded.retain(|folder| !folder.starts_with(path));
-        self.load_images()
+        Task::batch([self.load_images(), self.load_diagrams()])
     }
 }
 

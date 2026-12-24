@@ -37,8 +37,8 @@ pub fn rasterize(
         },
         ..usvg::Options::default()
     };
-    let tree =
-        usvg::Tree::from_str(svg, &options).map_err(|error| RasterError::InvalidSvg(error.to_string()))?;
+    let tree = usvg::Tree::from_str(svg, &options)
+        .map_err(|error| RasterError::InvalidSvg(error.to_string()))?;
     let size = tree.size();
     let width = (size.width() * scale).ceil().max(1.0);
     let height = (size.height() * scale).ceil().max(1.0);
@@ -83,18 +83,19 @@ mod tests {
         Arc::new(fontdb::Database::new())
     }
 
-    const SQUARE_SVG: &str =
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><rect width="100" height="50" fill="#ff0000"/></svg>"##;
+    const SQUARE_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><rect width="100" height="50" fill="#ff0000"/></svg>"##;
 
     #[test]
     fn bitmap_dimensions_follow_the_scale() {
-        let Decoded::Raster { width, height, .. } = rasterize(SQUARE_SVG, 1.0, &empty_fonts()).unwrap()
+        let Decoded::Raster { width, height, .. } =
+            rasterize(SQUARE_SVG, 1.0, &empty_fonts()).unwrap()
         else {
             panic!("expected a raster image");
         };
         assert_eq!((width, height), (100, 50));
 
-        let Decoded::Raster { width, height, .. } = rasterize(SQUARE_SVG, 2.0, &empty_fonts()).unwrap()
+        let Decoded::Raster { width, height, .. } =
+            rasterize(SQUARE_SVG, 2.0, &empty_fonts()).unwrap()
         else {
             panic!("expected a raster image");
         };
@@ -135,14 +136,18 @@ mod tests {
         // Nothing from the referenced file (distinctive color [1, 2, 3]) made it into the
         // output: every pixel is fully transparent, since the <image> had nothing else to draw.
         assert!(
-            rgba.as_chunks::<4>().0.iter().all(|pixel| pixel == &[0, 0, 0, 0]),
+            rgba.as_chunks::<4>()
+                .0
+                .iter()
+                .all(|pixel| pixel == &[0, 0, 0, 0]),
             "local file content leaked into the rasterized output: {rgba:?}"
         );
     }
 
     #[test]
     fn opaque_fill_demultiplies_to_the_source_color() {
-        let Decoded::Raster { rgba, width, .. } = rasterize(SQUARE_SVG, 1.0, &empty_fonts()).unwrap()
+        let Decoded::Raster { rgba, width, .. } =
+            rasterize(SQUARE_SVG, 1.0, &empty_fonts()).unwrap()
         else {
             panic!("expected a raster image");
         };

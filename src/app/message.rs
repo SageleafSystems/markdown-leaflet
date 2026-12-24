@@ -2,6 +2,7 @@
 use crate::actions::MenuAction;
 #[cfg(not(target_os = "macos"))]
 use crate::app::AppMenu;
+use crate::domain::diagrams::DiagramPalette;
 use crate::domain::document::{self, Document, DocumentError, SaveError};
 use crate::domain::editors::EditorOption;
 use crate::domain::recent::RecentItem;
@@ -12,7 +13,7 @@ use crate::domain::workspace::{OpenError, OpenRequest, Workspace};
 use crate::gutter::{GutterSide, LeftTab, RightTab};
 use crate::ui::images::{ImageMenu, ImageTarget, Loaded};
 use crate::ui::selectable_text::SelectionEvent;
-use iced::widget::markdown;
+use iced::widget::{image, markdown};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
@@ -224,6 +225,17 @@ pub(crate) enum Message {
         PathBuf,
         Option<std::time::SystemTime>,
         Result<Loaded, String>,
+    ),
+    /// A `mermaid` fence finished rendering and rasterizing (or failed) (STORY-056). The
+    /// palette and scale echo what it was planned under, so a result superseded by a later
+    /// theme/zoom/display-scale change before it completed is dropped. Boxed: `DiagramPalette`
+    /// is 8 owned `String`s, and `Message` is cloned often (every `ContextEntry::Item` carries
+    /// one) — boxing keeps this one large variant from inflating every other.
+    DiagramRendered(
+        String,
+        Box<DiagramPalette>,
+        f32,
+        Result<image::Handle, String>,
     ),
     /// Back in the session history.
     HistoryBack,

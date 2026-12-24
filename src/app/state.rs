@@ -17,6 +17,7 @@ use crate::gutter::motion::{Eased, Tween};
 use crate::gutter::{GutterSide, GutterState, LeftTab};
 use crate::layout::{self, LayoutPlan, Viewport};
 use crate::platform::opener::{Opener, SystemOpener};
+use crate::ui::diagrams::DiagramStore;
 use crate::ui::find_viewer;
 use crate::ui::images::ImageStore;
 use crate::ui::theme::{Appearance, AppearanceKind};
@@ -154,6 +155,8 @@ pub(crate) struct State {
     pub(crate) focused: Option<usize>,
     /// The local images of the open document and their load states.
     pub(crate) images: ImageStore,
+    /// The `mermaid` fences of the open document and their render/rasterize states (STORY-056).
+    pub(crate) diagrams: DiagramStore,
     /// The image a nav row selected, shown in a dedicated read-only pane instead of being
     /// opened as a document (STORY-054). `None` when the nav selection is a document, or
     /// nothing at all.
@@ -597,6 +600,7 @@ impl State {
             focus_targets: Vec::new(),
             focused: None,
             images: ImageStore::default(),
+            diagrams: DiagramStore::default(),
             image_preview: None,
             thumbnails: crate::ui::thumbnails::ThumbnailStore::default(),
             save_status: None,
@@ -742,6 +746,7 @@ impl State {
             focus_targets: Vec::new(),
             focused: None,
             images: ImageStore::default(),
+            diagrams: DiagramStore::default(),
             image_preview: None,
             thumbnails: crate::ui::thumbnails::ThumbnailStore::default(),
             save_status: None,
