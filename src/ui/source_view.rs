@@ -68,10 +68,8 @@ pub(crate) fn render_source<'a>(
         zoom,
     } = setting;
     let font = fonts::body(crate::config::FontChoice::Mono);
-    let size = Pixels(13.0 * zoom);
-    let line_height = LineHeight::Relative(typography::heading_ratio(typography::body_ratio(
-        size.0, measure,
-    )));
+    let size = Pixels(typography::SOURCE_TEXT_SIZE * zoom);
+    let line_height = LineHeight::Relative(typography::source_ratio(size.0, measure));
     let total_lines = raw.lines().count().max(1);
     let number_width = total_lines.to_string().len();
     // Plain text (issue #79) is not Markdown: no coloring and no line numbers.

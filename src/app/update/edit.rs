@@ -31,6 +31,7 @@ impl State {
                     && let Some(edit) = &mut self.edit
                 {
                     edit.undo();
+                    self.recount_find();
                 }
                 Task::none()
             }
@@ -39,6 +40,7 @@ impl State {
                     && let Some(edit) = &mut self.edit
                 {
                     edit.redo();
+                    self.recount_find();
                 }
                 Task::none()
             }
@@ -52,6 +54,7 @@ impl State {
                     && let Some(edit) = &mut self.edit
                 {
                     edit.insert_markdown(kind, Instant::now());
+                    self.recount_find();
                 }
                 Task::none()
             }
@@ -74,6 +77,7 @@ impl State {
             self.edit = Some(EditSession::new(&doc.raw));
         }
         self.editing = true;
+        self.refresh_find();
         self.start_edit_border_animation(1.0);
         // The editor only accepts keystrokes while focused (iced drops them otherwise); without
         // this, typing right after pressing Enter would silently go nowhere, and the left nav
@@ -118,7 +122,11 @@ impl State {
             return Task::none();
         }
         if let Some(edit) = &mut self.edit {
+            let changes_text = action.is_edit();
             edit.perform(action, Instant::now());
+            if changes_text {
+                self.recount_find();
+            }
         }
         Task::none()
     }
@@ -238,6 +246,7 @@ impl State {
             Some(action) if self.edit.as_ref().is_none_or(|edit| !edit.is_dirty()) => {
                 self.edit = None;
                 self.editing = false;
+                self.refresh_find();
                 self.start_edit_border_animation(0.0);
                 self.close_dialog().chain(self.replay(action))
             }
@@ -266,6 +275,7 @@ impl State {
     fn confirm_discard_edit(&mut self) -> Task<Message> {
         self.edit = None;
         self.editing = false;
+        self.refresh_find();
         self.start_edit_border_animation(0.0);
         let action = self.nav.pending_discard.take();
         let restore = self.close_dialog();

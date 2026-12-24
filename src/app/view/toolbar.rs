@@ -443,7 +443,8 @@ impl State {
             theme::icon_button_ends(appearance, on, ends, theme::CONTROL_END_RADIUS)(t, s)
         })
         .on_press_maybe(
-            (!self.is_text_document()).then_some(Message::MenuAction(MenuAction::ToggleSourceView)),
+            (!self.editing && !self.is_text_document())
+                .then_some(Message::MenuAction(MenuAction::ToggleSourceView)),
         );
         maybe_tooltip(
             button,

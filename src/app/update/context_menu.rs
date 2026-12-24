@@ -417,7 +417,7 @@ fn document_entries(state: DocumentActionState, path: PathBuf) -> Vec<ContextEnt
                 "Edit Document"
             },
             icons::EDIT,
-            Some(if state.editing { "Esc" } else { "Enter" }),
+            Some(if state.editing { "Esc" } else { "E" }),
             Some(if state.editing {
                 Message::ExitEdit
             } else {
@@ -827,6 +827,27 @@ fn load_remote_images_entry(enabled: bool) -> ContextEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_edit_document_hint_is_the_bound_key() {
+        let state = DocumentActionState {
+            editing: false,
+            dirty: false,
+            can_undo: false,
+            can_redo: false,
+        };
+        let hint = document_entries(state, PathBuf::from("a.md"))
+            .into_iter()
+            .find_map(|entry| match entry {
+                ContextEntry::Item {
+                    label, shortcut, ..
+                } if label == "Edit Document" => shortcut,
+                _ => None,
+            });
+        let bound =
+            crate::domain::keymap::label_for(crate::domain::keymap::Command::StartEdit, false);
+        assert_eq!(hint.map(str::to_string), bound);
+    }
 
     #[test]
     fn nav_menus_offer_the_issue_38_actions() {

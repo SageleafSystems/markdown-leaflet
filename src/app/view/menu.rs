@@ -180,7 +180,8 @@ impl State {
                             "View Source",
                             keymap::label_for(Command::ToggleSourceView, mac).as_deref(),
                             self.document_view == DocumentView::Source,
-                            Some(Message::MenuAction(MenuAction::ToggleSourceView)),
+                            (!self.editing)
+                                .then_some(Message::MenuAction(MenuAction::ToggleSourceView)),
                             appearance,
                         ))
                         .push(menu_divider(appearance))
