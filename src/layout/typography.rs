@@ -14,6 +14,9 @@ pub const PHI: f32 = 1.618_034;
 /// The measure, in ems, at which body leading reaches φ.
 const OPTIMAL_MEASURE_EM: f32 = PHI * PHI * PHI * PHI * PHI * PHI * PHI;
 
+/// Text size of raw source, viewed or edited, at 100% zoom.
+pub const SOURCE_TEXT_SIZE: f32 = 14.0;
+
 /// Tightest body leading, for very narrow columns.
 const MIN_BODY_RATIO: f32 = 1.25;
 
@@ -28,6 +31,11 @@ pub fn body_ratio(text_size: f32, measure: f32) -> f32 {
 /// lines, so they take the body's leading scaled down by φ.
 pub fn heading_ratio(body: f32) -> f32 {
     1.0 + (body - 1.0) / PHI
+}
+
+/// Relative line height of raw source at `size` pixels, shared by View Source and the editor.
+pub fn source_ratio(size: f32, measure: f32) -> f32 {
+    heading_ratio(body_ratio(size, measure))
 }
 
 #[cfg(test)]

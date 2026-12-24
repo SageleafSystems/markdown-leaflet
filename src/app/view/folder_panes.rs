@@ -15,7 +15,7 @@ use crate::domain::minimap::Marks;
 use crate::domain::path_label;
 use crate::gutter::{GutterSide, LeftTab, RightTab};
 use crate::layout::spacing;
-use crate::layout::{LayoutPlan, Placement, budget};
+use crate::layout::{LayoutPlan, Placement, budget, typography};
 use crate::ui::context_area::ContextArea;
 use crate::ui::ellipsis_text::{ElidedTooltip, EllipsisText};
 use crate::ui::icons::svg_icon;
@@ -23,8 +23,10 @@ use crate::ui::minimap::{self, Minimap};
 use crate::ui::nav_scroll::{NAV_CURSOR, NAV_SCROLL};
 use crate::ui::selectable_text::Drag;
 use crate::ui::slide::{Edge, SlideLayer};
+use crate::ui::source_highlighter::{self, SourceHighlighter};
 use crate::ui::theme::{Appearance, Ends};
 use crate::ui::{icons, theme};
+use iced::advanced::text::LineHeight;
 use iced::widget::{
     Column, Space, button, center, column, container, image, row, scrollable, stack, svg, text,
     text_editor, text_input, tooltip,
@@ -435,27 +437,37 @@ impl State {
     /// #84): a row of Markdown-formatting buttons above the editable text. Returns an empty
     /// space if there is no open session — `view`'s caller only takes this branch when there
     /// is, but a defensive fallback avoids a panic if that ever drifts.
-    fn source_editor(&self) -> Element<'_, Message> {
+    fn source_editor(&self, measure: f32, plain: bool) -> Element<'_, Message> {
         let Some(edit) = &self.edit else {
             return Space::new().into();
         };
         let appearance = self.appearance;
+        let size = typography::SOURCE_TEXT_SIZE * self.zoom;
+        let font = crate::ui::fonts::mono();
+        let colors = theme::colors(appearance);
+        let highlighting = source_highlighter::Settings {
+            syntax: (!plain).then(|| iced::highlighter::Settings {
+                theme: crate::ui::syntax::theme_for(appearance),
+                token: "md".to_string(),
+            }),
+            query: if self.find.visible {
+                self.find.query.clone()
+            } else {
+                String::new()
+            },
+            active: self.active_match(),
+            font,
+            match_color: colors.accent,
+            active_color: colors.warning,
+        };
         let editor = text_editor(&edit.content)
             .id(crate::app::DOCUMENT_EDITOR)
-            .font(crate::ui::fonts::mono())
-            .highlight_with::<iced::highlighter::Highlighter>(
-                iced::highlighter::Settings {
-                    theme: crate::ui::syntax::theme_for(appearance),
-                    token: "md".to_string(),
-                },
-                |highlight, _theme| iced::advanced::text::highlighter::Format {
-                    color: highlight.color(),
-                    font: highlight.font().map(|f| iced::Font {
-                        family: crate::ui::fonts::mono().family,
-                        ..f
-                    }),
-                },
-            )
+            .font(font)
+            .size(size)
+            .line_height(LineHeight::Relative(typography::source_ratio(
+                size, measure,
+            )))
+            .highlight_with::<SourceHighlighter>(highlighting, |format, _theme| *format)
             .height(Fill)
             .padding(PREVIEW_INSET)
             .style(move |theme, status| theme::source_editor(appearance)(theme, status))
@@ -660,7 +672,7 @@ impl State {
                 // `render_markdown`).
                 let highlight = self.content_highlight(&doc.path, query);
                 preview = preview.push(if self.editing && self.edit.is_some() {
-                    self.source_editor()
+                    self.source_editor(text_measure, doc.kind == DocumentKind::Text)
                 } else {
                     match self.document_view {
                         DocumentView::Preview if doc.kind == DocumentKind::Plugin => {

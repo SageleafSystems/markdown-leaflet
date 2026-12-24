@@ -1218,8 +1218,9 @@ impl State {
 
     /// Switches between the rendered preview and the raw Markdown source (issue #71), redoing
     /// selection and find state, since neither carries over between the two leaf numberings.
+    /// Does nothing while editing: the view underneath is where leaving the editor returns to.
     pub(crate) fn toggle_document_view(&mut self) {
-        if self.is_text_document() {
+        if self.editing || self.is_text_document() {
             return;
         }
         self.document_view = match self.document_view {
