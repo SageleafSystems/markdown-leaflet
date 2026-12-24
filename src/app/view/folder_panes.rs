@@ -681,6 +681,7 @@ impl State {
                                 .map_or((&doc.items, doc.raw.as_str()), |(raw, items, _)| {
                                     (items, raw)
                                 });
+                            let markdown_file = doc.kind == DocumentKind::Markdown;
                             let scroller = render_markdown(
                                 (items, raw),
                                 self.appearance,
@@ -700,6 +701,8 @@ impl State {
                                         .focused
                                         .and_then(|index| self.focus_targets.get(index))
                                         .copied(),
+                                    frontmatter: markdown_file && self.config.preview.frontmatter,
+                                    line_numbers: markdown_file && self.config.preview.line_numbers,
                                 },
                                 &self.images,
                             );

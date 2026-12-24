@@ -61,6 +61,16 @@ fn restore_access(_: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Links `link` to the directory `target`, on every platform (STORY-053). Windows needs
+/// Developer Mode or an elevated shell for this; CI runners are elevated.
+pub(crate) fn symlink_dir(target: impl AsRef<Path>, link: impl AsRef<Path>) {
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, link);
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_dir(target, link);
+    made.expect("create a directory symlink");
+}
+
 /// Creates a [`ScratchDir`] whose name starts with `mdp-<prefix>`.
 pub(crate) fn scratch_dir(prefix: &str) -> ScratchDir {
     let n = NEXT.fetch_add(1, Ordering::Relaxed);

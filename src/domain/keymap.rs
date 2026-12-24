@@ -22,6 +22,7 @@ pub enum Command {
     ToggleFiles,
     ToggleRightGutter,
     ToggleMinimap,
+    ToggleFrontmatter,
     ToggleReadingLayout,
     ToggleFullscreen,
     ToggleSourceView,
@@ -371,6 +372,13 @@ pub fn defaults() -> &'static [Binding] {
             Global,
             Group::Panels,
             "Toggle minimap",
+        ),
+        binding(
+            ToggleFrontmatter,
+            Chord::primary(Char('y')).with_shift(),
+            Global,
+            Group::Panels,
+            "Toggle frontmatter",
         ),
         binding(
             ToggleSourceView,
@@ -918,6 +926,10 @@ fn usage_doc_rows() -> Vec<(&'static str, String)> {
         (
             "Toggle minimap",
             chord(Command::ToggleMinimap).display_combined(),
+        ),
+        (
+            "Toggle frontmatter",
+            chord(Command::ToggleFrontmatter).display_combined(),
         ),
         (
             "View source",

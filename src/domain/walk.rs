@@ -296,11 +296,10 @@ mod tests {
         assert_eq!(poll_interval(Duration::from_secs(1), long), long);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_symlink_loop_ends_instead_of_recursing_forever() {
         let root = fixture("symlink-loop");
-        std::os::unix::fs::symlink("..", root.join("docs/up")).unwrap();
+        crate::testutil::symlink_dir("..", root.join("docs/up"));
         let files = collect_markdown_files(&root, &ScanRules::default());
         let names: Vec<_> = files
             .iter()

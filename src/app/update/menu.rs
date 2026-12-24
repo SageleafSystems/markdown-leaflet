@@ -74,6 +74,28 @@ impl State {
                 }
                 Task::none()
             }
+            MenuAction::ToggleFrontmatter => {
+                let shown = !self.config.preview.frontmatter;
+                match Config::save_frontmatter(shown) {
+                    Ok(()) => {
+                        self.config.preview.frontmatter = shown;
+                        self.error = None;
+                    }
+                    Err(error) => self.error = Some(ErrorNotice::new(error, None)),
+                }
+                Task::none()
+            }
+            MenuAction::ToggleLineNumbers => {
+                let shown = !self.config.preview.line_numbers;
+                match Config::save_line_numbers(shown) {
+                    Ok(()) => {
+                        self.config.preview.line_numbers = shown;
+                        self.error = None;
+                    }
+                    Err(error) => self.error = Some(ErrorNotice::new(error, None)),
+                }
+                Task::none()
+            }
             MenuAction::ToggleSourceView => {
                 self.toggle_document_view();
                 Task::none()

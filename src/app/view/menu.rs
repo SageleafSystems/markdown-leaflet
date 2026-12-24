@@ -177,6 +177,20 @@ impl State {
                             appearance,
                         ))
                         .push(menu_row(
+                            "Show Frontmatter",
+                            keymap::label_for(Command::ToggleFrontmatter, mac).as_deref(),
+                            self.config.preview.frontmatter,
+                            Some(Message::MenuAction(MenuAction::ToggleFrontmatter)),
+                            appearance,
+                        ))
+                        .push(menu_row(
+                            "Show Line Numbers",
+                            None,
+                            self.config.preview.line_numbers,
+                            Some(Message::MenuAction(MenuAction::ToggleLineNumbers)),
+                            appearance,
+                        ))
+                        .push(menu_row(
                             "View Source",
                             keymap::label_for(Command::ToggleSourceView, mac).as_deref(),
                             self.document_view == DocumentView::Source,

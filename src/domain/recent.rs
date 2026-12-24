@@ -327,13 +327,12 @@ mod tests {
     }
 
     #[test]
-    #[cfg(unix)]
     fn grouping_is_symlink_aware_because_paths_are_canonicalized_before_it_runs() {
         let real = crate::testutil::scratch_dir("recent-symlink-real");
         std::fs::write(real.join("a.md"), "# a").unwrap();
         let link_dir = crate::testutil::scratch_dir("recent-symlink-link");
         let link = link_dir.join("via-link");
-        std::os::unix::fs::symlink(&*real, &link).unwrap();
+        crate::testutil::symlink_dir(&*real, &link);
         // The file is remembered through the symlinked path, as a user navigating via a symlink
         // would see it — `absolute` (used by `State::remember`/`remember_file_in`) resolves it to
         // the real path before it is ever stored (STORY-069 D4/F6).
