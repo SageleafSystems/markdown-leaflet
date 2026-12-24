@@ -15,7 +15,7 @@ use crate::domain::walk::is_image_path;
 use crate::domain::workspace::{OpenError, OpenRequest, SelectionIssue, Workspace};
 use crate::gutter::motion::{Eased, Tween};
 use crate::gutter::{GutterSide, GutterState, LeftTab};
-use crate::layout::{self, LayoutPlan, Viewport};
+use crate::layout::{self, LayoutPlan, Viewport, budget};
 use crate::platform::opener::{Opener, SystemOpener};
 use crate::ui::find_viewer;
 use crate::ui::images::ImageStore;
@@ -1022,6 +1022,20 @@ impl State {
     /// Where each panel sits at the current window width.
     pub(crate) fn layout_plan(&self) -> LayoutPlan {
         layout::plan(self.viewport, self.gutters.intent())
+    }
+
+    /// The width available to the editing surface's text (and View Source's), capped in
+    /// fullscreen the same way the preview's own `render_markdown` caps it. Shared so the
+    /// editor's view and its caret-follow auto-scroll (`app/update/edit.rs`, `app/update/
+    /// find.rs`) measure the same document against the same width instead of two formulas
+    /// that could quietly drift apart.
+    pub(crate) fn source_text_measure(&self) -> f32 {
+        let plan = self.layout_plan();
+        if self.fullscreen {
+            plan.text_measure().min(860.0 - budget::PREVIEW_PADDING)
+        } else {
+            plan.text_measure()
+        }
     }
 
     pub(crate) fn title(&self) -> String {

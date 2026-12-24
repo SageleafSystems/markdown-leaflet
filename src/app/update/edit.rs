@@ -12,9 +12,14 @@ use crate::app::{
     Dialog, Message, Mode, NotificationKind, PendingDiscard, QUICK_TOAST_DURATION, SaveStatus,
     State,
 };
-use crate::domain::document::SaveError;
+use crate::domain::document::{DocumentKind, SaveError};
 use crate::domain::edit::EditSession;
+use crate::layout::{spacing, typography};
+use crate::ui::locate_heading::DOC_SCROLL;
+use crate::ui::source_gutter;
+use iced::Pixels;
 use iced::Task;
+use iced::widget::text_editor::Action;
 use std::path::PathBuf;
 use std::time::{Instant, SystemTime};
 
@@ -116,10 +121,18 @@ impl State {
         }
     }
 
-    fn editor_action(&mut self, action: iced::widget::text_editor::Action) -> Task<Message> {
+    fn editor_action(&mut self, action: Action) -> Task<Message> {
         // The editor keeps widget focus behind a dialog, so drop what it reports.
         if !self.editing || self.menus.dialog.is_some() {
             return Task::none();
+        }
+        // `text_editor` reports a press or a drag through here, same as `SelectableText`
+        // reports one through `Message::Selection{Started,Extended}` for View Source, but
+        // never a release (`iced_widget::text_editor`'s own `Update::Release` publishes
+        // nothing): `SelectionArea`, wrapping the editor the same way it wraps View Source's
+        // `scrollable`, watches every raw button-release itself and clears this regardless.
+        if matches!(action, Action::Click(_) | Action::Drag(_)) {
+            self.selecting = true;
         }
         if let Some(edit) = &mut self.edit {
             let changes_text = action.is_edit();
@@ -128,7 +141,62 @@ impl State {
                 self.recount_find();
             }
         }
-        Task::none()
+        self.follow_caret()
+    }
+
+    /// Scrolls `DOC_SCROLL` so the caret's logical line is visible, if it currently isn't.
+    ///
+    /// Giving the editor `Shrink` height (STORY-072.06, doc-005) pins cosmic-text's own
+    /// scroll-to-cursor permanently at line 0, so this is rebuilt here from the same per-line
+    /// heights the gutter measures (`source_gutter::layout`, `State::source_text_measure`),
+    /// which both `editor_action` and `find.rs`'s `select_match_in_editor` call through. A
+    /// whole wrapped logical line is treated as one unit rather than resolving the caret's own
+    /// sub-row: simpler, and exact except for a caret inside a single wrapped line taller than
+    /// the viewport, which is rare enough to accept for now.
+    pub(super) fn follow_caret(&self) -> Task<Message> {
+        let Mode::Folder {
+            selected: Some(doc),
+            ..
+        } = &self.mode
+        else {
+            return Task::none();
+        };
+        let Some(edit) = &self.edit else {
+            return Task::none();
+        };
+        let plain = doc.kind == DocumentKind::Text;
+        let measure = self.source_text_measure();
+        let size = typography::SOURCE_TEXT_SIZE * self.zoom;
+        let font = crate::ui::fonts::mono();
+        let line_height =
+            iced::advanced::text::LineHeight::Relative(typography::source_ratio(size, measure));
+        let layout = source_gutter::layout(
+            &edit.content,
+            measure,
+            plain,
+            font,
+            Pixels(size),
+            line_height,
+        );
+        let line = edit.content.cursor().position.line;
+        let geometry = &self.minimap.geometry;
+        let target = caret_scroll_target(
+            &layout.heights,
+            line,
+            spacing::units(2.0),
+            geometry.offset,
+            geometry.viewport_height,
+            geometry.max_offset(),
+        );
+        target.map_or_else(Task::none, |y| {
+            iced::widget::operation::scroll_to(
+                DOC_SCROLL,
+                iced::widget::operation::AbsoluteOffset {
+                    x: None,
+                    y: Some(y.max(0.0)),
+                },
+            )
+        })
     }
 
     /// Saves the buffer unless there is nothing to save or a save for this document is already
@@ -329,6 +397,32 @@ impl State {
         self.nav.open_generation = self.nav.open_generation.wrapping_add(1);
         self.nav.opening = None;
         Some(self.open_dialog(Dialog::DiscardEditChanges))
+    }
+}
+
+/// The `DOC_SCROLL` offset that brings logical line `line` into view, or `None` if it already
+/// is. `heights` are that line's and every line before it's wrapped height, in document order,
+/// at zero pad; `pad_top` is the scrollable content's own top padding, since line 0's row sits
+/// at `pad_top`, not at `0`. A line taller than `viewport_height` is pinned to its top rather
+/// than its bottom, so at least the start of it (where the caret usually lands first) is shown.
+fn caret_scroll_target(
+    heights: &[f32],
+    line: usize,
+    pad_top: f32,
+    viewport_top: f32,
+    viewport_height: f32,
+    max_offset: f32,
+) -> Option<f32> {
+    let top = pad_top + heights.iter().take(line).sum::<f32>();
+    let height = heights.get(line).copied().unwrap_or(0.0);
+    let bottom = top + height;
+    let viewport_bottom = viewport_top + viewport_height;
+    if top < viewport_top {
+        Some(top.max(0.0))
+    } else if bottom > viewport_bottom && viewport_height > 0.0 {
+        Some((bottom - viewport_height).min(max_offset).max(0.0))
+    } else {
+        None
     }
 }
 
@@ -693,5 +787,78 @@ mod tests {
         press(&mut state, Named::Escape, Modifiers::empty());
         assert_eq!(state.nav.cursor, Some(path));
         assert!(state.editing);
+    }
+
+    #[test]
+    fn a_caret_already_inside_the_viewport_needs_no_scroll() {
+        let heights = [20.0, 20.0, 20.0, 20.0];
+        assert_eq!(caret_scroll_target(&heights, 1, 0.0, 0.0, 100.0, 0.0), None);
+    }
+
+    #[test]
+    fn a_caret_above_the_viewport_scrolls_up_to_its_own_top() {
+        let heights = [20.0, 20.0, 20.0, 20.0];
+        assert_eq!(
+            caret_scroll_target(&heights, 1, 0.0, 60.0, 50.0, 80.0),
+            Some(20.0)
+        );
+    }
+
+    #[test]
+    fn a_caret_below_the_viewport_scrolls_down_to_reveal_its_bottom() {
+        let heights = [20.0, 20.0, 20.0, 20.0];
+        // Line 3 spans [60, 80); a 50px viewport must end at 80 to show it, so start at 30.
+        assert_eq!(
+            caret_scroll_target(&heights, 3, 0.0, 0.0, 50.0, 1000.0),
+            Some(30.0)
+        );
+    }
+
+    #[test]
+    fn scrolling_down_to_the_caret_never_passes_the_scrollable_s_own_max_offset() {
+        let heights = [20.0, 20.0, 20.0, 20.0];
+        assert_eq!(
+            caret_scroll_target(&heights, 3, 0.0, 0.0, 50.0, 10.0),
+            Some(10.0)
+        );
+    }
+
+    #[test]
+    fn a_click_or_drag_in_the_editor_arms_the_shared_drag_auto_scroll_flag() {
+        let dir = crate::testutil::scratch_dir("editor-drag-selecting");
+        let (mut state, _) = open_doc(&dir, "a.md", "# a\nsome body text here");
+        let _ = state.update(Message::StartEdit);
+        assert!(!state.selecting);
+        let _ = state.update(Message::EditorAction(Action::Click(iced::Point::new(
+            0.0, 0.0,
+        ))));
+        assert!(
+            state.selecting,
+            "a press in the editor arms SelectionArea's autoscroll"
+        );
+        state.selecting = false;
+        let _ = state.update(Message::EditorAction(Action::Drag(iced::Point::new(
+            10.0, 10.0,
+        ))));
+        assert!(state.selecting, "a drag in the editor arms it too");
+    }
+
+    #[test]
+    fn plain_typing_does_not_arm_the_drag_auto_scroll_flag() {
+        let dir = crate::testutil::scratch_dir("editor-typing-not-selecting");
+        let (mut state, _) = open_doc(&dir, "a.md", "# a");
+        let _ = state.update(Message::StartEdit);
+        type_char(&mut state, '!');
+        assert!(!state.selecting);
+    }
+
+    #[test]
+    fn top_padding_shifts_every_line_s_position_down_by_the_same_amount() {
+        let heights = [20.0, 20.0];
+        // Line 1's top is 20 (heights[0]) plus 16 of padding: 36, not 20.
+        assert_eq!(
+            caret_scroll_target(&heights, 1, 16.0, 100.0, 10.0, 1000.0),
+            Some(36.0)
+        );
     }
 }

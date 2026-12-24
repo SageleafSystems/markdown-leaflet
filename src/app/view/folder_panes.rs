@@ -19,10 +19,13 @@ use crate::layout::{LayoutPlan, Placement, budget, typography};
 use crate::ui::context_area::ContextArea;
 use crate::ui::ellipsis_text::{ElidedTooltip, EllipsisText};
 use crate::ui::icons::svg_icon;
+use crate::ui::locate_heading::DOC_SCROLL;
 use crate::ui::minimap::{self, Minimap};
 use crate::ui::nav_scroll::{NAV_CURSOR, NAV_SCROLL};
 use crate::ui::selectable_text::Drag;
+use crate::ui::selection_area::SelectionArea;
 use crate::ui::slide::{Edge, SlideLayer};
+use crate::ui::source_gutter;
 use crate::ui::source_highlighter::{self, SourceHighlighter};
 use crate::ui::theme::{Appearance, Ends};
 use crate::ui::{icons, theme};
@@ -31,7 +34,7 @@ use iced::widget::{
     Column, Space, button, center, column, container, image, row, scrollable, stack, svg, text,
     text_editor, text_input, tooltip,
 };
-use iced::{Alignment, ContentFit, Element, Fill, Length, Padding};
+use iced::{Alignment, ContentFit, Element, Fill, Length, Padding, Pixels};
 use std::path::{Path, PathBuf};
 
 /// A mode's body plus, when a gutter is open and would otherwise sit in a
@@ -437,6 +440,12 @@ impl State {
     /// #84): a row of Markdown-formatting buttons above the editable text. Returns an empty
     /// space if there is no open session — `view`'s caller only takes this branch when there
     /// is, but a defensive fallback avoids a panic if that ever drifts.
+    /// The source editor, on the same scroll frame, padding and (for Markdown) line-number
+    /// gutter as View Source (STORY-072.07): a `Shrink`-height `text_editor` inside our own
+    /// `scrollable`, since the widget keeps its own scroll offset private and a gutter cannot
+    /// follow it otherwise (STORY-072.06's spike). The gutter's row heights are measured with
+    /// `ui::source_gutter`, a throwaway `Paragraph` per line built from the same font, size,
+    /// line height and width the editor itself wraps at, so the two agree exactly.
     fn source_editor(&self, measure: f32, plain: bool) -> Element<'_, Message> {
         let Some(edit) = &self.edit else {
             return Space::new().into();
@@ -445,6 +454,7 @@ impl State {
         let size = typography::SOURCE_TEXT_SIZE * self.zoom;
         let font = crate::ui::fonts::mono();
         let colors = theme::colors(appearance);
+        let line_height = LineHeight::Relative(typography::source_ratio(size, measure));
         let highlighting = source_highlighter::Settings {
             syntax: (!plain).then(|| iced::highlighter::Settings {
                 theme: crate::ui::syntax::theme_for(appearance),
@@ -460,19 +470,83 @@ impl State {
             match_color: colors.accent,
             active_color: colors.warning,
         };
+        // Plain text keeps no gutter (STORY-072.02's rule carried over from View Source), so
+        // its editor keeps the full measure instead of giving width to an empty column.
+        let source_gutter::Layout {
+            gutter_width,
+            heights,
+            ..
+        } = source_gutter::layout(
+            &edit.content,
+            measure,
+            plain,
+            font,
+            Pixels(size),
+            line_height,
+        );
         let editor = text_editor(&edit.content)
             .id(crate::app::DOCUMENT_EDITOR)
             .font(font)
             .size(size)
-            .line_height(LineHeight::Relative(typography::source_ratio(
-                size, measure,
-            )))
+            .line_height(line_height)
             .highlight_with::<SourceHighlighter>(highlighting, |format, _theme| *format)
-            .height(Fill)
-            .padding(PREVIEW_INSET)
+            .height(Length::Shrink)
+            // The outer container carries all the padding now (matching View Source's own
+            // structure), so this must be zero: `text_editor` defaults to `Padding::new(5.0)`,
+            // which would otherwise narrow its wrap width below what the gutter measures.
+            .padding(0)
             .style(move |theme, status| theme::source_editor(appearance)(theme, status))
             .on_action(Message::EditorAction);
-        column![self.markdown_toolbar(), editor].height(Fill).into()
+        let body: Element<'_, Message> = match gutter_width {
+            Some(gutter_width) => {
+                let number_width = heights.len().max(1).to_string().len();
+                let mut numbers = Column::new().spacing(0).width(Length::Fixed(gutter_width));
+                for (index, row_height) in heights.into_iter().enumerate() {
+                    numbers = numbers.push(
+                        container(
+                            text(format!("{:>number_width$}", index + 1))
+                                .font(font)
+                                .size(size)
+                                .line_height(line_height)
+                                .color(colors.text_muted),
+                        )
+                        .height(Length::Fixed(row_height)),
+                    );
+                }
+                row![numbers, editor]
+                    .spacing(spacing::UNIT)
+                    .width(Fill)
+                    .into()
+            }
+            None => editor.into(),
+        };
+        let scrolled = scrollable(container(body).padding(Padding {
+            top: spacing::units(2.0),
+            right: budget::SCROLLBAR_CLEARANCE,
+            bottom: spacing::units(2.0),
+            left: budget::TEXT_INSET,
+        }))
+        .id(DOC_SCROLL)
+        .on_scroll(Message::PreviewScrolled)
+        .width(Fill)
+        .height(Fill);
+        // Same drag-past-the-edge auto-scroll as View Source's own `scrollable` (AC #3):
+        // `SelectionArea` only needs raw mouse events over this frame, so it does not care
+        // that the editor keeps its own selection internally rather than through
+        // `domain::selection::Selection` — `editor_action` sets `self.selecting` the same way
+        // a `SelectableText` leaf would, and `SelectionArea` itself sees every button release
+        // no matter which widget underneath captured it, so this needs no editor-specific
+        // release handling of its own.
+        let scrolled = SelectionArea::new(
+            scrolled,
+            self.selecting,
+            Message::SelectionPressedBlank,
+            Message::SelectionEnded,
+            Message::SelectionAutoScroll,
+        );
+        column![self.markdown_toolbar(), scrolled]
+            .height(Fill)
+            .into()
     }
 
     /// The formatting toolbar above the editor (issue #84 follow-up): plain text buttons, since
@@ -613,7 +687,6 @@ impl State {
     /// placeholder otherwise.
     fn folder_detail<'a>(
         &'a self,
-        plan: &LayoutPlan,
         root: &Path,
         files: &[PathBuf],
         query: &str,
@@ -653,11 +726,7 @@ impl State {
         }
         match selected.filter(|_| !searching_blank) {
             Some(doc) => {
-                let text_measure = if self.fullscreen {
-                    plan.text_measure().min(860.0 - budget::PREVIEW_PADDING)
-                } else {
-                    plan.text_measure()
-                };
+                let text_measure = self.source_text_measure();
                 let mut preview = column![].height(Fill);
                 if self.find.visible {
                     preview = preview.push(self.find_bar());
@@ -970,7 +1039,7 @@ impl State {
     ) -> PanelBody<'a> {
         let plan = self.layout_plan();
         let (left, right, left_footer) = self.folder_sidebars(root, files, query, selected);
-        let detail = self.folder_detail(&plan, root, files, query, selected);
+        let detail = self.folder_detail(root, files, query, selected);
         let overlays = self.folder_overlays(&plan, left, left_footer, right);
 
         let mut panels = row![];
