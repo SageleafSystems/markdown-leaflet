@@ -41,13 +41,17 @@ impl State {
         match message {
             Message::DiagramRendered(source, palette, scale, result) => {
                 self.diagrams.finish(&source, &palette, scale, result);
-                Task::none()
+                // The fence's rendered element just swapped (source lines <-> diagram image, or
+                // one bitmap for another at a different scale): the minimap's measured block
+                // positions below it are now stale until this runs.
+                self.measure_preview_soon()
             }
             Message::ToggleDiagramSource(source) => {
                 if !self.diagrams_shown_as_source.remove(&source) {
                     self.diagrams_shown_as_source.insert(source);
                 }
-                Task::none()
+                // Toggling source <-> diagram changes this fence's height too.
+                self.measure_preview_soon()
             }
             Message::CopyDiagramSource(source) => iced::clipboard::write(source),
             _ => unreachable!("diagram messages are routed by State::update"),
@@ -161,6 +165,32 @@ mod tests {
             state.diagrams.slot(FENCE),
             Some(crate::ui::diagrams::Slot::Ready(_))
         ));
+    }
+
+    #[test]
+    fn a_finished_render_asks_the_minimap_to_remeasure() {
+        // STORY-056.07: a fence's rendered height changes (source lines -> diagram image), so
+        // the minimap's measured block positions below it would go stale without this.
+        let (mut state, _root) = fenced_document();
+        let _ = state.load_diagrams();
+        let before = state.minimap.measure_generation;
+        let palette = crate::ui::diagrams::palette(state.appearance);
+        let scale = state.zoom;
+        let _ = state.update_diagrams(Message::DiagramRendered(
+            FENCE.to_string(),
+            Box::new(palette),
+            scale,
+            Ok(image::Handle::from_rgba(1, 1, vec![0; 4])),
+        ));
+        assert_ne!(before, state.minimap.measure_generation);
+    }
+
+    #[test]
+    fn toggling_diagram_source_also_asks_the_minimap_to_remeasure() {
+        let (mut state, _root) = fenced_document();
+        let before = state.minimap.measure_generation;
+        let _ = state.update_diagrams(Message::ToggleDiagramSource(FENCE.to_string()));
+        assert_ne!(before, state.minimap.measure_generation);
     }
 
     #[test]
