@@ -50,6 +50,12 @@
   off until you turn them on, and are remembered. They apply to the Markdown preview only, not to
   Source view, editing or print. The frontmatter header is not selectable or searched by Find.
 - Find highlights matches in rendered text, wraps at the ends, and closes with Escape.
+- A fenced code block marked `mermaid` draws as a diagram in the Markdown preview, matching the
+  current theme and zoom; it shrinks to fit the column but never enlarges past its natural size.
+  Right-click a drawn diagram for Show Source and Copy Source, or a diagram shown as source for
+  Show Diagram; the choice lasts while that document stays open (including a live reload of the
+  same file) and resets when you open a different one. A diagram that fails to render shows its
+  source with a short reason instead.
 - In document view, Enter temporarily hides the gutters and minimap; press Enter again to restore their previous state. If all three were already hidden, Enter opens Files instead. F11 independently toggles the native fullscreen window and centers a readable text column; Up, Down, Page Up, and Page Down scroll the document while fullscreen.
 - Open documents are checked for edits every ~600 ms; open folders are rescanned every ~3 s.
 - Recent paths are stored locally in the OS configuration directory. With a folder open, Recent

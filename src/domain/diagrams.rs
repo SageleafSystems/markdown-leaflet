@@ -278,4 +278,20 @@ mod tests {
         assert!(a.to_lowercase().contains("ff00ff"));
         assert!(b.to_lowercase().contains("00ffff"));
     }
+
+    /// The demo document stays testable (STORY-056.08): every `mermaid` fence it shows actually
+    /// renders, the same guard `domain::images`' own demo document has.
+    #[test]
+    fn the_demo_document_renders_every_fence_it_shows() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let demo = root.join("tests/fixtures/diagrams/demo.md");
+        let text = std::fs::read_to_string(&demo).unwrap();
+        let items = items(&text);
+        let found = mermaid_sources(&items);
+        assert_eq!(found.len(), 3, "fences: {found:?}");
+        for source in found {
+            render(source, &palette("#89b4fa"))
+                .unwrap_or_else(|error| panic!("{source} failed to render: {error}"));
+        }
+    }
 }

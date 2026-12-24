@@ -9,7 +9,7 @@
 //! characters. Beyond that it stays at φ.
 
 /// The golden ratio, φ.
-pub const PHI: f32 = 1.618_034;
+pub const PHI: f32 = std::f32::consts::GOLDEN_RATIO;
 
 /// The measure, in ems, at which body leading reaches φ.
 const OPTIMAL_MEASURE_EM: f32 = PHI * PHI * PHI * PHI * PHI * PHI * PHI;
