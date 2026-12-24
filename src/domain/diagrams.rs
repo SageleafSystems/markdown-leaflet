@@ -176,6 +176,14 @@ mod tests {
     }
 
     #[test]
+    fn a_theme_block_written_in_the_diagram_source_overrides_our_default_palette() {
+        let source = "%%{init: {\"theme\": \"base\", \"themeVariables\": {\"primaryColor\": \"#123456\"}}}%%\nflowchart LR\nA[Start] --> B[End]";
+        let svg = render(source, &palette("#ff00ff")).unwrap();
+        assert!(svg.to_lowercase().contains("123456"));
+        assert!(!svg.to_lowercase().contains("ff00ff"));
+    }
+
+    #[test]
     fn output_changes_with_the_palette() {
         let a = render("flowchart LR\nA[Start] --> B[End]", &palette("#ff00ff")).unwrap();
         let b = render("flowchart LR\nA[Start] --> B[End]", &palette("#00ffff")).unwrap();
