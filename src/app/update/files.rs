@@ -230,6 +230,7 @@ impl State {
         // Taken unconditionally so a failed load, not just a successful one, clears it: it
         // must never carry over to a later, unrelated file (issue #84's double-click-to-edit).
         let start_edit = std::mem::take(&mut self.nav.edit_after_load);
+        let previous_path = self.current_document().map(|doc| doc.path.clone());
         let mut recent_folder = None;
         let mut opened = None;
         let mut scroll = Task::none();
@@ -241,6 +242,11 @@ impl State {
             match result {
                 Ok(doc) => {
                     opened = Some(doc.path.clone());
+                    // The diagram source/diagram toggle is ephemeral per open document (STORY-056):
+                    // a reload of the same file keeps it, switching documents drops it.
+                    if previous_path.as_ref() != opened.as_ref() {
+                        self.diagrams_shown_as_source.clear();
+                    }
                     // Plain text has no rendered form, so it is always shown as typed.
                     self.document_view = if doc.kind == DocumentKind::Text {
                         DocumentView::Source
@@ -1104,6 +1110,35 @@ mod tests {
         let other = Document::open(dir.join("b.md")).unwrap();
         let _ = state.update(Message::DocumentReloaded(LoadedDocument::ready(Ok(other))));
         assert!(!state.git_loading);
+    }
+
+    #[test]
+    fn reloading_the_same_document_keeps_its_diagram_source_toggle() {
+        let (mut state, dir) = open_folder_state("reload-same-keeps-toggle");
+        state
+            .diagrams_shown_as_source
+            .insert("flowchart LR\nA --> B".to_string());
+        let reloaded = Document::open(dir.join("a.md")).unwrap();
+        let _ = state.document_loaded(
+            state.nav.load_generation,
+            LoadedDocument::ready(Ok(reloaded)),
+        );
+        assert!(
+            state
+                .diagrams_shown_as_source
+                .contains("flowchart LR\nA --> B")
+        );
+    }
+
+    #[test]
+    fn opening_a_different_document_clears_the_diagram_source_toggle() {
+        let (mut state, dir) = open_folder_state("open-different-clears-toggle");
+        state
+            .diagrams_shown_as_source
+            .insert("flowchart LR\nA --> B".to_string());
+        let other = Document::open(dir.join("b.md")).unwrap();
+        let _ = state.document_loaded(state.nav.load_generation, LoadedDocument::ready(Ok(other)));
+        assert!(state.diagrams_shown_as_source.is_empty());
     }
 
     // STORY-069: Recent grouped by workspace.

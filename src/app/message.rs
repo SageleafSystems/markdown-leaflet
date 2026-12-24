@@ -11,6 +11,7 @@ use crate::domain::tasks::TaskId;
 use crate::domain::walk::ScanRules;
 use crate::domain::workspace::{OpenError, OpenRequest, Workspace};
 use crate::gutter::{GutterSide, LeftTab, RightTab};
+use crate::ui::diagrams::DiagramMenu;
 use crate::ui::images::{ImageMenu, ImageTarget, Loaded};
 use crate::ui::selectable_text::SelectionEvent;
 use iced::widget::{image, markdown};
@@ -237,6 +238,12 @@ pub(crate) enum Message {
         f32,
         Result<image::Handle, String>,
     ),
+    /// A diagram or its source view was right-clicked; its menu opens at the position.
+    ContextDiagramPressed(DiagramMenu),
+    /// A right-click's "Show Source"/"Show Diagram" was chosen for this fence (by source text).
+    ToggleDiagramSource(String),
+    /// A right-click's "Copy Source" was chosen for this fence.
+    CopyDiagramSource(String),
     /// Back in the session history.
     HistoryBack,
     /// Forward in the session history.
@@ -496,6 +503,12 @@ impl From<TaskToggleEvent> for Message {
 impl From<ImageMenu> for Message {
     fn from(menu: ImageMenu) -> Self {
         Self::ContextImagePressed(menu.target)
+    }
+}
+
+impl From<DiagramMenu> for Message {
+    fn from(menu: DiagramMenu) -> Self {
+        Self::ContextDiagramPressed(menu)
     }
 }
 

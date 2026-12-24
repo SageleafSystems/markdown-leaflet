@@ -46,6 +46,14 @@ struct RenderKey {
     scale: f32,
 }
 
+/// A right-click on a `mermaid` fence, drawn as a diagram or shown as source: which fence, and
+/// which state it was right-clicked in, for the menu the surrounding area opens.
+#[derive(Debug, Clone)]
+pub struct DiagramMenu {
+    pub source: String,
+    pub shown_as_source: bool,
+}
+
 /// What the preview shows for one `mermaid` fence.
 #[derive(Debug, Clone)]
 pub enum Slot {

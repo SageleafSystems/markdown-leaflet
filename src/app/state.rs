@@ -157,6 +157,10 @@ pub(crate) struct State {
     pub(crate) images: ImageStore,
     /// The `mermaid` fences of the open document and their render/rasterize states (STORY-056).
     pub(crate) diagrams: DiagramStore,
+    /// Fences (by source text) a right-click toggled to show their source instead of the
+    /// drawn diagram. Ephemeral: lasts while the document stays open, cleared when a
+    /// different document opens, never saved.
+    pub(crate) diagrams_shown_as_source: BTreeSet<String>,
     /// The image a nav row selected, shown in a dedicated read-only pane instead of being
     /// opened as a document (STORY-054). `None` when the nav selection is a document, or
     /// nothing at all.
@@ -449,6 +453,9 @@ pub(crate) struct MenuState {
     pub(crate) context_link: Option<markdown::Uri>,
     /// The drawn image under a right-click, reported the same way as `context_link`.
     pub(crate) context_image: Option<crate::ui::images::ImageTarget>,
+    /// The diagram or diagram-source view under a right-click, reported the same way as
+    /// `context_image`.
+    pub(crate) context_diagram: Option<crate::ui::diagrams::DiagramMenu>,
     /// The details panel's "Copy All" format, shown as its type indicator; changed by picking
     /// another format from its right-click dropdown.
     pub(crate) stats_format: crate::domain::stats::StatsFormat,
@@ -601,6 +608,7 @@ impl State {
             focused: None,
             images: ImageStore::default(),
             diagrams: DiagramStore::default(),
+            diagrams_shown_as_source: BTreeSet::new(),
             image_preview: None,
             thumbnails: crate::ui::thumbnails::ThumbnailStore::default(),
             save_status: None,
@@ -747,6 +755,7 @@ impl State {
             focused: None,
             images: ImageStore::default(),
             diagrams: DiagramStore::default(),
+            diagrams_shown_as_source: BTreeSet::new(),
             image_preview: None,
             thumbnails: crate::ui::thumbnails::ThumbnailStore::default(),
             save_status: None,

@@ -44,7 +44,10 @@ fn collect<'a>(items: &'a [markdown::Item], sources: &mut Vec<&'a str>) {
     }
 }
 
-fn is_mermaid(language: Option<&str>) -> bool {
+/// Whether a fence's info string names it a `mermaid` diagram: the first word, ignoring case.
+/// `ui::find_viewer::FindViewer::code_block` uses this to decide whether a fence it is about to
+/// draw is a diagram at all, before anything in this module runs.
+pub(crate) fn is_mermaid(language: Option<&str>) -> bool {
     language
         .and_then(|language| language.split_whitespace().next())
         .is_some_and(|word| word.eq_ignore_ascii_case("mermaid"))

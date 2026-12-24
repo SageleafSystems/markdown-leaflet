@@ -8,6 +8,7 @@ use crate::domain::selection::{BlockId, Selection};
 use crate::domain::tasks::{self, TaskId};
 use crate::layout::typography;
 use crate::ui::context_area::ContextArea;
+use crate::ui::diagrams::{DiagramMenu, DiagramStore, Slot as DiagramSlot};
 use crate::ui::images::{ImageMenu, ImageStore, LoadRemoteImages, Loaded, Slot};
 use crate::ui::selectable_text::{Drag, SelectableText, SelectionEvent};
 use crate::ui::syntax;
@@ -19,6 +20,7 @@ use iced::widget::{
 };
 use iced::{ContentFit, Element, Fill, Length, Padding, Pixels, alignment};
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 
 pub struct FindViewer<'a> {
     query: &'a str,
@@ -45,6 +47,12 @@ pub struct FindViewer<'a> {
     body_font: iced::Font,
     /// The document's loaded images; without it every image shows its alt text.
     images: Option<&'a ImageStore>,
+    /// The document's `mermaid` fences and their render states; without it every fence shows
+    /// its source (the same "no store, no load state" default `images` uses).
+    diagrams: Option<&'a DiagramStore>,
+    /// Fences (by source text) a right-click toggled to show their source instead of the
+    /// drawn diagram. `None` (the `leaf_texts` default) behaves like an empty set.
+    shown_as_source: Option<&'a BTreeSet<String>>,
     /// The `nth` link within this item that is Tab-focused (issue #118), if any — rung in
     /// whichever leaf it renders in, including a nested list/quote paragraph.
     focused_link: Option<usize>,
@@ -57,6 +65,18 @@ impl<'a> FindViewer<'a> {
     /// Draws the document's local images from `images`.
     pub fn with_images(mut self, images: &'a ImageStore) -> Self {
         self.images = Some(images);
+        self
+    }
+
+    /// Draws the document's `mermaid` fences from `diagrams`, honoring `shown_as_source`'s
+    /// per-fence source/diagram toggle.
+    pub fn with_diagrams(
+        mut self,
+        diagrams: &'a DiagramStore,
+        shown_as_source: &'a BTreeSet<String>,
+    ) -> Self {
+        self.diagrams = Some(diagrams);
+        self.shown_as_source = Some(shown_as_source);
         self
     }
 
@@ -113,6 +133,8 @@ impl<'a> FindViewer<'a> {
             body_ratio: 1.3,
             body_font: iced::Font::DEFAULT,
             images: None,
+            diagrams: None,
+            shown_as_source: None,
             focused_link: None,
             next_link: Cell::new(0),
         }
@@ -312,6 +334,7 @@ impl<
     M: From<markdown::Uri>
         + From<SelectionEvent>
         + From<ImageMenu>
+        + From<DiagramMenu>
         + From<TaskToggleEvent>
         + From<LoadRemoteImages>
         + Clone
@@ -399,39 +422,90 @@ impl<
             settings.style.code_block_font,
             self.appearance.colors.text,
         );
-        container(
-            scrollable(
-                container(column(code.lines().zip(highlighted).map(
-                    |(line, styled)| {
-                        let block = self.next_leaf(line);
-                        let spans = self.sliced(block, line, styled);
-                        let inner = rich_text(spans.clone())
-                            .font(settings.style.code_block_font)
-                            .size(settings.code_size)
-                            .line_height(self.tight_height())
-                            .on_link_click(Self::on_link_click);
-                        self.selectable(
-                            block,
-                            spans,
-                            settings.code_size,
-                            Some(settings.style.code_block_font),
-                            self.tight_height(),
-                            inner,
-                        )
-                    },
-                )))
-                .padding(settings.code_size),
+        // Registered unconditionally, whether or not a diagram ends up drawn in its place: block
+        // ids, `leaf_texts()`, Select-All/copy, and find-match-counting must not shift or skip a
+        // fence depending on its diagram's load state (same rule as image alt text, above).
+        let lines = column(code.lines().zip(highlighted).map(|(line, styled)| {
+            let block = self.next_leaf(line);
+            let spans = self.sliced(block, line, styled);
+            let inner = rich_text(spans.clone())
+                .font(settings.style.code_block_font)
+                .size(settings.code_size)
+                .line_height(self.tight_height())
+                .on_link_click(Self::on_link_click);
+            self.selectable(
+                block,
+                spans,
+                settings.code_size,
+                Some(settings.style.code_block_font),
+                self.tight_height(),
+                inner,
             )
-            .direction(scrollable::Direction::Horizontal(
-                scrollable::Scrollbar::default()
-                    .width(settings.code_size / 2)
-                    .scroller_width(settings.code_size / 2),
-            )),
-        )
-        .width(Fill)
-        .padding(settings.code_size / 4)
-        .style(move |_: &iced::Theme| theme::code_block(appearance))
-        .into()
+        }));
+        let scrollable_lines: Element<'a, M> =
+            scrollable(container(lines).padding(settings.code_size))
+                .direction(scrollable::Direction::Horizontal(
+                    scrollable::Scrollbar::default()
+                        .width(settings.code_size / 2)
+                        .scroller_width(settings.code_size / 2),
+                ))
+                .into();
+        let boxed = |body: Element<'a, M>| -> Element<'a, M> {
+            container(body)
+                .width(Fill)
+                .padding(settings.code_size / 4)
+                .style(move |_: &iced::Theme| theme::code_block(appearance))
+                .into()
+        };
+
+        if !crate::domain::diagrams::is_mermaid(language) {
+            return boxed(scrollable_lines);
+        }
+
+        // An active find/content-search match inside the diagram's own source always shows that
+        // source, so the match is never hidden inside an undrawn diagram.
+        let has_match =
+            crate::domain::find::find_ascii_case_insensitive(code, self.query).is_some();
+        let shown_as_source = self
+            .shown_as_source
+            .is_some_and(|shown| shown.contains(code));
+        let with_diagram_menu = |drawn: Element<'a, M>, shown_as_source: bool| -> Element<'a, M> {
+            ContextArea::reporting(drawn, move || {
+                M::from(DiagramMenu {
+                    source: code.to_string(),
+                    shown_as_source,
+                })
+            })
+            .into()
+        };
+
+        if !has_match && !shown_as_source {
+            match self.diagrams.and_then(|diagrams| diagrams.slot(code)) {
+                Some(DiagramSlot::Ready(handle)) => {
+                    let drawn = container(image(handle.clone()).content_fit(ContentFit::Contain));
+                    return with_diagram_menu(drawn.into(), false);
+                }
+                Some(DiagramSlot::Failed(reason)) => {
+                    let colors = self.appearance.colors;
+                    return boxed(
+                        column![
+                            scrollable_lines,
+                            text(format!("Mermaid: {reason}"))
+                                .size(settings.text_size * 0.85)
+                                .color(colors.danger),
+                        ]
+                        .into(),
+                    );
+                }
+                _ => {} // Loading, or no entry planned yet: fall through to the plain source.
+            }
+        }
+
+        if shown_as_source {
+            with_diagram_menu(boxed(scrollable_lines), true)
+        } else {
+            boxed(scrollable_lines)
+        }
     }
 
     fn image(

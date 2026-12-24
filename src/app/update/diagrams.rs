@@ -43,6 +43,13 @@ impl State {
                 self.diagrams.finish(&source, &palette, scale, result);
                 Task::none()
             }
+            Message::ToggleDiagramSource(source) => {
+                if !self.diagrams_shown_as_source.remove(&source) {
+                    self.diagrams_shown_as_source.insert(source);
+                }
+                Task::none()
+            }
+            Message::CopyDiagramSource(source) => iced::clipboard::write(source),
             _ => unreachable!("diagram messages are routed by State::update"),
         }
     }
@@ -242,5 +249,17 @@ mod tests {
             state.diagrams.slot(FENCE),
             Some(crate::ui::diagrams::Slot::Failed(reason)) if reason == "real failure"
         ));
+    }
+
+    #[test]
+    fn toggling_diagram_source_flips_membership_each_time() {
+        let (mut state, _root) = fenced_document();
+        assert!(!state.diagrams_shown_as_source.contains(FENCE));
+
+        let _ = state.update_diagrams(Message::ToggleDiagramSource(FENCE.to_string()));
+        assert!(state.diagrams_shown_as_source.contains(FENCE));
+
+        let _ = state.update_diagrams(Message::ToggleDiagramSource(FENCE.to_string()));
+        assert!(!state.diagrams_shown_as_source.contains(FENCE));
     }
 }

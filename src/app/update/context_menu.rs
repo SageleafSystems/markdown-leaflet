@@ -12,6 +12,7 @@ use crate::domain::edit::EditSession;
 use crate::domain::editors::EDITORS;
 use crate::domain::folder::NavLayout;
 use crate::domain::stats::StatsFormat;
+use crate::ui::diagrams::DiagramMenu;
 use crate::ui::images::ImageTarget;
 use crate::ui::{anchor_area, icons};
 use iced::Task;
@@ -29,9 +30,14 @@ impl State {
                 self.menus.context_image = Some(target);
                 Task::none()
             }
+            Message::ContextDiagramPressed(menu) => {
+                self.menus.context_diagram = Some(menu);
+                Task::none()
+            }
             Message::OpenContextMenu(target, position) => {
                 let link = self.menus.context_link.take();
                 let image = self.menus.context_image.take();
+                let diagram = self.menus.context_diagram.take();
                 let root = self.root().map(PathBuf::from);
                 let in_nav = matches!(
                     target,
@@ -39,18 +45,21 @@ impl State {
                         | ContextTarget::NavFolder(_)
                         | ContextTarget::NavBlank
                 );
-                let mut entries = match (target, image) {
-                    (ContextTarget::NavFile(path), _) => file_entries(path),
-                    (ContextTarget::NavFolder(path), _) => {
+                let mut entries = match (target, image, diagram) {
+                    (ContextTarget::NavFile(path), ..) => file_entries(path),
+                    (ContextTarget::NavFolder(path), ..) => {
                         let blocker = create::folder_blocker(&path);
                         folder_entries(path, blocker)
                     }
-                    (ContextTarget::NavBlank, _) => match root {
+                    (ContextTarget::NavBlank, ..) => match root {
                         Some(root) => new_entries(root),
                         None => return Task::none(),
                     },
-                    (ContextTarget::Preview, Some(image_target)) => image_entries(image_target),
-                    (ContextTarget::Preview, None) => preview_entries(
+                    (ContextTarget::Preview, Some(image_target), _) => image_entries(image_target),
+                    (ContextTarget::Preview, None, Some(diagram_menu)) => {
+                        diagram_entries(diagram_menu)
+                    }
+                    (ContextTarget::Preview, None, None) => preview_entries(
                         link,
                         self.selected_text().is_some(),
                         !self.leaves.is_empty(),
@@ -156,6 +165,7 @@ impl State {
                 self.menus.context = None;
                 self.menus.context_link = None;
                 self.menus.context_image = None;
+                self.menus.context_diagram = None;
                 Task::none()
             }
             _ => unreachable!("context menu messages are routed by State::update"),
@@ -743,6 +753,34 @@ fn image_entries(target: ImageTarget) -> Vec<ContextEntry> {
     entries
 }
 
+/// The menu for a right-clicked diagram: `Show Source` and `Copy Source` when it is drawn as a
+/// diagram, or just `Show Diagram` when a right-click toggle already has it showing source.
+fn diagram_entries(menu: DiagramMenu) -> Vec<ContextEntry> {
+    if menu.shown_as_source {
+        vec![item(
+            "Show Diagram",
+            icons::CODE,
+            None,
+            Some(Message::ToggleDiagramSource(menu.source)),
+        )]
+    } else {
+        vec![
+            item(
+                "Show Source",
+                icons::CODE,
+                None,
+                Some(Message::ToggleDiagramSource(menu.source.clone())),
+            ),
+            item(
+                "Copy Source",
+                icons::COPY,
+                None,
+                Some(Message::CopyDiagramSource(menu.source)),
+            ),
+        ]
+    }
+}
+
 /// The preview's menu. Selection items are disabled without a selection;
 /// link items appear only when a link was right-clicked.
 fn preview_entries(
@@ -1112,6 +1150,27 @@ mod tests {
     }
 
     #[test]
+    fn a_drawn_diagrams_menu_offers_to_show_and_copy_its_source() {
+        let entries = diagram_entries(DiagramMenu {
+            source: "flowchart LR\nA --> B".to_string(),
+            shown_as_source: false,
+        });
+        assert_eq!(
+            labels(&entries),
+            vec![("Show Source", true), ("Copy Source", true)]
+        );
+    }
+
+    #[test]
+    fn a_diagram_shown_as_source_offers_to_show_the_diagram_instead() {
+        let entries = diagram_entries(DiagramMenu {
+            source: "flowchart LR\nA --> B".to_string(),
+            shown_as_source: true,
+        });
+        assert_eq!(labels(&entries), vec![("Show Diagram", true)]);
+    }
+
+    #[test]
     fn preview_menu_disables_selection_items_without_a_selection() {
         assert_eq!(
             labels(&preview_entries(
@@ -1186,6 +1245,22 @@ mod tests {
         assert!(state.menus.context_image.is_none());
         let menu = state.menus.context.as_ref().unwrap();
         assert_eq!(labels(&menu.entries)[0], ("Open Image", true));
+    }
+
+    #[test]
+    fn a_right_clicked_diagram_opens_the_diagram_menu_once_and_wins_over_no_image() {
+        let mut state = State::blank();
+        let _ = state.update(Message::ContextDiagramPressed(DiagramMenu {
+            source: "flowchart LR\nA --> B".to_string(),
+            shown_as_source: false,
+        }));
+        let _ = state.update(Message::OpenContextMenu(
+            ContextTarget::Preview,
+            iced::Point::ORIGIN,
+        ));
+        assert!(state.menus.context_diagram.is_none());
+        let menu = state.menus.context.as_ref().unwrap();
+        assert_eq!(labels(&menu.entries)[0], ("Show Source", true));
     }
 
     #[test]
