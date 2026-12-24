@@ -133,7 +133,7 @@ impl State {
     pub(crate) fn locate_find(&mut self) -> Task<Message> {
         if self.editing {
             self.select_match_in_editor();
-            return Task::none();
+            return self.follow_caret();
         }
         self.find
             .matches

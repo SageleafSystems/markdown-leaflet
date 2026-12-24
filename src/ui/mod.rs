@@ -18,6 +18,7 @@ pub mod press_area;
 pub mod selectable_text;
 pub mod selection_area;
 pub mod slide;
+pub mod source_gutter;
 pub mod source_highlighter;
 pub mod source_view;
 pub mod syntax;
