@@ -1030,6 +1030,8 @@ impl State {
         Task::batch([
             self.refresh_git_status(),
             self.start_thumbnails(image_files),
+            self.load_images(),
+            self.load_diagrams(),
         ])
     }
 
@@ -1367,5 +1369,28 @@ mod tests {
         );
         assert!(state.edit.is_none());
         assert!(!state.editing);
+    }
+
+    /// `show_workspace` is also where opening a file or folder for the first time in a session
+    /// lands (`finish_open`, reached from a CLI path, Open File/Folder, Recent, or a drop) —
+    /// unlike a later in-folder navigation, which goes through `document_loaded` instead. Both
+    /// must plan the newly selected document's images and diagrams, or neither ever appears
+    /// until the reader happens to select a different file first.
+    #[test]
+    fn show_workspace_plans_the_selected_documents_diagrams() {
+        let dir = crate::testutil::scratch_dir("show-workspace-diagrams");
+        let path = dir.join("doc.md");
+        std::fs::write(&path, "```mermaid\nflowchart LR\nA --> B\n```").unwrap();
+        let mut state = State::blank();
+        let workspace = crate::domain::workspace::Workspace::open_file(
+            path,
+            &crate::domain::walk::ScanRules::default(),
+        )
+        .unwrap();
+        let _ = state.show_workspace(workspace, crate::app::ViewPolicy::ShowFiles);
+        assert!(matches!(
+            state.diagrams.slot("flowchart LR\nA --> B\n"),
+            Some(crate::ui::diagrams::Slot::Loading)
+        ));
     }
 }

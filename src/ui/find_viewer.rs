@@ -751,6 +751,71 @@ mod tests {
         assert_eq!(counts.iter().filter(|&&count| count > 0).count(), 5);
     }
 
+    /// Testing Decisions (STORY-056): "leaf texts for a document with a diagram are the same in
+    /// every diagram state" — a fence's source lines must stay selectable, find-matchable text
+    /// whether its diagram is still loading, drawn, failed, or shown as source by the toggle, so
+    /// a fence's leaves never shift or vanish as its diagram's load state changes underneath it.
+    #[test]
+    fn leaf_texts_for_a_mermaid_fence_are_the_same_in_every_diagram_state() {
+        let source = "# Title\n\n```mermaid\nflowchart LR\nA --> B\n```";
+        let items: Vec<_> = markdown::parse(source).collect();
+        let fence = "flowchart LR\nA --> B\n";
+        let palette = theme::palette(Appearance::DARK);
+        let diagram_palette = crate::ui::diagrams::palette(Appearance::DARK);
+        let settings = markdown::Settings::with_style(markdown::Style::from_palette(palette));
+
+        let leaves_in = |diagrams: Option<&DiagramStore>, shown_as_source: &BTreeSet<String>| {
+            items
+                .iter()
+                .enumerate()
+                .flat_map(|(item_index, item)| {
+                    let mut viewer = FindViewer::new(
+                        "",
+                        None,
+                        Appearance::DARK,
+                        item_index,
+                        None,
+                        Drag::default(),
+                    );
+                    if let Some(diagrams) = diagrams {
+                        viewer = viewer.with_diagrams(diagrams, shown_as_source);
+                    }
+                    let _: Element<'_, crate::app::Message> =
+                        markdown::view_with([item], settings, &viewer);
+                    viewer.leaf_texts()
+                })
+                .map(|(_, text)| text)
+                .collect::<Vec<_>>()
+        };
+
+        let empty_toggle = BTreeSet::new();
+        let loading = leaves_in(None, &empty_toggle);
+
+        let mut ready_store = DiagramStore::default();
+        let _ = ready_store.plan([fence], &diagram_palette, 1.0);
+        ready_store.finish(
+            fence,
+            &diagram_palette,
+            1.0,
+            Ok(image::Handle::from_rgba(1, 1, vec![0, 0, 0, 255])),
+        );
+        let ready = leaves_in(Some(&ready_store), &empty_toggle);
+
+        let mut failed_store = DiagramStore::default();
+        let _ = failed_store.plan([fence], &diagram_palette, 1.0);
+        failed_store.finish(fence, &diagram_palette, 1.0, Err("broken".to_string()));
+        let failed = leaves_in(Some(&failed_store), &empty_toggle);
+
+        let mut shown_as_source = BTreeSet::new();
+        shown_as_source.insert(fence.to_string());
+        let toggled = leaves_in(Some(&ready_store), &shown_as_source);
+
+        assert_eq!(loading, ready);
+        assert_eq!(ready, failed);
+        assert_eq!(failed, toggled);
+        assert!(toggled.iter().any(|text| text.contains("flowchart LR")));
+    }
+
     #[test]
     fn leaf_texts_cover_headings_paragraphs_lists_and_code() {
         let source = "# Title\n\nA paragraph.\n\n- one\n- two\n\n```text\nline one\nline two\n```";
