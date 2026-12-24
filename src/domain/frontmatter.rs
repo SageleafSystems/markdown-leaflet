@@ -89,6 +89,15 @@ pub fn split(source: &str) -> (Option<&str>, &str) {
     (None, source)
 }
 
+/// The frontmatter block exactly as written, delimiters included, when `source` opens with a
+/// valid one. An invalid block already renders as Markdown, so it has no separate header.
+pub fn header(source: &str) -> Option<&str> {
+    let (block, body) = split(source);
+    parse(block?).ok()?;
+    let written = &source[..source.len() - body.len()];
+    Some(written.trim_start_matches('\u{FEFF}').trim_end())
+}
+
 /// Parses a frontmatter block's raw text (as returned by [`split`]) into its fields. A blank
 /// block (`---`/`---` with nothing between) is valid frontmatter with no fields, not an error.
 pub fn parse(raw: &str) -> Result<Frontmatter, FrontmatterError> {
@@ -185,6 +194,21 @@ impl<'de> serde::de::Visitor<'de> for ValueVisitor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn header_is_the_block_exactly_as_written() {
+        let source = "\u{FEFF}---\ntitle:  Notes   # kept\ntags: [a]\n---\n\n# Body\n";
+        assert_eq!(
+            header(source),
+            Some("---\ntitle:  Notes   # kept\ntags: [a]\n---")
+        );
+    }
+
+    #[test]
+    fn invalid_or_missing_frontmatter_has_no_header() {
+        assert_eq!(header("---\n- a list\n---\nbody"), None);
+        assert_eq!(header("# Body\n---\n"), None);
+    }
 
     fn scalar(s: &str) -> FrontmatterValue {
         FrontmatterValue::Scalar(s.to_string())

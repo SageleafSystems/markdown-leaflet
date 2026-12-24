@@ -11,6 +11,7 @@
 | Toggle Files sidebar        | Ctrl/⌘ B                   |
 | Toggle right gutter         | Ctrl/⌘ Alt B                |
 | Toggle minimap              | Ctrl/⌘ Shift M              |
+| Toggle frontmatter          | Ctrl/⌘ Shift Y             |
 | View source                 | Ctrl/⌘ Alt S                |
 | Zoom in / out / reset       | Ctrl/⌘ = / Ctrl/⌘ - / Ctrl/⌘ 0 |
 | Show Outline                | Ctrl/⌘ Alt 1                |
@@ -44,6 +45,10 @@
   long for the sidebar drops folders from its middle (`~/…/notes`); hover it to see all of it.
 - Folders start collapsed.
 - Folder search matches filenames or relative paths; selecting a result expands its ancestor folders.
+- View > Show Frontmatter (Ctrl/⌘ Shift Y) shows a document's frontmatter block, as written, above
+  the preview. View > Show Line Numbers puts each block's starting source line beside it. Both are
+  off until you turn them on, and are remembered. They apply to the Markdown preview only, not to
+  Source view, editing or print. The frontmatter header is not selectable or searched by Find.
 - Find highlights matches in rendered text, wraps at the ends, and closes with Escape.
 - In document view, Enter temporarily hides the gutters and minimap; press Enter again to restore their previous state. If all three were already hidden, Enter opens Files instead. F11 independently toggles the native fullscreen window and centers a readable text column; Up, Down, Page Up, and Page Down scroll the document while fullscreen.
 - Open documents are checked for edits every ~600 ms; open folders are rescanned every ~3 s.

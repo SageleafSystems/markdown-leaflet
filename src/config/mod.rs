@@ -130,6 +130,10 @@ pub struct PreviewConfig {
     pub font: FontChoice,
     /// Whether the minimap strip is drawn beside the preview's scrollbar.
     pub minimap: bool,
+    /// Whether a valid frontmatter block is shown as written above the preview.
+    pub frontmatter: bool,
+    /// Whether each preview block shows the source line it starts on.
+    pub line_numbers: bool,
     /// Whether `https` images load automatically. Off by default: fetching them on open lets
     /// any document make network requests (IP leak, tracking pixels) (issue #30). A document
     /// can still be allowed for the current session without changing this.
@@ -464,7 +468,15 @@ impl Config {
     }
 
     pub fn save_minimap(shown: bool) -> Result<(), ConfigError> {
-        Self::save_with(|raw| update_minimap(raw, shown))
+        Self::save_with(|raw| update_preview_flag(raw, "minimap", shown))
+    }
+
+    pub fn save_frontmatter(shown: bool) -> Result<(), ConfigError> {
+        Self::save_with(|raw| update_preview_flag(raw, "frontmatter", shown))
+    }
+
+    pub fn save_line_numbers(shown: bool) -> Result<(), ConfigError> {
+        Self::save_with(|raw| update_preview_flag(raw, "line_numbers", shown))
     }
 
     /// Writes `patterns` as the top-level `exclude` array (issue #125's dialog).
@@ -666,7 +678,7 @@ fn update_default_editor(raw: &str, command: Option<&str>) -> Result<String, Upd
     Ok(doc.to_string())
 }
 
-fn update_minimap(raw: &str, shown: bool) -> Result<String, UpdateError> {
+fn update_preview_flag(raw: &str, key: &str, shown: bool) -> Result<String, UpdateError> {
     let config: Config = toml::from_str(raw)?;
     config.theme.parse()?;
     let mut doc = raw.parse::<toml_edit::DocumentMut>()?;
@@ -676,7 +688,7 @@ fn update_minimap(raw: &str, shown: bool) -> Result<String, UpdateError> {
     let table = doc["preview"]
         .as_table_mut()
         .ok_or(UpdateError::PreviewNotTable)?;
-    table.insert("minimap", toml_edit::value(shown));
+    table.insert(key, toml_edit::value(shown));
     Ok(doc.to_string())
 }
 
@@ -773,10 +785,27 @@ mod tests {
     #[test]
     fn minimap_defaults_off_and_the_toggle_keeps_other_settings() {
         assert!(!toml::from_str::<Config>("").unwrap().preview.minimap);
-        let updated = update_minimap("[preview]\n# keep\nfont = \"serif\"\n", false).unwrap();
+        let updated =
+            update_preview_flag("[preview]\n# keep\nfont = \"serif\"\n", "minimap", false).unwrap();
         assert!(updated.contains("# keep") && updated.contains("font = \"serif\""));
         let config: Config = toml::from_str(&updated).unwrap();
         assert!(!config.preview.minimap);
+    }
+
+    #[test]
+    fn frontmatter_and_line_numbers_default_off_and_round_trip() {
+        let preview = toml::from_str::<Config>("").unwrap().preview;
+        assert!(!preview.frontmatter && !preview.line_numbers);
+        for key in ["frontmatter", "line_numbers"] {
+            let updated =
+                update_preview_flag("[preview]\n# keep\nfont = \"serif\"\n", key, true).unwrap();
+            assert!(updated.contains("# keep") && updated.contains("font = \"serif\""));
+            let preview = toml::from_str::<Config>(&updated).unwrap().preview;
+            assert_eq!(
+                (preview.frontmatter, preview.line_numbers),
+                (key == "frontmatter", key == "line_numbers")
+            );
+        }
     }
 
     #[test]
@@ -945,7 +974,7 @@ mod tests {
                 let edits = [
                     update_external_link_action(&raw, ExternalLinkAction::Folder),
                     update_font(&raw, FontChoice::Mono),
-                    update_minimap(&raw, true),
+                    update_preview_flag(&raw, "minimap", true),
                 ];
                 for updated in edits.into_iter().flatten() {
                     prop_assert!(toml::from_str::<Config>(&updated).is_ok(), "{updated}");

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::app::{ContextTarget, FindState, Message};
 use crate::config::FontChoice;
+use crate::domain::block_lines::block_lines;
 use crate::domain::focus;
+use crate::domain::frontmatter;
 use crate::domain::paragraph::{self, Layout, Segment};
 use crate::domain::selection::{BlockId, Selection};
 use crate::layout::{budget, spacing, typography};
@@ -15,6 +17,7 @@ use crate::ui::selection_area::SelectionArea;
 use crate::ui::syntax;
 use crate::ui::theme;
 use crate::ui::theme::Appearance;
+use iced::advanced::text::LineHeight;
 use iced::widget::{
     Column, button, column, container, image, markdown, mouse_area, row, scrollable, svg, text,
 };
@@ -36,6 +39,10 @@ pub(crate) struct TextSetting {
     /// The Tab-focused heading, image, or link (issues #116, #118), if any — an entry of
     /// `State::focus_targets`, by way of `State::focused`.
     pub focused: Option<focus::Target>,
+    /// Show the frontmatter block above the body (STORY-055).
+    pub frontmatter: bool,
+    /// Show each block's starting source line beside it (STORY-049).
+    pub line_numbers: bool,
 }
 
 pub(crate) fn render_markdown<'a>(
@@ -56,6 +63,8 @@ pub(crate) fn render_markdown<'a>(
         reserve_right,
         zoom,
         focused,
+        frontmatter: show_frontmatter,
+        line_numbers,
     } = text;
     let body_font = fonts::body(font);
     let (inline_code_background, inline_code_border, inline_code_color) =
@@ -75,6 +84,24 @@ pub(crate) fn render_markdown<'a>(
     let body_ratio = typography::body_ratio(settings.text_size.0, measure);
     let mut content: Column<'_, Message> = column![].spacing(settings.spacing);
     let mut heading_index = 0;
+    // Drawn as plain `text`, so neither takes part in selection or find.
+    let mono = fonts::body(FontChoice::Mono);
+    let muted = theme::colors(appearance).text_muted;
+    if let Some(header) = frontmatter::header(raw).filter(|_| show_frontmatter) {
+        content = content.push(
+            iced::widget::text(header)
+                .font(mono)
+                .size(13.0 * zoom)
+                .color(muted),
+        );
+    }
+    let lines = if line_numbers {
+        block_lines(raw)
+    } else {
+        Vec::new()
+    };
+    let number_width = lines.last().map_or(0, |line| line.to_string().len());
+    let mut lines = lines.into_iter();
     // A source paragraph containing an image fragments into several sibling `Paragraph`/`Image`
     // items here (see `domain::paragraph`'s module comment), so `item_index` does not always
     // advance by one: `paragraph_group` below says how many sibling items the current source
@@ -135,6 +162,26 @@ pub(crate) fn render_markdown<'a>(
             field.style(move |_theme| theme::focus_ring_style(appearance))
         } else {
             field
+        };
+        let field: Element<'a, Message> = match lines.next() {
+            Some(line) => row![
+                iced::widget::text(format!("{line:>number_width$}"))
+                    .font(mono)
+                    .size(13.0 * zoom)
+                    // As tall as a body line, so the two first lines sit level.
+                    .line_height(LineHeight::Absolute((16.0 * zoom * body_ratio).into()))
+                    .color(muted),
+                field,
+            ]
+            .spacing(spacing::UNIT)
+            // A rule is thinner than its number; centre them so the two line up.
+            .align_y(if matches!(item, markdown::Item::Rule) {
+                iced::alignment::Vertical::Center
+            } else {
+                iced::alignment::Vertical::Top
+            })
+            .into(),
+            None => field.into(),
         };
         if matches!(item, markdown::Item::Heading(..)) {
             let top_padding = if item_index > 0 {

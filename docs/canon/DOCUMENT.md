@@ -2,7 +2,8 @@
 
 ## Rule
 
-A valid frontmatter block supplies document metadata without becoming rendered body content.
+A valid frontmatter block supplies document metadata without becoming rendered body content. The
+reader can ask to see it, as written, above the preview.
 
 ## Applies when
 

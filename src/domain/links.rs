@@ -224,7 +224,6 @@ mod tests {
         assert_eq!(target(&inside_uri), Some(sub.join("a.md")));
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_symlink_cannot_lead_out_of_the_root() {
         let dir = tree();
@@ -233,7 +232,7 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         fs::create_dir_all(&outside).unwrap();
         fs::write(outside.join("secret.md"), "# s").unwrap();
-        std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
+        crate::testutil::symlink_dir(&outside, root.join("link"));
         assert_eq!(
             local_markdown_target("link/secret.md", &root, &root, false),
             None
@@ -296,7 +295,6 @@ mod tests {
         assert_eq!(external("mailto:a@b.c"), None);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_symlink_out_of_the_root_is_external_at_its_real_location() {
         let dir = tree();
@@ -305,7 +303,7 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         fs::create_dir_all(&outside).unwrap();
         fs::write(outside.join("secret.md"), "# s").unwrap();
-        std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
+        crate::testutil::symlink_dir(&outside, root.join("link"));
         let real = fs::canonicalize(outside.join("secret.md")).unwrap();
         assert_eq!(
             external_markdown_target("link/secret.md", &root, &root),

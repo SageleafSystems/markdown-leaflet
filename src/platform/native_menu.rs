@@ -173,6 +173,12 @@ pub fn install(recents: &[RecentItem]) {
             Command::ToggleMinimap,
         ))?;
         view.append(&item_for(
+            "toggle_frontmatter",
+            "Show Frontmatter",
+            Command::ToggleFrontmatter,
+        ))?;
+        view.append(&item("toggle_line_numbers", "Show Line Numbers"))?;
+        view.append(&item_for(
             "view_source",
             "View Source",
             Command::ToggleSourceView,
@@ -296,6 +302,8 @@ pub fn next_action(recents: &[RecentItem]) -> Option<MenuAction> {
         "show_outline" => MenuAction::ShowOutline,
         "show_details" => MenuAction::ShowDetails,
         "toggle_minimap" => MenuAction::ToggleMinimap,
+        "toggle_frontmatter" => MenuAction::ToggleFrontmatter,
+        "toggle_line_numbers" => MenuAction::ToggleLineNumbers,
         "view_source" => MenuAction::ToggleSourceView,
         "appearance_system" => MenuAction::Appearance(AppearanceChoice::System),
         "appearance_light" => MenuAction::Appearance(AppearanceChoice::Light),

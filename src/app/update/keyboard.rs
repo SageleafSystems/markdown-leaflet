@@ -145,6 +145,9 @@ impl State {
             Command::ToggleRightGutter => self.update(Message::TogglePanel(GutterSide::Right)),
             Command::ShowOutline => self.update(Message::SelectRightTab(RightTab::Outline)),
             Command::ToggleMinimap => self.update(Message::MenuAction(MenuAction::ToggleMinimap)),
+            Command::ToggleFrontmatter => {
+                self.update(Message::MenuAction(MenuAction::ToggleFrontmatter))
+            }
             Command::ToggleReadingLayout => {
                 if let Some(uri) = self.focused_link() {
                     self.update(Message::LinkClicked(uri))
