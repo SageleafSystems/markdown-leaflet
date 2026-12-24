@@ -174,6 +174,12 @@ pub(crate) fn render_markdown<'a>(
                 field,
             ]
             .spacing(spacing::UNIT)
+            // A rule is thinner than its number; centre them so the two line up.
+            .align_y(if matches!(item, markdown::Item::Rule) {
+                iced::alignment::Vertical::Center
+            } else {
+                iced::alignment::Vertical::Top
+            })
             .into(),
             None => field.into(),
         };
