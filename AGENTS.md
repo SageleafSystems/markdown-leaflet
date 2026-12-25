@@ -11,6 +11,10 @@ To check visible behavior, capture a screenshot instead of describing it.
 - **Linux**: `scripts/screenshot.sh <out.png>`. Runs the app headlessly in a Podman container (see the script's own comments for why — GNOME's screenshot APIs refuse non-interactive callers, and a nested compositor run directly on the host can disrupt the real session).
 - **macOS**: `scripts/screenshot.sh <out.png>`. Opens a window on the real desktop and captures only that window. Needs an unlocked session and Screen Recording access for the terminal.
 
+## Cleanup
+
+`target/` (cargo build output) and `.claude/release-test-repo/` (a scratch clone used for manual release testing) are both gitignored and regenerable, but can grow very large (`target/debug` especially, from incremental compilation). Run `scripts/clean.sh` to see what would be freed, or `scripts/clean.sh --write` to actually remove it.
+
 ## Issues
 
 This repo tracks work as Backlog.md tasks (see `CLAUDE.md`), not GitHub or Gitea issues; Open
