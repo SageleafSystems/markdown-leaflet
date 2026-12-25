@@ -20,6 +20,24 @@ jobs:
       TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Free up disk space
+        # GitHub's macOS runners ship with very little free disk once their preinstalled
+        # Xcode versions and Android SDK are accounted for; a release build plus the disk
+        # image this job creates can exhaust it (seen on x86_64-apple-darwin: "hdiutil:
+        # create failed - No space left on device" after a successful build, all 3 of
+        # bundle-macos.sh's own retries). None of this is needed to build or package the
+        # app: sips/iconutil/codesign/hdiutil live outside Xcode.app, and the project has
+        # no Android target.
+        run: |
+          df -h / /private/var
+          active=$(xcode-select -p 2>/dev/null | sed 's#/Contents/Developer$##')
+          for app in /Applications/Xcode_*.app; do
+            [ -e "$app" ] || continue
+            [ "$app" = "$active" ] && continue
+            sudo rm -rf "$app"
+          done
+          sudo rm -rf "$HOME/Library/Developer/CoreSimulator" /Users/runner/Library/Android /usr/local/lib/android
+          df -h / /private/var
       - name: Install Rust toolchain
         run: |
           rustup toolchain install stable --profile minimal
