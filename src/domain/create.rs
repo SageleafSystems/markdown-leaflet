@@ -107,6 +107,8 @@ pub(crate) enum NameError {
     NotMarkdown,
     Exists(String),
     Io(String),
+    /// The destination is the source itself, or something inside it.
+    IntoItself,
 }
 
 impl std::fmt::Display for NameError {
@@ -121,6 +123,7 @@ impl std::fmt::Display for NameError {
             Self::NotMarkdown => f.write_str("Name must end in .md (or leave the extension off)."),
             Self::Exists(name) => write!(f, "“{name}” already exists here."),
             Self::Io(error) => write!(f, "Couldn't create it: {error}"),
+            Self::IntoItself => f.write_str("Can't move or copy a folder into itself."),
         }
     }
 }
@@ -303,6 +306,104 @@ pub(crate) fn commit_item(item: &NewItem) -> Result<PathBuf, NameError> {
         std::fs::rename(source, &path).map_err(|error| NameError::Io(error.to_string()))?;
     }
     Ok(path)
+}
+
+/// Moves `source` (a file or folder) to be a child of `dest_parent`, which must not be `source`
+/// itself or something inside it (`NameError::IntoItself`). Dropping it back into its own current
+/// folder is a no-op. Otherwise a name already taken at the destination is auto-numbered
+/// (`notes 2.md`), never overwritten. The source folder must hold nothing but Markdown or plain
+/// text, the same rule rename and delete already enforce (`folder_blocker`).
+// Not wired to a caller yet; STORY-074.03 calls this from the drag-and-drop drop handler.
+#[allow(dead_code)]
+pub(crate) fn move_item(source: &Path, dest_parent: &Path) -> Result<PathBuf, NameError> {
+    let name = source.file_name().unwrap_or_default();
+    if dest_parent.join(name) == source {
+        return Ok(source.to_path_buf());
+    }
+    reject_into_self(source, dest_parent)?;
+    if let Some(reason) = folder_blocker(source) {
+        return Err(NameError::Io(reason));
+    }
+    let dest = free_destination(source, dest_parent);
+    std::fs::rename(source, &dest).map_err(|error| NameError::Io(error.to_string()))?;
+    Ok(dest)
+}
+
+/// Copies `source` (a file, or a folder recursively, byte for byte and unfiltered by extension)
+/// to a new child of `dest_parent`, under the same guards as [`move_item`] except that dropping
+/// it into its own current folder makes a numbered duplicate rather than a no-op, since something
+/// new is always created. The original is never touched.
+// Not wired to a caller yet; STORY-074.03 calls this from the drag-and-drop drop handler.
+#[allow(dead_code)]
+pub(crate) fn copy_item(source: &Path, dest_parent: &Path) -> Result<PathBuf, NameError> {
+    reject_into_self(source, dest_parent)?;
+    if let Some(reason) = folder_blocker(source) {
+        return Err(NameError::Io(reason));
+    }
+    let dest = free_destination(source, dest_parent);
+    let copied = if source.is_dir() {
+        copy_dir_all(source, &dest)
+    } else {
+        std::fs::copy(source, &dest).map(drop)
+    };
+    copied.map_err(|error| NameError::Io(error.to_string()))?;
+    Ok(dest)
+}
+
+/// Rejects `dest_parent` when it is `source` itself or sits inside it — moving or copying a
+/// folder into itself has no destination that could ever finish.
+fn reject_into_self(source: &Path, dest_parent: &Path) -> Result<(), NameError> {
+    if dest_parent == source || dest_parent.starts_with(source) {
+        return Err(NameError::IntoItself);
+    }
+    Ok(())
+}
+
+/// The path `source`'s item takes if moved or copied into `dest_parent`: its own name, or the
+/// first of `name 2`, `name 3`… free there if that name is already taken (same scheme as
+/// [`free_stem`] uses for a brand-new item). Never returns a path that already exists.
+fn free_destination(source: &Path, dest_parent: &Path) -> PathBuf {
+    let name = source.file_name().unwrap_or_default();
+    if dest_parent.join(name).symlink_metadata().is_err() {
+        return dest_parent.join(name);
+    }
+    let (stem, ext) = if source.is_dir() {
+        (name.to_string_lossy().into_owned(), None)
+    } else {
+        let as_path = Path::new(name);
+        (
+            as_path
+                .file_stem()
+                .unwrap_or(name)
+                .to_string_lossy()
+                .into_owned(),
+            as_path
+                .extension()
+                .map(|ext| ext.to_string_lossy().into_owned()),
+        )
+    };
+    let free = free_stem(dest_parent, &stem, ext.as_deref());
+    dest_parent.join(match ext {
+        Some(ext) => format!("{free}.{ext}"),
+        None => free,
+    })
+}
+
+/// Copies `src` to `dest`, which must not yet exist, including every file and subfolder — unlike
+/// [`crate::domain::walk`], which only collects Markdown for display, this brings everything a
+/// folder holds, since a copy must be byte for byte.
+fn copy_dir_all(src: &Path, dest: &Path) -> std::io::Result<()> {
+    std::fs::create_dir(dest)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let target = dest.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir_all(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
 }
 
 fn create_blank(path: &Path) -> Result<(), NameError> {
@@ -586,6 +687,109 @@ mod tests {
             validate(&dir, ItemKind::File, "n.txt"),
             Err(NameError::NotMarkdown)
         );
+    }
+
+    #[test]
+    fn moving_to_its_own_folder_is_a_no_op() {
+        let dir = scratch("move-same");
+        let a = dir.join("a.md");
+        std::fs::write(&a, "body").unwrap();
+        assert_eq!(move_item(&a, &dir), Ok(a.clone()));
+        assert_eq!(std::fs::read_to_string(a).unwrap(), "body");
+    }
+
+    #[test]
+    fn moving_crosses_to_a_different_parent() {
+        let dir = scratch("move-cross");
+        let from = dir.join("from");
+        let to = dir.join("to");
+        std::fs::create_dir_all(&from).unwrap();
+        std::fs::create_dir_all(&to).unwrap();
+        let a = from.join("a.md");
+        std::fs::write(&a, "body").unwrap();
+        let moved = move_item(&a, &to).unwrap();
+        assert_eq!(moved, to.join("a.md"));
+        assert!(!a.exists());
+        assert_eq!(std::fs::read_to_string(moved).unwrap(), "body");
+    }
+
+    #[test]
+    fn copying_a_file_leaves_the_original_in_place() {
+        let dir = scratch("copy-file");
+        let from = dir.join("from");
+        let to = dir.join("to");
+        std::fs::create_dir_all(&from).unwrap();
+        std::fs::create_dir_all(&to).unwrap();
+        let a = from.join("a.md");
+        std::fs::write(&a, "body").unwrap();
+        let copy = copy_item(&a, &to).unwrap();
+        assert_eq!(copy, to.join("a.md"));
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "body");
+        assert_eq!(std::fs::read_to_string(copy).unwrap(), "body");
+    }
+
+    #[test]
+    fn copying_a_folder_brings_everything_in_it_unfiltered_by_extension() {
+        // Plain text and junk aren't Markdown, so a Markdown-only walk (unlike a copy) would drop
+        // them; `.txt` would also need the "show text files" setting on to be listed at all.
+        let dir = scratch("copy-folder");
+        let from = dir.join("from");
+        let to = dir.join("to");
+        std::fs::create_dir_all(from.join("deep")).unwrap();
+        std::fs::create_dir_all(&to).unwrap();
+        std::fs::write(from.join("a.md"), "x").unwrap();
+        std::fs::write(from.join("deep/notes.txt"), "y").unwrap();
+        std::fs::write(from.join(".DS_Store"), "z").unwrap();
+        let copy = copy_item(&from, &to).unwrap();
+        assert_eq!(copy, to.join("from"));
+        assert_eq!(std::fs::read_to_string(copy.join("a.md")).unwrap(), "x");
+        assert_eq!(std::fs::read(copy.join("deep/notes.txt")).unwrap(), b"y");
+        assert_eq!(std::fs::read(copy.join(".DS_Store")).unwrap(), b"z");
+        // The original is untouched.
+        assert!(from.join("a.md").is_file());
+        assert!(from.join("deep/notes.txt").is_file());
+    }
+
+    #[test]
+    fn a_name_collision_at_the_destination_is_auto_numbered_not_overwritten() {
+        let dir = scratch("collision");
+        let from = dir.join("from");
+        let to = dir.join("to");
+        std::fs::create_dir_all(&from).unwrap();
+        std::fs::create_dir_all(&to).unwrap();
+        std::fs::write(from.join("a.md"), "new").unwrap();
+        std::fs::write(to.join("a.md"), "keep").unwrap();
+        let moved = move_item(&from.join("a.md"), &to).unwrap();
+        assert_eq!(moved, to.join("a 2.md"));
+        assert_eq!(std::fs::read_to_string(&moved).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(to.join("a.md")).unwrap(), "keep");
+    }
+
+    #[test]
+    fn dropping_a_folder_onto_itself_or_a_descendant_is_rejected_before_any_change() {
+        let dir = scratch("into-self");
+        let parent = dir.join("parent");
+        let child = parent.join("child");
+        std::fs::create_dir_all(&child).unwrap();
+        assert_eq!(move_item(&parent, &parent), Err(NameError::IntoItself));
+        assert_eq!(move_item(&parent, &child), Err(NameError::IntoItself));
+        assert_eq!(copy_item(&parent, &parent), Err(NameError::IntoItself));
+        assert_eq!(copy_item(&parent, &child), Err(NameError::IntoItself));
+        assert!(parent.is_dir() && child.is_dir());
+    }
+
+    #[test]
+    fn a_source_folder_with_a_foreign_file_cannot_be_moved_or_copied() {
+        let dir = scratch("foreign");
+        let from = dir.join("from");
+        let to = dir.join("to");
+        std::fs::create_dir_all(&from).unwrap();
+        std::fs::create_dir_all(&to).unwrap();
+        std::fs::write(from.join("pic.png"), "x").unwrap();
+        assert!(matches!(move_item(&from, &to), Err(NameError::Io(_))));
+        assert!(matches!(copy_item(&from, &to), Err(NameError::Io(_))));
+        assert!(from.is_dir());
+        assert!(std::fs::read_dir(&to).unwrap().next().is_none());
     }
 
     #[test]
