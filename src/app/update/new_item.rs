@@ -132,8 +132,14 @@ impl State {
     }
 
     /// Repoints the list, cursor, expanded folders, history, and open document from `source` (a
-    /// file, or a folder with everything in it) to `path`.
-    fn apply_rename(&mut self, source: &std::path::Path, path: PathBuf) -> Task<Message> {
+    /// file, or a folder with everything in it) to `path`. `source` need not share `path`'s
+    /// parent: a cross-folder move (STORY-074.03) is the same kind of change as a same-parent
+    /// rename, just with a different destination.
+    pub(crate) fn apply_rename(
+        &mut self,
+        source: &std::path::Path,
+        path: PathBuf,
+    ) -> Task<Message> {
         if source == path {
             return Task::none();
         }

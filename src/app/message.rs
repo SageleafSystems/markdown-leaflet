@@ -341,6 +341,39 @@ pub(crate) enum Message {
     /// The delete dialog's confirm button.
     ConfirmDelete,
     CancelDelete,
+    /// A nav row (file or folder) was pressed; recorded in case the pointer moves past the drag
+    /// threshold before it is released (STORY-074).
+    NavPressStarted(PathBuf, iced::Point),
+    /// `NavState::press`'s pointer moved past the drag threshold: it becomes a drag.
+    NavDragStarted,
+    /// The folder (or the workspace root) now under the pointer during a drag, already filtered
+    /// to a legal destination (`domain::create::is_valid_drop_target`), or `None` to clear the
+    /// highlight — the pointer moved onto an invalid target, or off every target altogether.
+    NavDragHover(Option<PathBuf>),
+    /// The drag ended over a legal destination: the dragged path, where it landed, and whether
+    /// the platform drag-copy modifier was held (copy) or not (move).
+    NavDropped {
+        source: PathBuf,
+        destination: PathBuf,
+        copy: bool,
+    },
+    /// The drag ended with no legal destination under the pointer (released outside the nav, on
+    /// a file row, or on an invalid folder), or Escape was pressed mid-drag or mid-press.
+    NavDragCancelled,
+    /// The live keyboard modifiers changed, tracked so a drag's indicated move/copy action can
+    /// flip the instant the drag-copy modifier is pressed or released, without waiting for the
+    /// pointer to move (STORY-074).
+    ModifiersChanged(iced::keyboard::Modifiers),
+    /// The undo toast's action after a move: moves `moved_to` back into `original_parent`
+    /// (STORY-074). Just another move — reversed.
+    NavUndoMove {
+        moved_to: PathBuf,
+        original_parent: PathBuf,
+    },
+    /// The undo toast's action after a copy: trashes the copy that was created (STORY-074).
+    NavUndoCopy {
+        created: PathBuf,
+    },
     /// Enter, or the toolbar Edit button: show the source editor instead of the preview.
     StartEdit,
     /// Esc, or the toolbar Edit button again: resolve dirty changes before preview.

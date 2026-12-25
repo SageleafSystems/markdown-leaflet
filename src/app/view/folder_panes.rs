@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+use crate::app::update::copy_modifier_held;
 use crate::app::view::toolbar::tip;
 use crate::app::view::{
     CardMetrics, PREVIEW_INSET, TextSetting, docked_margin, gutter_card, inspector_panel,
@@ -8,6 +9,7 @@ use crate::app::{
     ContextTarget, DocumentView, FIND_INPUT, Message, SEARCH_INPUT, State, TOOLBAR_CONTROL_HEIGHT,
     chrome_size,
 };
+use crate::domain::create::is_valid_drop_target;
 use crate::domain::document::Document;
 use crate::domain::document::DocumentKind;
 use crate::domain::folder::{FolderNode, FolderStats, is_highlighted, parent_key};
@@ -21,6 +23,7 @@ use crate::ui::ellipsis_text::{ElidedTooltip, EllipsisText};
 use crate::ui::icons::svg_icon;
 use crate::ui::locate_heading::DOC_SCROLL;
 use crate::ui::minimap::{self, Minimap};
+use crate::ui::nav_drag::{NavDragZone, NavDropOutcome, NavPressState};
 use crate::ui::nav_scroll::{NAV_CURSOR, NAV_SCROLL};
 use crate::ui::selectable_text::Drag;
 use crate::ui::selection_area::SelectionArea;
@@ -164,6 +167,97 @@ impl State {
         .into()
     }
 
+    /// What `candidate` resolves to as a drop target for the drag currently underway, if any:
+    /// `is_folder` gates whether `candidate` can be one at all (a file row never is).
+    fn nav_drop_outcome(&self, candidate: &Path, is_folder: bool) -> NavDropOutcome<Message> {
+        match self.nav.drag.as_ref() {
+            Some(drag) if is_folder && is_valid_drop_target(&drag.source, candidate) => {
+                let destination = candidate.to_path_buf();
+                NavDropOutcome {
+                    valid: true,
+                    on_hover: Message::NavDragHover(Some(destination.clone())),
+                    on_drop: Message::NavDropped {
+                        source: drag.source.clone(),
+                        destination,
+                        copy: copy_modifier_held(self.modifiers),
+                    },
+                }
+            }
+            _ => NavDropOutcome {
+                valid: false,
+                on_hover: Message::NavDragHover(None),
+                on_drop: Message::NavDragCancelled,
+            },
+        }
+    }
+
+    /// This zone's press/drag state, shared by every row and the root wrapper (STORY-074).
+    /// `source` is `None` for the root wrapper, which is a drop target but never a drag source.
+    fn nav_press_state(&self, source: Option<&Path>) -> NavPressState {
+        NavPressState {
+            origin: source.and_then(|source| {
+                self.nav
+                    .press
+                    .as_ref()
+                    .filter(|press| press.source == source)
+                    .map(|press| press.origin)
+            }),
+            dragging: self.nav.drag.is_some(),
+            copy_held: copy_modifier_held(self.modifiers),
+        }
+    }
+
+    /// Wraps a nav row's already-built content in the drag gesture for `source` (STORY-074): a
+    /// press watched for the drag threshold, and — while any row's drag is underway — whether
+    /// `source` is itself a legal destination (`is_folder` gates this; a file is never one).
+    fn nav_drag_zone<'a>(
+        &self,
+        content: impl Into<Element<'a, Message>>,
+        source: &Path,
+        is_folder: bool,
+    ) -> Element<'a, Message> {
+        let press_source = source.to_path_buf();
+        NavDragZone::row(
+            content,
+            self.nav_press_state(Some(source)),
+            move |point| Message::NavPressStarted(press_source.clone(), point),
+            Message::NavDragStarted,
+            Message::NavDragCancelled,
+            self.nav_drop_outcome(source, is_folder),
+        )
+        .into()
+    }
+
+    /// Wraps the nav list's scrollable background in the drag gesture's root/blank-area target
+    /// (STORY-074): the only zone that answers a release landing on no row at all, or outside
+    /// the nav entirely.
+    fn nav_drag_root<'a>(
+        &self,
+        content: impl Into<Element<'a, Message>>,
+        root: &Path,
+    ) -> Element<'a, Message> {
+        NavDragZone::root(
+            content,
+            self.nav_press_state(None),
+            self.nav_drop_outcome(root, true),
+            Message::NavDragCancelled,
+            Message::NavDragHover(None),
+        )
+        .into()
+    }
+
+    /// Whether `path`'s row should show the drop-target highlight: already selected, or
+    /// currently hovered by a drag (STORY-074). `nav.drag.hover` only ever holds a path that
+    /// already passed `is_valid_drop_target`, so an invalid target is never eligible here either.
+    fn nav_drop_highlighted(&self, path: &Path, selected: bool) -> bool {
+        selected
+            || self
+                .nav
+                .drag
+                .as_ref()
+                .is_some_and(|drag| drag.hover.as_deref() == Some(path))
+    }
+
     pub(crate) fn folder_file_row(
         &self,
         root: &Path,
@@ -218,9 +312,10 @@ impl State {
             content,
             spacing::list::FILE_ROW_PAD,
             Fill,
-            theme::sidebar_row(self.appearance, selected),
+            theme::sidebar_row(self.appearance, self.nav_drop_highlighted(path, selected)),
             path,
         );
+        let button = self.nav_drag_zone(button, path, false);
         // The indent sits outside the button so the highlight starts at the row's own content.
         let row = row![
             Space::new().width(depth as f32 * spacing::list::TREE_INDENT + slot),
@@ -271,11 +366,15 @@ impl State {
             )
             .style(theme::sidebar_row(
                 self.appearance,
-                self.nav.cursor.as_deref() == Some(child_path.as_path()),
+                self.nav_drop_highlighted(
+                    &child_path,
+                    self.nav.cursor.as_deref() == Some(child_path.as_path()),
+                ),
             ))
             .padding(spacing::list::FILE_ROW_PAD)
             .width(Fill)
             .on_press(Message::ToggleFolder(child_path.clone()));
+            let folder_button = self.nav_drag_zone(folder_button, &child_path, true);
             let target = ContextTarget::NavFolder(child_path.clone());
             rows = rows.push(match self.rename_draft_for(&child_path) {
                 Some(draft) => self.rename_row(draft, depth as f32 * spacing::list::TREE_INDENT),
@@ -356,23 +455,23 @@ impl State {
             // empty space below the last row, opens the menu for the root.
             // The right gutter leaves the scrollbar its own strip instead of letting it draw
             // over a row's rounded right edge; the scrollbar's own width fits inside it.
-            ContextArea::new(
-                scrollable(
-                    container(list)
-                        .width(Fill)
-                        .padding(Padding::default().right(spacing::list::SCROLL_GUTTER)),
-                )
-                .direction(scrollable::Direction::Vertical(
-                    scrollable::Scrollbar::new()
-                        .width(spacing::list::SCROLLBAR_WIDTH)
-                        .margin(spacing::list::SCROLLBAR_MARGIN)
-                        .scroller_width(spacing::list::SCROLLBAR_WIDTH),
-                ))
-                .id(NAV_SCROLL)
-                .width(Fill)
-                .height(Fill),
-                |at| Message::OpenContextMenu(ContextTarget::NavBlank, at),
+            let scroll = scrollable(
+                container(list)
+                    .width(Fill)
+                    .padding(Padding::default().right(spacing::list::SCROLL_GUTTER)),
             )
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new()
+                    .width(spacing::list::SCROLLBAR_WIDTH)
+                    .margin(spacing::list::SCROLLBAR_MARGIN)
+                    .scroller_width(spacing::list::SCROLLBAR_WIDTH),
+            ))
+            .id(NAV_SCROLL)
+            .width(Fill)
+            .height(Fill);
+            ContextArea::new(self.nav_drag_root(scroll, root), |at| {
+                Message::OpenContextMenu(ContextTarget::NavBlank, at)
+            })
             .into()
         }
     }
@@ -1289,5 +1388,77 @@ fn mark_cursor(row: Element<'static, Message>, highlighted: bool) -> Element<'st
         container(row).id(NAV_CURSOR).into()
     } else {
         row
+    }
+}
+
+#[cfg(test)]
+mod nav_drag_tests {
+    use super::*;
+    use crate::app::NavDrag;
+
+    fn dragging(source: &str) -> State {
+        let mut state = State::blank();
+        state.nav.drag = Some(NavDrag {
+            source: source.into(),
+            hover: None,
+        });
+        state
+    }
+
+    #[test]
+    fn a_file_is_never_a_drop_target() {
+        let state = dragging("/notes/a.md");
+        let outcome = state.nav_drop_outcome(Path::new("/notes/b.md"), false);
+        assert!(!outcome.valid);
+        assert!(matches!(outcome.on_hover, Message::NavDragHover(None)));
+        assert!(matches!(outcome.on_drop, Message::NavDragCancelled));
+    }
+
+    #[test]
+    fn a_folder_that_is_not_the_source_its_descendant_or_its_parent_is_a_valid_target() {
+        let state = dragging("/notes/a.md");
+        let outcome = state.nav_drop_outcome(Path::new("/notes/sub"), true);
+        assert!(outcome.valid);
+        assert!(matches!(outcome.on_hover, Message::NavDragHover(Some(_))));
+        assert!(matches!(
+            outcome.on_drop,
+            Message::NavDropped {
+                ref destination, ..
+            } if destination == Path::new("/notes/sub")
+        ));
+    }
+
+    #[test]
+    fn the_folder_already_holding_the_source_is_not_a_valid_target() {
+        let state = dragging("/notes/a.md");
+        let outcome = state.nav_drop_outcome(Path::new("/notes"), true);
+        assert!(!outcome.valid);
+        assert!(matches!(outcome.on_hover, Message::NavDragHover(None)));
+        assert!(matches!(outcome.on_drop, Message::NavDragCancelled));
+    }
+
+    #[test]
+    fn with_no_drag_underway_nothing_is_a_target() {
+        let state = State::blank();
+        let outcome = state.nav_drop_outcome(Path::new("/notes/sub"), true);
+        assert!(!outcome.valid);
+    }
+
+    #[test]
+    fn only_the_row_actually_pressed_reports_a_press_origin() {
+        let mut state = State::blank();
+        state.nav.press = Some(crate::app::NavPress {
+            source: "/notes/a.md".into(),
+            origin: iced::Point::new(3.0, 4.0),
+        });
+        assert_eq!(
+            state.nav_press_state(Some(Path::new("/notes/a.md"))).origin,
+            Some(iced::Point::new(3.0, 4.0))
+        );
+        assert_eq!(
+            state.nav_press_state(Some(Path::new("/notes/b.md"))).origin,
+            None
+        );
+        assert_eq!(state.nav_press_state(None).origin, None);
     }
 }

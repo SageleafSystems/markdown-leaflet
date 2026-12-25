@@ -44,10 +44,31 @@ fn chord_from(key: &iced::keyboard::Key, modifiers: iced::keyboard::Modifiers) -
     })
 }
 
+/// Whether the platform's drag-copy modifier is held: Option on macOS (Finder's own convention —
+/// Ctrl has no special meaning in a Finder drag), Ctrl elsewhere (STORY-074). This is the inverse
+/// shape of [`chord_from`]'s `primary` (Ctrl/Cmd unified for a shortcut): here the two platforms
+/// use genuinely different physical keys for the same drag gesture.
+pub(crate) fn copy_modifier_held(modifiers: iced::keyboard::Modifiers) -> bool {
+    #[cfg(target_os = "macos")]
+    return modifiers.alt();
+    #[cfg(not(target_os = "macos"))]
+    modifiers.control()
+}
+
 impl State {
     pub(crate) fn update_keyboard(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::KeyPressed(key, modifiers, captured) => {
+                // A nav drag (or a press still watching for the drag threshold) owns Escape
+                // first, the same way a draft does below (STORY-074).
+                if (self.nav.press.is_some() || self.nav.drag.is_some())
+                    && matches!(
+                        key.as_ref(),
+                        iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
+                    )
+                {
+                    return self.update(Message::NavDragCancelled);
+                }
                 // A draft being named owns the keyboard: Escape discards it, and only Global
                 // bindings (quit, open…) still act, so arrows and Tab stay in the field.
                 let drafting = self.nav.draft.is_some();
@@ -109,6 +130,10 @@ impl State {
                     .discard();
                 }
                 self.run_command(command)
+            }
+            Message::ModifiersChanged(modifiers) => {
+                self.modifiers = modifiers;
+                Task::none()
             }
             _ => unreachable!("keyboard messages are routed by State::update"),
         }
@@ -344,6 +369,50 @@ mod tests {
     use crate::domain::workspace::OpenRequest;
     use crate::gutter::{GutterSide, LeftTab, RightTab};
     use iced::keyboard::{Key, Modifiers, key::Named};
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_copy_modifier_is_ctrl_off_macos() {
+        assert!(!super::copy_modifier_held(Modifiers::empty()));
+        assert!(super::copy_modifier_held(Modifiers::CTRL));
+        assert!(!super::copy_modifier_held(Modifiers::ALT));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_copy_modifier_is_option_on_macos() {
+        assert!(!super::copy_modifier_held(Modifiers::empty()));
+        assert!(super::copy_modifier_held(Modifiers::ALT));
+        assert!(!super::copy_modifier_held(Modifiers::CTRL));
+    }
+
+    #[test]
+    fn escape_cancels_a_nav_press_or_drag_before_anything_else() {
+        let mut state = State::blank();
+        state.nav.press = Some(crate::app::NavPress {
+            source: "/notes/a.md".into(),
+            origin: iced::Point::ORIGIN,
+        });
+        press(
+            &mut state,
+            Key::Named(Named::Escape),
+            Modifiers::empty(),
+            false,
+        );
+        assert!(state.nav.press.is_none());
+
+        state.nav.drag = Some(crate::app::NavDrag {
+            source: "/notes/a.md".into(),
+            hover: Some("/notes/sub".into()),
+        });
+        press(
+            &mut state,
+            Key::Named(Named::Escape),
+            Modifiers::empty(),
+            false,
+        );
+        assert!(state.nav.drag.is_none());
+    }
 
     fn with_text() -> State {
         let mut state = State::blank();
