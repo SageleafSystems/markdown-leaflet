@@ -174,6 +174,7 @@ impl DiagramStore {
     }
 
     /// Whether the store currently tracks any `mermaid` fence at all, for a document with none.
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }

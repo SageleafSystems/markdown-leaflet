@@ -232,6 +232,20 @@ impl ImageStore {
             .then(|| ImageTarget::Remote(url.to_string()))
     }
 
+    /// `target`'s decoded image, if it has finished loading — `None` while it's still loading,
+    /// blocked, failed, or no longer tracked. For a right-click's "Copy Image", which only
+    /// applies once there's a bitmap to copy.
+    pub fn loaded(&self, target: &ImageTarget) -> Option<&Loaded> {
+        let slot = match target {
+            ImageTarget::Local(path) => &self.entries.get(path)?.slot,
+            ImageTarget::Remote(url) => self.remote.get(url)?,
+        };
+        match slot {
+            Slot::Ready(loaded) => Some(loaded),
+            _ => None,
+        }
+    }
+
     pub fn clear(&mut self) {
         self.urls.clear();
         self.entries.clear();
@@ -428,6 +442,37 @@ mod tests {
             Some(ImageTarget::Remote("https://x.test/r.png".into()))
         );
         assert_eq!(store.target("https://x.test/other.png"), None);
+    }
+
+    #[test]
+    fn loaded_is_none_until_the_image_actually_decodes() {
+        let root = folder("loaded");
+        ::image::RgbaImage::new(1, 1)
+            .save(root.join("a.png"))
+            .unwrap();
+        let doc = root.join("doc.md");
+        let mut store = ImageStore::default();
+        let (pending, _) = store.plan(
+            &items("![a](a.png)\n\n![r](https://x.test/r.png)"),
+            &doc,
+            &root,
+            true,
+        );
+        let local = ImageTarget::Local(root.join("a.png"));
+        let remote = ImageTarget::Remote("https://x.test/r.png".into());
+        assert!(store.loaded(&local).is_none());
+        assert!(store.loaded(&remote).is_none());
+        store.finish(
+            &pending[0].path,
+            pending[0].mtime,
+            Ok(Loaded::Raster(image::Handle::from_rgba(1, 1, vec![0; 4]))),
+        );
+        store.finish_remote(
+            "https://x.test/r.png",
+            Ok(Loaded::Raster(image::Handle::from_rgba(1, 1, vec![1; 4]))),
+        );
+        assert!(matches!(store.loaded(&local), Some(Loaded::Raster(_))));
+        assert!(matches!(store.loaded(&remote), Some(Loaded::Raster(_))));
     }
 
     #[test]

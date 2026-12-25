@@ -41,6 +41,7 @@ doc_markdown = "warn"
 unused_self = "warn"
 
 [dependencies]
+arboard = { version = "3.7.0", features = ["wayland-data-control"] }
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
 dark-light = { version = "3.0.0", default-features = false }
 dirs = "7.0.0"

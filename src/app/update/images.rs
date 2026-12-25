@@ -83,6 +83,19 @@ impl State {
             }
             Message::CopyImagePath(path) => iced::clipboard::write(path.display().to_string()),
             Message::CopyImageUrl(url) => iced::clipboard::write(url),
+            Message::CopyImage(handle) => copy_image(handle),
+            Message::ImageCopied(Ok(())) => self.notify_expiring(
+                NotificationKind::Success,
+                "Copied image to clipboard.",
+                QUICK_TOAST_DURATION,
+            ),
+            Message::ImageCopied(Err(error)) => {
+                self.error = Some(ErrorNotice::new(
+                    format!("Couldn't copy the image: {error}"),
+                    None,
+                ));
+                Task::none()
+            }
             Message::ReloadImage(target) => self.reload_image(target),
             Message::ReloadAllImages => {
                 let (pending, remote_pending) = self.images.force_reload_all();
@@ -211,6 +224,32 @@ fn load_image_preview(path: PathBuf) -> Task<Message> {
             }
         },
         move |result| Message::ImagePreviewLoaded(path.clone(), result),
+    )
+}
+
+/// Writes a decoded bitmap (an image's own, or a rendered diagram's) to the system clipboard,
+/// off the UI thread — `domain::clipboard_image` talks to the OS clipboard synchronously.
+/// `handle` is always the `Rgba` variant here: every caller decodes through `decoded_to_loaded`
+/// or `app::update::diagrams::decoded_to_handle`, both of which only ever build that variant.
+fn copy_image(handle: image::Handle) -> Task<Message> {
+    let image::Handle::Rgba {
+        width,
+        height,
+        pixels,
+        ..
+    } = handle
+    else {
+        return Task::none();
+    };
+    Task::perform(
+        async move {
+            tokio::task::spawn_blocking(move || {
+                crate::domain::clipboard_image::write(width, height, &pixels)
+            })
+            .await
+            .unwrap_or_else(|error| Err(error.to_string()))
+        },
+        Message::ImageCopied,
     )
 }
 

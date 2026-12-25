@@ -119,6 +119,8 @@ impl State {
             Message::OpenImage(..) => self.update_images(message),
             Message::CopyImagePath(..) => self.update_images(message),
             Message::CopyImageUrl(..) => self.update_images(message),
+            Message::CopyImage(..) => self.update_images(message),
+            Message::ImageCopied(..) => self.update_images(message),
             Message::ReloadImage(..) => self.update_images(message),
             Message::ReloadAllImages => self.update_images(message),
             Message::ImagePreviewLoaded(..) => self.update_images(message),

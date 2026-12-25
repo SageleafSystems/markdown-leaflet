@@ -201,6 +201,13 @@ pub(crate) enum Message {
     CopyImagePath(PathBuf),
     /// Copies a remote image's URL to the clipboard.
     CopyImageUrl(String),
+    /// A right-click's "Copy Image" was chosen: the decoded bitmap, an image's own or a
+    /// rendered diagram's, goes to the system clipboard (`domain::clipboard_image`) rather than
+    /// `iced::clipboard`, which only carries text.
+    CopyImage(image::Handle),
+    /// `CopyImage`'s clipboard write finished, off the UI thread; `Err` surfaces as the error
+    /// banner.
+    ImageCopied(Result<(), String>),
     /// A local image finished decoding (or failed); the time identifies the file version it read.
     ImageLoaded(
         PathBuf,

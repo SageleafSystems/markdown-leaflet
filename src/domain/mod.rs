@@ -5,6 +5,7 @@
 pub mod archive;
 pub mod block_lines;
 pub mod cli;
+pub mod clipboard_image;
 pub mod create;
 pub mod diagrams;
 pub mod document;
