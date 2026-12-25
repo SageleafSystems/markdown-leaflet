@@ -17,6 +17,7 @@ use crate::gutter::motion::{Eased, Tween};
 use crate::gutter::{GutterSide, GutterState, LeftTab};
 use crate::layout::{self, LayoutPlan, Viewport, budget};
 use crate::platform::opener::{Opener, SystemOpener};
+use crate::ui::diagrams::DiagramStore;
 use crate::ui::find_viewer;
 use crate::ui::images::ImageStore;
 use crate::ui::theme::{Appearance, AppearanceKind};
@@ -154,6 +155,12 @@ pub(crate) struct State {
     pub(crate) focused: Option<usize>,
     /// The local images of the open document and their load states.
     pub(crate) images: ImageStore,
+    /// The `mermaid` fences of the open document and their render/rasterize states (STORY-056).
+    pub(crate) diagrams: DiagramStore,
+    /// Fences (by source text) a right-click toggled to show their source instead of the
+    /// drawn diagram. Ephemeral: lasts while the document stays open, cleared when a
+    /// different document opens, never saved.
+    pub(crate) diagrams_shown_as_source: BTreeSet<String>,
     /// The image a nav row selected, shown in a dedicated read-only pane instead of being
     /// opened as a document (STORY-054). `None` when the nav selection is a document, or
     /// nothing at all.
@@ -446,6 +453,9 @@ pub(crate) struct MenuState {
     pub(crate) context_link: Option<markdown::Uri>,
     /// The drawn image under a right-click, reported the same way as `context_link`.
     pub(crate) context_image: Option<crate::ui::images::ImageTarget>,
+    /// The diagram or diagram-source view under a right-click, reported the same way as
+    /// `context_image`.
+    pub(crate) context_diagram: Option<crate::ui::diagrams::DiagramMenu>,
     /// The details panel's "Copy All" format, shown as its type indicator; changed by picking
     /// another format from its right-click dropdown.
     pub(crate) stats_format: crate::domain::stats::StatsFormat,
@@ -597,6 +607,8 @@ impl State {
             focus_targets: Vec::new(),
             focused: None,
             images: ImageStore::default(),
+            diagrams: DiagramStore::default(),
+            diagrams_shown_as_source: BTreeSet::new(),
             image_preview: None,
             thumbnails: crate::ui::thumbnails::ThumbnailStore::default(),
             save_status: None,
@@ -742,6 +754,8 @@ impl State {
             focus_targets: Vec::new(),
             focused: None,
             images: ImageStore::default(),
+            diagrams: DiagramStore::default(),
+            diagrams_shown_as_source: BTreeSet::new(),
             image_preview: None,
             thumbnails: crate::ui::thumbnails::ThumbnailStore::default(),
             save_status: None,
@@ -1016,6 +1030,8 @@ impl State {
         Task::batch([
             self.refresh_git_status(),
             self.start_thumbnails(image_files),
+            self.load_images(),
+            self.load_diagrams(),
         ])
     }
 
@@ -1367,5 +1383,28 @@ mod tests {
         );
         assert!(state.edit.is_none());
         assert!(!state.editing);
+    }
+
+    /// `show_workspace` is also where opening a file or folder for the first time in a session
+    /// lands (`finish_open`, reached from a CLI path, Open File/Folder, Recent, or a drop) —
+    /// unlike a later in-folder navigation, which goes through `document_loaded` instead. Both
+    /// must plan the newly selected document's images and diagrams, or neither ever appears
+    /// until the reader happens to select a different file first.
+    #[test]
+    fn show_workspace_plans_the_selected_documents_diagrams() {
+        let dir = crate::testutil::scratch_dir("show-workspace-diagrams");
+        let path = dir.join("doc.md");
+        std::fs::write(&path, "```mermaid\nflowchart LR\nA --> B\n```").unwrap();
+        let mut state = State::blank();
+        let workspace = crate::domain::workspace::Workspace::open_file(
+            path,
+            &crate::domain::walk::ScanRules::default(),
+        )
+        .unwrap();
+        let _ = state.show_workspace(workspace, crate::app::ViewPolicy::ShowFiles);
+        assert!(matches!(
+            state.diagrams.slot("flowchart LR\nA --> B\n"),
+            Some(crate::ui::diagrams::Slot::Loading)
+        ));
     }
 }

@@ -785,7 +785,7 @@ impl State {
                                     frontmatter: markdown_file && self.config.preview.frontmatter,
                                     line_numbers: markdown_file && self.config.preview.line_numbers,
                                 },
-                                &self.images,
+                                (&self.images, &self.diagrams, &self.diagrams_shown_as_source),
                             );
                             self.with_minimap(scroller)
                         }

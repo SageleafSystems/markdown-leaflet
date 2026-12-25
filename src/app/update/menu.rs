@@ -117,7 +117,7 @@ impl State {
                     }
                     Err(error) => self.error = Some(ErrorNotice::new(error, None)),
                 }
-                Task::none()
+                self.load_diagrams()
             }
             MenuAction::PreviewFont(choice) => {
                 match Config::save_font(choice) {
@@ -135,15 +135,15 @@ impl State {
             }
             MenuAction::ZoomIn => {
                 self.zoom_in();
-                Task::none()
+                self.load_diagrams()
             }
             MenuAction::ZoomOut => {
                 self.zoom_out();
-                Task::none()
+                self.load_diagrams()
             }
             MenuAction::ResetZoom => {
                 self.reset_zoom();
-                Task::none()
+                self.load_diagrams()
             }
             MenuAction::SetDefaultEditor(editor) => {
                 let command = editor.as_ref().map(|editor| editor.command);
@@ -181,7 +181,7 @@ impl State {
                         ));
                     }
                 }
-                Task::none()
+                self.load_diagrams()
             }
         }
     }

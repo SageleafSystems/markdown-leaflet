@@ -8,6 +8,7 @@ use crate::domain::paragraph::{self, Layout, Segment};
 use crate::domain::selection::{BlockId, Selection};
 use crate::layout::{budget, spacing, typography};
 use crate::ui::context_area::ContextArea;
+use crate::ui::diagrams::DiagramStore;
 use crate::ui::find_viewer::FindViewer;
 use crate::ui::fonts;
 use crate::ui::images::{ImageMenu, ImageStore, Loaded, Slot};
@@ -55,7 +56,13 @@ pub(crate) fn render_markdown<'a>(
     selection: Option<Selection>,
     drag: Drag,
     text: TextSetting,
-    images: &'a ImageStore,
+    // The document's loaded images; its `mermaid` fences' render states; and which of those
+    // fences a right-click toggled to show their source instead of the drawn diagram (STORY-056).
+    (images, diagrams, diagrams_shown_as_source): (
+        &'a ImageStore,
+        &'a DiagramStore,
+        &'a std::collections::BTreeSet<String>,
+    ),
 ) -> Element<'a, Message> {
     let TextSetting {
         measure,
@@ -150,6 +157,7 @@ pub(crate) fn render_markdown<'a>(
             .with_body_ratio(body_ratio)
             .with_font(body_font)
             .with_images(images)
+            .with_diagrams(diagrams, diagrams_shown_as_source)
             .with_focused_link(focused_link);
             markdown::view_with([item], settings, &viewer)
         };

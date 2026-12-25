@@ -2,6 +2,7 @@
 use crate::actions::MenuAction;
 #[cfg(not(target_os = "macos"))]
 use crate::app::AppMenu;
+use crate::domain::diagrams::DiagramPalette;
 use crate::domain::document::{self, Document, DocumentError, SaveError};
 use crate::domain::editors::EditorOption;
 use crate::domain::recent::RecentItem;
@@ -10,9 +11,10 @@ use crate::domain::tasks::TaskId;
 use crate::domain::walk::ScanRules;
 use crate::domain::workspace::{OpenError, OpenRequest, Workspace};
 use crate::gutter::{GutterSide, LeftTab, RightTab};
+use crate::ui::diagrams::DiagramMenu;
 use crate::ui::images::{ImageMenu, ImageTarget, Loaded};
 use crate::ui::selectable_text::SelectionEvent;
-use iced::widget::markdown;
+use iced::widget::{image, markdown};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
@@ -199,6 +201,13 @@ pub(crate) enum Message {
     CopyImagePath(PathBuf),
     /// Copies a remote image's URL to the clipboard.
     CopyImageUrl(String),
+    /// A right-click's "Copy Image" was chosen: the decoded bitmap, an image's own or a
+    /// rendered diagram's, goes to the system clipboard (`domain::clipboard_image`) rather than
+    /// `iced::clipboard`, which only carries text.
+    CopyImage(image::Handle),
+    /// `CopyImage`'s clipboard write finished, off the UI thread; `Err` surfaces as the error
+    /// banner.
+    ImageCopied(Result<(), String>),
     /// A local image finished decoding (or failed); the time identifies the file version it read.
     ImageLoaded(
         PathBuf,
@@ -225,6 +234,23 @@ pub(crate) enum Message {
         Option<std::time::SystemTime>,
         Result<Loaded, String>,
     ),
+    /// A `mermaid` fence finished rendering and rasterizing (or failed) (STORY-056). The
+    /// palette and scale echo what it was planned under, so a result superseded by a later
+    /// theme/zoom/display-scale change before it completed is dropped. Boxed: `DiagramPalette`
+    /// is 8 owned `String`s, and `Message` is cloned often (every `ContextEntry::Item` carries
+    /// one) — boxing keeps this one large variant from inflating every other.
+    DiagramRendered(
+        String,
+        Box<DiagramPalette>,
+        f32,
+        Result<image::Handle, String>,
+    ),
+    /// A diagram or its source view was right-clicked; its menu opens at the position.
+    ContextDiagramPressed(DiagramMenu),
+    /// A right-click's "Show Source"/"Show Diagram" was chosen for this fence (by source text).
+    ToggleDiagramSource(String),
+    /// A right-click's "Copy Source" was chosen for this fence.
+    CopyDiagramSource(String),
     /// Back in the session history.
     HistoryBack,
     /// Forward in the session history.
@@ -484,6 +510,12 @@ impl From<TaskToggleEvent> for Message {
 impl From<ImageMenu> for Message {
     fn from(menu: ImageMenu) -> Self {
         Self::ContextImagePressed(menu.target)
+    }
+}
+
+impl From<DiagramMenu> for Message {
+    fn from(menu: DiagramMenu) -> Self {
+        Self::ContextDiagramPressed(menu)
     }
 }
 

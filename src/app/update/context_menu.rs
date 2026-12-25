@@ -12,10 +12,11 @@ use crate::domain::edit::EditSession;
 use crate::domain::editors::EDITORS;
 use crate::domain::folder::NavLayout;
 use crate::domain::stats::StatsFormat;
-use crate::ui::images::ImageTarget;
+use crate::ui::diagrams::{DiagramMenu, Slot as DiagramSlot};
+use crate::ui::images::{ImageTarget, Loaded};
 use crate::ui::{anchor_area, icons};
 use iced::Task;
-use iced::widget::markdown;
+use iced::widget::{image, markdown};
 use std::path::PathBuf;
 
 impl State {
@@ -29,9 +30,14 @@ impl State {
                 self.menus.context_image = Some(target);
                 Task::none()
             }
+            Message::ContextDiagramPressed(menu) => {
+                self.menus.context_diagram = Some(menu);
+                Task::none()
+            }
             Message::OpenContextMenu(target, position) => {
                 let link = self.menus.context_link.take();
                 let image = self.menus.context_image.take();
+                let diagram = self.menus.context_diagram.take();
                 let root = self.root().map(PathBuf::from);
                 let in_nav = matches!(
                     target,
@@ -39,18 +45,28 @@ impl State {
                         | ContextTarget::NavFolder(_)
                         | ContextTarget::NavBlank
                 );
-                let mut entries = match (target, image) {
-                    (ContextTarget::NavFile(path), _) => file_entries(path),
-                    (ContextTarget::NavFolder(path), _) => {
+                let mut entries = match (target, image, diagram) {
+                    (ContextTarget::NavFile(path), ..) => file_entries(path),
+                    (ContextTarget::NavFolder(path), ..) => {
                         let blocker = create::folder_blocker(&path);
                         folder_entries(path, blocker)
                     }
-                    (ContextTarget::NavBlank, _) => match root {
+                    (ContextTarget::NavBlank, ..) => match root {
                         Some(root) => new_entries(root),
                         None => return Task::none(),
                     },
-                    (ContextTarget::Preview, Some(image_target)) => image_entries(image_target),
-                    (ContextTarget::Preview, None) => preview_entries(
+                    (ContextTarget::Preview, Some(image_target), _) => {
+                        let loaded = self.images.loaded(&image_target).cloned();
+                        image_entries(image_target, loaded)
+                    }
+                    (ContextTarget::Preview, None, Some(diagram_menu)) => {
+                        let handle = match self.diagrams.slot(&diagram_menu.source) {
+                            Some(DiagramSlot::Ready(handle)) => Some(handle.clone()),
+                            _ => None,
+                        };
+                        diagram_entries(diagram_menu, handle)
+                    }
+                    (ContextTarget::Preview, None, None) => preview_entries(
                         link,
                         self.selected_text().is_some(),
                         !self.leaves.is_empty(),
@@ -156,6 +172,7 @@ impl State {
                 self.menus.context = None;
                 self.menus.context_link = None;
                 self.menus.context_image = None;
+                self.menus.context_diagram = None;
                 Task::none()
             }
             _ => unreachable!("context menu messages are routed by State::update"),
@@ -693,9 +710,28 @@ fn git_menu_entries(state: &State) -> Vec<ContextEntry> {
     ]
 }
 
+/// `loaded`'s bitmap, if it has one — a `Loaded::Svg` has no RGBA pixels to copy, so "Copy
+/// Image" doesn't offer itself for one.
+fn raster_handle(loaded: Option<Loaded>) -> Option<image::Handle> {
+    match loaded {
+        Some(Loaded::Raster(handle)) => Some(handle),
+        _ => None,
+    }
+}
+
 /// The menu for a right-clicked image: a local image keeps its file actions, a remote one gets
-/// its URL instead; both get a reload action and the document-wide one beside it.
-fn image_entries(target: ImageTarget) -> Vec<ContextEntry> {
+/// its URL instead; both get a reload action and the document-wide one beside it. "Copy Image"
+/// appears only once the image has actually decoded to a bitmap.
+fn image_entries(target: ImageTarget, loaded: Option<Loaded>) -> Vec<ContextEntry> {
+    let handle = raster_handle(loaded);
+    let copy_image = || {
+        item(
+            "Copy Image",
+            icons::IMAGE,
+            None,
+            handle.clone().map(Message::CopyImage),
+        )
+    };
     let mut entries = match &target {
         ImageTarget::Local(path) => vec![
             item(
@@ -704,6 +740,7 @@ fn image_entries(target: ImageTarget) -> Vec<ContextEntry> {
                 None,
                 Some(Message::OpenImage(path.clone())),
             ),
+            copy_image(),
             item(
                 "Copy Image Path",
                 icons::COPY,
@@ -711,12 +748,15 @@ fn image_entries(target: ImageTarget) -> Vec<ContextEntry> {
                 Some(Message::CopyImagePath(path.clone())),
             ),
         ],
-        ImageTarget::Remote(url) => vec![item(
-            "Copy Image URL",
-            icons::COPY,
-            None,
-            Some(Message::CopyImageUrl(url.clone())),
-        )],
+        ImageTarget::Remote(url) => vec![
+            copy_image(),
+            item(
+                "Copy Image URL",
+                icons::COPY,
+                None,
+                Some(Message::CopyImageUrl(url.clone())),
+            ),
+        ],
     };
     entries.extend([
         ContextEntry::Divider,
@@ -741,6 +781,41 @@ fn image_entries(target: ImageTarget) -> Vec<ContextEntry> {
         ),
     ]);
     entries
+}
+
+/// The menu for a right-clicked diagram: `Show Source`, `Copy Source` and `Copy Image` (once
+/// it's actually rasterized) when it is drawn as a diagram, or just `Show Diagram` when a
+/// right-click toggle already has it showing source.
+fn diagram_entries(menu: DiagramMenu, handle: Option<image::Handle>) -> Vec<ContextEntry> {
+    if menu.shown_as_source {
+        vec![item(
+            "Show Diagram",
+            icons::CODE,
+            None,
+            Some(Message::ToggleDiagramSource(menu.source)),
+        )]
+    } else {
+        vec![
+            item(
+                "Show Source",
+                icons::CODE,
+                None,
+                Some(Message::ToggleDiagramSource(menu.source.clone())),
+            ),
+            item(
+                "Copy Source",
+                icons::COPY,
+                None,
+                Some(Message::CopyDiagramSource(menu.source)),
+            ),
+            item(
+                "Copy Image",
+                icons::IMAGE,
+                None,
+                handle.map(Message::CopyImage),
+            ),
+        ]
+    }
 }
 
 /// The preview's menu. Selection items are disabled without a selection;
@@ -1078,13 +1153,18 @@ mod tests {
         assert_eq!(checked, vec![false, false, false, true, false]);
     }
 
+    fn test_handle() -> image::Handle {
+        image::Handle::from_rgba(1, 1, vec![0, 0, 0, 255])
+    }
+
     #[test]
     fn image_menu_opens_and_copies_the_path() {
-        let entries = image_entries(ImageTarget::Local(PathBuf::from("/tmp/a.png")));
+        let entries = image_entries(ImageTarget::Local(PathBuf::from("/tmp/a.png")), None);
         assert_eq!(
             labels(&entries),
             vec![
                 ("Open Image", true),
+                ("Copy Image", false),
                 ("Copy Image Path", true),
                 ("—", false),
                 ("Reload Image", true),
@@ -1096,11 +1176,28 @@ mod tests {
     }
 
     #[test]
+    fn image_menu_offers_copy_image_once_it_has_decoded() {
+        let entries = image_entries(
+            ImageTarget::Local(PathBuf::from("/tmp/a.png")),
+            Some(Loaded::Raster(test_handle())),
+        );
+        assert!(matches!(
+            &entries[1],
+            ContextEntry::Item {
+                label,
+                message: Some(Message::CopyImage(_)),
+                ..
+            } if label.as_ref() == "Copy Image"
+        ));
+    }
+
+    #[test]
     fn remote_image_menu_copies_the_url_instead_of_opening() {
-        let entries = image_entries(ImageTarget::Remote("https://x.test/a.png".into()));
+        let entries = image_entries(ImageTarget::Remote("https://x.test/a.png".into()), None);
         assert_eq!(
             labels(&entries),
             vec![
+                ("Copy Image", false),
                 ("Copy Image URL", true),
                 ("—", false),
                 ("Reload Image", true),
@@ -1109,6 +1206,56 @@ mod tests {
                 ("Copy Markdown Source", true),
             ]
         );
+    }
+
+    #[test]
+    fn a_drawn_diagrams_menu_offers_to_show_and_copy_its_source() {
+        let entries = diagram_entries(
+            DiagramMenu {
+                source: "flowchart LR\nA --> B".to_string(),
+                shown_as_source: false,
+            },
+            None,
+        );
+        assert_eq!(
+            labels(&entries),
+            vec![
+                ("Show Source", true),
+                ("Copy Source", true),
+                ("Copy Image", false),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_rendered_diagrams_menu_offers_to_copy_its_image() {
+        let entries = diagram_entries(
+            DiagramMenu {
+                source: "flowchart LR\nA --> B".to_string(),
+                shown_as_source: false,
+            },
+            Some(test_handle()),
+        );
+        assert!(matches!(
+            &entries[2],
+            ContextEntry::Item {
+                label,
+                message: Some(Message::CopyImage(_)),
+                ..
+            } if label.as_ref() == "Copy Image"
+        ));
+    }
+
+    #[test]
+    fn a_diagram_shown_as_source_offers_to_show_the_diagram_instead() {
+        let entries = diagram_entries(
+            DiagramMenu {
+                source: "flowchart LR\nA --> B".to_string(),
+                shown_as_source: true,
+            },
+            Some(test_handle()),
+        );
+        assert_eq!(labels(&entries), vec![("Show Diagram", true)]);
     }
 
     #[test]
@@ -1186,6 +1333,22 @@ mod tests {
         assert!(state.menus.context_image.is_none());
         let menu = state.menus.context.as_ref().unwrap();
         assert_eq!(labels(&menu.entries)[0], ("Open Image", true));
+    }
+
+    #[test]
+    fn a_right_clicked_diagram_opens_the_diagram_menu_once_and_wins_over_no_image() {
+        let mut state = State::blank();
+        let _ = state.update(Message::ContextDiagramPressed(DiagramMenu {
+            source: "flowchart LR\nA --> B".to_string(),
+            shown_as_source: false,
+        }));
+        let _ = state.update(Message::OpenContextMenu(
+            ContextTarget::Preview,
+            iced::Point::ORIGIN,
+        ));
+        assert!(state.menus.context_diagram.is_none());
+        let menu = state.menus.context.as_ref().unwrap();
+        assert_eq!(labels(&menu.entries)[0], ("Show Source", true));
     }
 
     #[test]

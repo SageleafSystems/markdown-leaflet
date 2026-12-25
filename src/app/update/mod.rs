@@ -9,6 +9,7 @@ use iced::Task;
 
 mod context_menu;
 mod delete;
+mod diagrams;
 mod dialog;
 pub(crate) use dialog::Control;
 mod edit;
@@ -118,11 +119,17 @@ impl State {
             Message::OpenImage(..) => self.update_images(message),
             Message::CopyImagePath(..) => self.update_images(message),
             Message::CopyImageUrl(..) => self.update_images(message),
+            Message::CopyImage(..) => self.update_images(message),
+            Message::ImageCopied(..) => self.update_images(message),
             Message::ReloadImage(..) => self.update_images(message),
             Message::ReloadAllImages => self.update_images(message),
             Message::ImagePreviewLoaded(..) => self.update_images(message),
+            Message::DiagramRendered(..) => self.update_diagrams(message),
+            Message::ToggleDiagramSource(..) => self.update_diagrams(message),
+            Message::CopyDiagramSource(..) => self.update_diagrams(message),
             Message::ThumbnailLoaded(..) => self.update_thumbnails(message),
             Message::ContextImagePressed(..) => self.update_context_menu(message),
+            Message::ContextDiagramPressed(..) => self.update_context_menu(message),
             Message::HistoryBack => self.update_history(message),
             Message::HistoryForward => self.update_history(message),
             Message::ScrollRead(..) => self.update_history(message),

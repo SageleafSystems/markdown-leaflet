@@ -5,7 +5,9 @@
 pub mod archive;
 pub mod block_lines;
 pub mod cli;
+pub mod clipboard_image;
 pub mod create;
+pub mod diagrams;
 pub mod document;
 pub mod edit;
 pub mod editors;
@@ -25,6 +27,7 @@ pub mod outline;
 pub mod paragraph;
 pub mod path_label;
 pub mod print;
+pub mod raster;
 pub mod recent;
 pub mod remote_images;
 pub mod selection;

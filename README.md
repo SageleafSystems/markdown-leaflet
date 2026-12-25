@@ -15,7 +15,7 @@
 [![CI](https://github.com/SageleafSystems/markdown-leaflet/actions/workflows/ci.yml/badge.svg)](https://github.com/SageleafSystems/markdown-leaflet/actions/workflows/ci.yml)
 [![License: GPL v3 or later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 ![Platforms: Linux | macOS | Windows](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey.svg)
-![Rust: 1.93+](https://img.shields.io/badge/rust-1.93%2B-orange.svg)
+![Rust: 1.95+](https://img.shields.io/badge/rust-1.95%2B-orange.svg)
 
 A native desktop viewer for reading Markdown files and browsing folders of Markdown. Open a file, follow its heading outline, or search a folder without moving into an editor.
 
@@ -25,7 +25,7 @@ This application is inspired by the most excellent Markdown Preview for MacOS ht
 
 ## Build and install from source
 
-Install Git and [Rust with rustup](https://rust-lang.org/tools/install/). This project requires Rust 1.93 or newer. Clone the repository and run the commands for your OS from the checkout.
+Install Git and [Rust with rustup](https://rust-lang.org/tools/install/). This project requires Rust 1.95 or newer. Clone the repository and run the commands for your OS from the checkout.
 
 ```sh
 git clone https://github.com/SageleafSystems/markdown-leaflet.git

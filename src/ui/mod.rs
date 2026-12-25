@@ -3,6 +3,7 @@
 
 pub mod anchor_area;
 pub mod context_area;
+pub mod diagrams;
 pub mod ellipsis_text;
 pub mod find_viewer;
 pub mod focus_watch;

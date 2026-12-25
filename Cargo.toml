@@ -5,7 +5,7 @@ edition = "2024"
 description = "A native desktop viewer for Markdown files and folders"
 publish = false
 license = "GPL-3.0-or-later"
-rust-version = "1.93"
+rust-version = "1.95"
 readme = "README.md"
 keywords = ["markdown", "viewer", "desktop", "iced"]
 categories = ["gui", "text-processing"]
@@ -41,18 +41,22 @@ doc_markdown = "warn"
 unused_self = "warn"
 
 [dependencies]
+arboard = { version = "3.7.0", features = ["wayland-data-control"] }
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
 dark-light = { version = "3.0.0", default-features = false }
 dirs = "7.0.0"
 fuzzy-matcher = "0.3.7"
+fontdb = "0.23.0"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 iced = { version = "0.14.0", features = ["advanced", "markdown", "highlighter", "tokio", "svg", "image-without-codecs"] }
+merman = "0.13.1"
 open = "5.4.4"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 png = "0.18.1"
 rfd = "0.18.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde-saphyr = { version = "2.1.1", default-features = false, features = ["deserialize"] }
+serde_json = "1"
 toml = "1.1.8"
 toml_edit = "0.25.2"
 thiserror = "2.0.21"
@@ -63,6 +67,9 @@ tracing-subscriber = { version = "0.3.19", features = ["fmt", "env-filter", "jso
 trash = "5.3.0"
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 printpdf = { version = "0.13.1", default-features = false, features = ["images", "png", "jpeg", "include_base_fonts"] }
+resvg = { version = "0.45.1", default-features = false, features = ["text"] }
+tiny-skia = "0.11.4"
+usvg = { version = "0.45.1", default-features = false, features = ["text"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = "0.21"

@@ -7,6 +7,7 @@
 
 use crate::config::FontChoice;
 use iced::Font;
+use std::sync::{Arc, LazyLock};
 
 const SANS: &str = "Source Sans 3";
 const SERIF: &str = "Source Serif";
@@ -43,6 +44,27 @@ pub fn body(choice: FontChoice) -> Font {
         FontChoice::Mono => Font::with_name(MONO),
     }
 }
+
+/// Every bundled face, loaded into its own `fontdb::Database` with the CSS generic families
+/// Mermaid's SVG output falls back to (`sans-serif`, `monospace`, ...) mapped onto them. Needed
+/// because `merman`'s own `fontFamily` theme variable silently drops a family name ending in a
+/// space then a single digit (confirmed in STORY-056.01) — exactly the shape of "Source Sans 3"
+/// — so diagram font selection happens here, in the rasterizer's font database, independent of
+/// whatever literal family name merman's SVG asks for. Built once: parsing the bundled TTFs on
+/// every diagram render would be wasteful, and nothing here changes at runtime (unlike the
+/// application font, which iced loads per the user's choice).
+pub static DIAGRAM_FONTS: LazyLock<Arc<fontdb::Database>> = LazyLock::new(|| {
+    let mut db = fontdb::Database::new();
+    for bytes in BUNDLED {
+        db.load_font_data(bytes.to_vec());
+    }
+    db.set_sans_serif_family(SANS);
+    db.set_cursive_family(SANS);
+    db.set_fantasy_family(SANS);
+    db.set_serif_family(SERIF);
+    db.set_monospace_family(MONO);
+    Arc::new(db)
+});
 
 #[cfg(test)]
 mod tests {
