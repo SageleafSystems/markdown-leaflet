@@ -59,7 +59,7 @@ impl State {
 
     /// Drops a deleted file, or a folder and everything in it, from the list, and from the
     /// preview if the open document was inside it.
-    fn forget_path(&mut self, path: &Path) -> Task<Message> {
+    pub(crate) fn forget_path(&mut self, path: &Path) -> Task<Message> {
         if let Mode::Folder {
             files, selected, ..
         } = &mut self.mode

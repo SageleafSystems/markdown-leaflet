@@ -333,8 +333,6 @@ pub(crate) fn move_item(source: &Path, dest_parent: &Path) -> Result<PathBuf, Na
 /// to a new child of `dest_parent`, under the same guards as [`move_item`] except that dropping
 /// it into its own current folder makes a numbered duplicate rather than a no-op, since something
 /// new is always created. The original is never touched.
-// Not wired to a caller yet; STORY-074.03 calls this from the drag-and-drop drop handler.
-#[allow(dead_code)]
 pub(crate) fn copy_item(source: &Path, dest_parent: &Path) -> Result<PathBuf, NameError> {
     reject_into_self(source, dest_parent)?;
     if let Some(reason) = folder_blocker(source) {

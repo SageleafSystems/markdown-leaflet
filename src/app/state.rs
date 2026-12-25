@@ -405,6 +405,9 @@ pub(crate) struct NavState {
     pub(crate) press: Option<NavPress>,
     /// The in-progress drag-and-drop move/copy, once `press` crosses the threshold (STORY-074).
     pub(crate) drag: Option<NavDrag>,
+    /// The notification id of the undo toast for the single most recent move or copy, if it is
+    /// still showing; a new move/copy, or dismissing that toast, retires it (STORY-074).
+    pub(crate) undo_toast: Option<u64>,
 }
 
 /// A nav row's press, not yet known to be a click or the start of a drag (STORY-074).

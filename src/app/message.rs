@@ -325,15 +325,10 @@ pub(crate) enum Message {
     /// highlight — the pointer moved onto an invalid target, or off every target altogether.
     NavDragHover(Option<PathBuf>),
     /// The drag ended over a legal destination: the dragged path, where it landed, and whether
-    /// the platform drag-copy modifier was held (copy) or not (move). No filesystem change yet
-    /// — `STORY-074.03` wires this to `domain::create::move_item`/`copy_item`, which is the only
-    /// reason these fields exist already: `update_nav_drag` just ends the drag today.
+    /// the platform drag-copy modifier was held (copy) or not (move).
     NavDropped {
-        #[allow(dead_code)]
         source: PathBuf,
-        #[allow(dead_code)]
         destination: PathBuf,
-        #[allow(dead_code)]
         copy: bool,
     },
     /// The drag ended with no legal destination under the pointer (released outside the nav, on
@@ -343,6 +338,16 @@ pub(crate) enum Message {
     /// flip the instant the drag-copy modifier is pressed or released, without waiting for the
     /// pointer to move (STORY-074).
     ModifiersChanged(iced::keyboard::Modifiers),
+    /// The undo toast's action after a move: moves `moved_to` back into `original_parent`
+    /// (STORY-074). Just another move — reversed.
+    NavUndoMove {
+        moved_to: PathBuf,
+        original_parent: PathBuf,
+    },
+    /// The undo toast's action after a copy: trashes the copy that was created (STORY-074).
+    NavUndoCopy {
+        created: PathBuf,
+    },
     /// Enter, or the toolbar Edit button: show the source editor instead of the preview.
     StartEdit,
     /// Esc, or the toolbar Edit button again: resolve dirty changes before preview.

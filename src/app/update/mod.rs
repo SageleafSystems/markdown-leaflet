@@ -144,7 +144,9 @@ impl State {
             | Message::NavDragStarted
             | Message::NavDragHover(..)
             | Message::NavDropped { .. }
-            | Message::NavDragCancelled => self.update_nav_drag(message),
+            | Message::NavDragCancelled
+            | Message::NavUndoMove { .. }
+            | Message::NavUndoCopy { .. } => self.update_nav_drag(message),
             Message::TogglePanel(..) => self.update_gutters(message),
             Message::SelectRightTab(..) => self.update_gutters(message),
             Message::SelectLeftTab(..) => self.update_gutters(message),
