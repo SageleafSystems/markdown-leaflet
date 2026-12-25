@@ -39,6 +39,16 @@ impl State {
             _ => None,
         });
 
+        // Live modifier state (STORY-074): nothing else tracks it today, but a nav drag's
+        // indicated move/copy action needs to flip the instant the drag-copy modifier is
+        // pressed or released, not wait for the pointer to move or a fresh key event.
+        let modifiers = iced::event::listen_with(|event, _status, _window| match event {
+            iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers)) => {
+                Some(Message::ModifiersChanged(modifiers))
+            }
+            _ => None,
+        });
+
         let history_buttons = iced::event::listen_with(|event, _status, _window| match event {
             iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Back)) => {
                 Some(Message::HistoryBack)
@@ -127,6 +137,7 @@ impl State {
             reload_poll,
             folder_poll,
             keyboard,
+            modifiers,
             history_buttons,
             draft_blur,
             sidebar_drag,

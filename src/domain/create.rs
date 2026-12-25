@@ -359,6 +359,16 @@ fn reject_into_self(source: &Path, dest_parent: &Path) -> Result<(), NameError> 
     Ok(())
 }
 
+/// Whether `candidate` is somewhere a drag-and-drop may legally drop `source`: not `source`
+/// itself, not inside it, and not the folder `source` already sits in — which [`move_item`]
+/// treats as a no-op and [`copy_item`] would still duplicate into, but the drag gesture simply
+/// never invites a drop where nothing visibly happens. Used by the nav view to decide which row
+/// gets the drop-target highlight; [`move_item`]/[`copy_item`] enforce the first two rules
+/// themselves regardless of this check.
+pub(crate) fn is_valid_drop_target(source: &Path, candidate: &Path) -> bool {
+    reject_into_self(source, candidate).is_ok() && source.parent() != Some(candidate)
+}
+
 /// The path `source`'s item takes if moved or copied into `dest_parent`: its own name, or the
 /// first of `name 2`, `name 3`… free there if that name is already taken (same scheme as
 /// [`free_stem`] uses for a brand-new item). Never returns a path that already exists.
@@ -790,6 +800,16 @@ mod tests {
         assert!(matches!(copy_item(&from, &to), Err(NameError::Io(_))));
         assert!(from.is_dir());
         assert!(std::fs::read_dir(&to).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn a_valid_drop_target_excludes_the_source_its_descendants_and_its_own_parent() {
+        let source = Path::new("/r/docs/notes");
+        assert!(!is_valid_drop_target(source, source));
+        assert!(!is_valid_drop_target(source, &source.join("deep")));
+        assert!(!is_valid_drop_target(source, Path::new("/r/docs")));
+        assert!(is_valid_drop_target(source, Path::new("/r/other")));
+        assert!(is_valid_drop_target(source, Path::new("/r")));
     }
 
     #[test]

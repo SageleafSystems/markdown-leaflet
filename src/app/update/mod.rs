@@ -22,9 +22,11 @@ mod gutters;
 mod history;
 mod images;
 mod keyboard;
+pub(crate) use keyboard::copy_modifier_held;
 mod layout;
 mod menu;
 mod minimap;
+mod nav_drag;
 mod navigation;
 mod new_item;
 mod notifications;
@@ -137,6 +139,12 @@ impl State {
             Message::PluginStatusSet(..) => self.update_tasks(message),
             Message::PluginStatusMenuRequested(..) => self.update_context_menu(message),
             Message::KeyPressed(..) => self.update_keyboard(message),
+            Message::ModifiersChanged(..) => self.update_keyboard(message),
+            Message::NavPressStarted(..)
+            | Message::NavDragStarted
+            | Message::NavDragHover(..)
+            | Message::NavDropped { .. }
+            | Message::NavDragCancelled => self.update_nav_drag(message),
             Message::TogglePanel(..) => self.update_gutters(message),
             Message::SelectRightTab(..) => self.update_gutters(message),
             Message::SelectLeftTab(..) => self.update_gutters(message),

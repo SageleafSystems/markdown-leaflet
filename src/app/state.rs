@@ -194,6 +194,10 @@ pub(crate) struct State {
     /// How lit the accent border around the viewport is while editing: 0 at rest, 1 while
     /// `editing`.
     pub(crate) edit_border: Eased,
+    /// The keyboard modifiers currently held, tracked live (STORY-074) so a nav drag's indicated
+    /// move/copy action can flip the instant the drag-copy modifier is pressed or released,
+    /// without waiting for a fresh key event.
+    pub(crate) modifiers: iced::keyboard::Modifiers,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -396,6 +400,30 @@ pub(crate) struct NavState {
     /// Identifies the latest content-search request, so a slower earlier scan started before a
     /// later keystroke cannot overwrite `content_matches` with stale results.
     pub(crate) content_search_generation: u64,
+    /// A nav row's press, watched for the drag threshold; cleared once it is released, or
+    /// promoted into `drag` (STORY-074).
+    pub(crate) press: Option<NavPress>,
+    /// The in-progress drag-and-drop move/copy, once `press` crosses the threshold (STORY-074).
+    pub(crate) drag: Option<NavDrag>,
+}
+
+/// A nav row's press, not yet known to be a click or the start of a drag (STORY-074).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct NavPress {
+    /// The file or folder row pressed.
+    pub(crate) source: PathBuf,
+    /// Where the press began, so a later pointer position can be measured against it.
+    pub(crate) origin: Point,
+}
+
+/// A nav drag-and-drop in progress (STORY-074): the row being moved or copied, and the valid
+/// destination currently under the pointer, if any.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct NavDrag {
+    pub(crate) source: PathBuf,
+    /// The folder (or the workspace root) currently hovered, already filtered to a legal
+    /// destination; `None` while the pointer is over no valid target at all.
+    pub(crate) hover: Option<PathBuf>,
 }
 
 /// What opening a workspace does to the sidebar.
@@ -609,6 +637,7 @@ impl State {
             edit: None,
             editing: false,
             edit_border: Eased::default(),
+            modifiers: iced::keyboard::Modifiers::default(),
         };
 
         // Finder hands over files to open as an Apple Event, which may arrive before the first
@@ -754,6 +783,7 @@ impl State {
             edit: None,
             editing: false,
             edit_border: Eased::default(),
+            modifiers: iced::keyboard::Modifiers::default(),
         }
     }
 
