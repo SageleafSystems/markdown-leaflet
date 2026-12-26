@@ -5,6 +5,7 @@ use crate::app::AppMenu;
 use crate::domain::diagrams::DiagramPalette;
 use crate::domain::document::{self, Document, DocumentError, SaveError};
 use crate::domain::editors::EditorOption;
+use crate::domain::print::Diagram;
 use crate::domain::recent::RecentItem;
 use crate::domain::selection::BlockId;
 use crate::domain::tasks::TaskId;
@@ -15,6 +16,7 @@ use crate::ui::diagrams::DiagramMenu;
 use crate::ui::images::{ImageMenu, ImageTarget, Loaded};
 use crate::ui::selectable_text::SelectionEvent;
 use iced::widget::{image, markdown};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
@@ -251,6 +253,8 @@ pub(crate) enum Message {
     ToggleDiagramSource(String),
     /// A right-click's "Copy Source" was chosen for this fence.
     CopyDiagramSource(String),
+    /// The diagrams of the document at this path are drawn and it can be printed (STORY-057).
+    PrintDiagramsDrawn(PathBuf, HashMap<String, Diagram>),
     /// Back in the session history.
     HistoryBack,
     /// Forward in the session history.
