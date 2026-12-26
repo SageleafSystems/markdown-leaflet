@@ -434,6 +434,10 @@ pub(crate) struct NavDrag {
     /// The folder (or the workspace root) currently hovered, already filtered to a legal
     /// destination; `None` while the pointer is over no valid target at all.
     pub(crate) hover: Option<PathBuf>,
+    /// When `hover` last changed to its current value; `None` alongside `hover: None` (STORY-075).
+    /// Drives hover-to-expand: a poll tick (`Message::NavHoverExpandTick`) checks this against
+    /// `update::nav_drag::HOVER_EXPAND_DELAY` and expands the hovered folder once it elapses.
+    pub(crate) hover_since: Option<std::time::Instant>,
 }
 
 /// What opening a workspace does to the sidebar.

@@ -242,7 +242,42 @@ impl State {
             self.nav_drop_outcome(root, true),
             Message::NavDragCancelled,
             Message::NavDragHover(None),
+            self.nav_drag_ghost(),
         )
+        .into()
+    }
+
+    /// The small floating preview shown beside the cursor while dragging (STORY-075): the
+    /// dragged item's icon and name, so the user always sees what's being moved mid-gesture.
+    /// Empty while no drag is underway — harmless, since `NavDragZone` only turns this into an
+    /// overlay while `dragging` is true.
+    fn nav_drag_ghost(&self) -> Element<'static, Message> {
+        let Some(drag) = self.nav.drag.as_ref() else {
+            return Space::new().into();
+        };
+        let appearance = self.appearance;
+        let colors = theme::colors(appearance);
+        let name = drag
+            .source
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let (icon, icon_color) = if drag.source.is_dir() {
+            (icons::FOLDER, colors.folder_icon)
+        } else {
+            (icons::FILE, colors.file_icon)
+        };
+        container(
+            row![
+                svg_icon(icon, icon_color, 14.0),
+                text(name).size(chrome_size(13.0))
+            ]
+            .spacing(spacing::GAP)
+            .align_y(Alignment::Center),
+        )
+        .padding([spacing::HALF, spacing::UNIT])
+        .style(move |_| theme::drag_ghost_panel(appearance))
         .into()
     }
 
@@ -1401,6 +1436,7 @@ mod nav_drag_tests {
         state.nav.drag = Some(NavDrag {
             source: source.into(),
             hover: None,
+            hover_since: None,
         });
         state
     }

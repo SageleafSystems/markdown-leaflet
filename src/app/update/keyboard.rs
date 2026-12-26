@@ -404,6 +404,7 @@ mod tests {
         state.nav.drag = Some(crate::app::NavDrag {
             source: "/notes/a.md".into(),
             hover: Some("/notes/sub".into()),
+            hover_since: Some(std::time::Instant::now()),
         });
         press(
             &mut state,
