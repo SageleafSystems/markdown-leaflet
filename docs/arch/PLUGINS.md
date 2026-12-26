@@ -114,8 +114,7 @@ relying on color alone) *and* its `[c]` bracket text together, wrapped in
 right press → `PluginStatusMenuRequested`) — so a click lands the same way whether it's on the
 glyph or anywhere inside the brackets, matching how a checkbox control is clicked elsewhere in
 the app. Everything else on the line (priority, tags, due date, description) becomes one
-`ui::selectable_text::SelectableText` leaf — the same widget `ui::source_view` wraps raw source
-lines in — keyed by a `BlockId{item: <line>, leaf: 0}` (`plugin_leaf_texts` is the matching
+`ui::selectable_text::SelectableText` leaf — the same widget the preview uses for its text — keyed by a `BlockId{item: <line>, leaf: 0}` (`plugin_leaf_texts` is the matching
 leaf-text function `State::refresh_selection` reads back for copy/Select All), so it drags,
 double/triple-clicks and copies through `domain::selection`'s existing machinery with no new
 selection code; `ui::syntax::slice` paints the selection highlight the same way it already does
@@ -191,8 +190,8 @@ Fixtures live in `tests/fixtures/xit/`; parser tests are inline `#[cfg(test)] mo
   trait. A future edit would follow the same shape: a trait method taking a `Range<usize>` and
   returning a replacement, applied the way `Document::edit_plugin_status` applies these.
 - **Find-in-document** does not reach `render_plugin_document` yet; text selection and copy do
-  (see "Rendering" above). Threading `FindState` through the same way `render_markdown` and
-  `ui::source_view::render_source` do, and giving each line a stable element id the way Markdown
+  (see "Rendering" above). Threading `FindState` through the same way `render_markdown`
+  does, and giving each line a stable element id the way Markdown
   items get `document-find-{item_index}`, would close this gap without changing the plugin
   trait — `ui::syntax::slice` already accepts a find query and active-match index alongside the
   selection range it's given today.

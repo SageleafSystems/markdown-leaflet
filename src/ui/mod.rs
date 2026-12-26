@@ -22,7 +22,6 @@ pub mod selection_area;
 pub mod slide;
 pub mod source_gutter;
 pub mod source_highlighter;
-pub mod source_view;
 pub mod syntax;
 pub mod theme;
 pub mod thumbnails;

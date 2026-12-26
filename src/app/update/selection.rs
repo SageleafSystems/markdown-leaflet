@@ -5,6 +5,7 @@ use crate::app::{FIND_INPUT, Message, State};
 use crate::domain::selection::{Position, Selection};
 use crate::ui::locate_heading::DOC_SCROLL;
 use iced::Task;
+use iced::widget::text_editor::Action;
 
 /// Longest query Find Selection puts in the find box.
 const FIND_SELECTION_MAX_CHARS: usize = 200;
@@ -66,6 +67,17 @@ impl State {
                 self.selecting = true;
                 self.autoscroll = 0.0;
                 Task::none()
+            }
+            Message::SelectAll if self.showing_editor() => {
+                let Some(edit) = &mut self.edit else {
+                    return Task::none();
+                };
+                edit.content.perform(Action::SelectAll);
+                // The editor only draws its selection while focused.
+                Task::batch([
+                    iced::widget::operation::focus(crate::app::DOCUMENT_EDITOR),
+                    self.write_primary(),
+                ])
             }
             Message::SelectAll => {
                 self.selection = Selection::all(
@@ -133,11 +145,14 @@ impl State {
         Task::none()
     }
 
-    /// The selected preview text. Leaves of the same block (e.g. a code block's lines, or a
+    /// The selected text, of the editor or the preview. Leaves of the same block (e.g. a code block's lines, or a
     /// list's items) join with a single newline, matching their tight visual spacing; leaves
     /// of different blocks (paragraphs, headings, sections) join with a blank line, matching
     /// the gap the preview actually renders between them. `None` when nothing is selected.
     pub(crate) fn selected_text(&self) -> Option<String> {
+        if self.showing_editor() {
+            return self.edit.as_ref()?.content.selection();
+        }
         let selection = self.selection.filter(|selection| !selection.is_empty())?;
         let mut leaves: Vec<_> = self
             .leaves

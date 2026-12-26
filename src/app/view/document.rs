@@ -269,7 +269,7 @@ fn plugin_lines(
 }
 
 /// The plain text of every line a `plugin::ParsedDocument` renders as, paired with the `BlockId`
-/// it renders under — the `.xit` equivalent of `ui::source_view::leaf_texts`, read back the same
+/// it renders under — the `.xit` equivalent of `ui::find_viewer::leaf_texts`, read back the same
 /// way for copy, Select All and selection-range math. A status run's own `[c]` bracket text is
 /// left out: it renders as a clickable control (see `render_plugin_document`), not as selectable
 /// prose, so its text is never part of what gets copied either.

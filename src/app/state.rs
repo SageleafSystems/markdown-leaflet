@@ -1245,6 +1245,7 @@ impl State {
     /// whenever `document_view` toggles, since Preview and Source don't
     /// share a leaf numbering.
     pub(crate) fn refresh_selection(&mut self) {
+        self.sync_source_session();
         self.menus.context = None;
         self.selection = None;
         self.selecting = false;
@@ -1261,7 +1262,8 @@ impl State {
                         .unwrap_or_default()
                 }
                 DocumentView::Preview => find_viewer::leaf_texts(&doc.items, self.appearance),
-                DocumentView::Source => crate::ui::source_view::leaf_texts(&doc.raw),
+                // The editor owns its own selection.
+                DocumentView::Source => Vec::new(),
             })
             .unwrap_or_default();
         // Tab focus (issue #116) only makes sense over the rendered preview, whose items carry
@@ -1274,6 +1276,33 @@ impl State {
             DocumentView::Source => Vec::new(),
         };
         self.focused = None;
+    }
+
+    /// Whether the document pane is the text editor: editing, or View Source, which is the same
+    /// surface read-only.
+    pub(crate) fn showing_editor(&self) -> bool {
+        self.editing || self.document_view == DocumentView::Source
+    }
+
+    /// Whether the buffer holds changes that aren't on disk.
+    pub(crate) fn has_unsaved_edit(&self) -> bool {
+        self.edit.as_ref().is_some_and(EditSession::is_dirty)
+    }
+
+    /// Keeps the buffer in step with the document. A clean buffer that no longer matches it
+    /// (a checkbox was ticked, say) is dropped, and View Source gets one to show. Unsaved
+    /// changes are never touched.
+    pub(crate) fn sync_source_session(&mut self) {
+        if self.editing || self.has_unsaved_edit() {
+            return;
+        }
+        let Some(raw) = self.current_document().map(|doc| doc.raw.as_str()) else {
+            return;
+        };
+        if self.edit.as_ref().is_some_and(|edit| edit.text() == raw) {
+            return;
+        }
+        self.edit = (self.document_view == DocumentView::Source).then(|| EditSession::new(raw));
     }
 
     /// Whether the open document is plain text (issue #79), which has no rendered form to
