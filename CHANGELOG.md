@@ -2,6 +2,22 @@
 
 All notable changes to this project are listed here, generated from the git log.
 
+## v0.1.0-alpha.11 - 2026-12-26
+
+### Features
+
+- **nav:** List and preview image files in the folder nav (STORY-054) (#58) ([2edf12d](https://github.com/SageleafSystems/markdown-leaflet/commit/2edf12dc22d25510fcc562a054c55501f2de5bbd))
+- **preview:** Optional frontmatter header and line numbers (#60) ([e1efe97](https://github.com/SageleafSystems/markdown-leaflet/commit/e1efe9768d1eaecd504c9f90968a1495cfad7d13))
+- **edit:** Line numbers and shared layout on the editing surface (STORY-072.07) (#62) ([7ccf445](https://github.com/SageleafSystems/markdown-leaflet/commit/7ccf4453f81eb3ce979161a664bcffc5c4d2eaf6))
+- **preview:** "Copy Image" for images and rendered diagrams (STORY-073) (#64) ([9290d29](https://github.com/SageleafSystems/markdown-leaflet/commit/9290d29dc94d75e0479f71efef0077cb9dbc260d))
+- **nav:** Drag-and-drop move/copy of files and folders (STORY-074) (#66) ([a773cd1](https://github.com/SageleafSystems/markdown-leaflet/commit/a773cd193153e73bfae004b4fd1367eb68334d37))
+- **nav:** Drag-ghost preview + hover-to-expand during nav drag-and-drop (STORY-075) (#67) ([eb1a7ea](https://github.com/SageleafSystems/markdown-leaflet/commit/eb1a7ea0f8c7bf40575fb7ad4b9740220104decf))
+
+### Fixes
+
+- **ui:** One focus model for every dialog (STORY-067) (#59) ([b9741dd](https://github.com/SageleafSystems/markdown-leaflet/commit/b9741dd6520caf37e990a508f39a8fad644dc0e8))
+- **edit:** Match the editor to View Source and make Find work (#61) ([92d8e24](https://github.com/SageleafSystems/markdown-leaflet/commit/92d8e245fd855e7c39c8befbcaaad65a721132df))
+- **ci:** Free disk space before building the macOS bundle (#65) ([07fdff7](https://github.com/SageleafSystems/markdown-leaflet/commit/07fdff7285e2d72ee079dc9db76dbd9706de54c1))
 ## v0.1.0-alpha.10 - 2026-12-23
 
 ### Features
