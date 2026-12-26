@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>File nav git status — mock (STORY-077)</title>
+<style>
+  @font-face { font-family: "SL Sans"; src: url("../../../assets/fonts/SourceSans-Regular.ttf"); }
+
+  /* Colors: src/ui/theme.rs DARK / LIGHT. git-* are the proposed new roles. */
+  .dark {
+    --background: #151515; --surface: #1b1b1b; --surface-alt: #303030; --border: #3b3b3b;
+    --text: #f3f3f3; --muted: #ababab; --accent: #a6ff00; --on-accent: #151515;
+    --file: #81b8eb; --folder: #edbb67;
+    --git-staged: #4ccd6a; --git-unstaged: #ff6b6b;
+  }
+  .light {
+    --background: #e3e7ed; --surface: #ffffff; --surface-alt: #f1f3f6; --border: #c6c9d0;
+    --text: #1b1f27; --muted: #6b7280; --accent: #2f9e58; --on-accent: #ffffff;
+    --file: #2563eb; --folder: #b45309;
+    --git-staged: #1a7f37; --git-unstaged: #d92d20;
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: #777c85; font: 14px/1.3 "SL Sans", system-ui, sans-serif; color: #111; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 14px; margin: 24px 0 8px; }
+  p { margin: 0 0 12px; }
+  .controls { display: flex; gap: 20px; flex-wrap: wrap; margin-bottom: 16px; }
+  .controls label { display: flex; align-items: center; gap: 6px; }
+  .themes { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+  body.gray .themes, body.gray .legend { filter: grayscale(1); }
+
+  /* One theme column: well > card. */
+  .pane { background: var(--background); padding: 8px; border-radius: 26px; color: var(--text); }
+  .card { width: var(--nav-width, 260px); background: var(--surface); border: 1px solid var(--border);
+          border-radius: 18px; padding: 8px; }
+  .heading { color: var(--muted); font-size: 12.3px; padding: 2px 8px 8px; }
+
+  /* Rows. spacing::list: FILE_ROW_PAD 4/8, TREE_INDENT 16, TREE_ROW_GAP 4, chevron 12, icon 16. */
+  .line { display: flex; align-items: center; margin-bottom: 4px; }
+  .indent { flex: none; }
+  .row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 4px 8px;
+         border-radius: 6px; cursor: default; user-select: none; font-size: 14.6px; }
+  .row:hover { background: var(--surface-alt); }
+  .row.selected, .row.drop { background: var(--accent); color: var(--on-accent); }
+  .row.selected svg, .row.drop svg { color: var(--on-accent); }
+  .label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .sub { display: block; color: var(--muted); font-size: 12.3px; overflow: hidden; text-overflow: ellipsis; }
+  .selected .sub { color: var(--on-accent); }
+  .chev { color: var(--muted); flex: none; }
+  .fileicon { color: var(--file); flex: none; width: 16px; display: flex; justify-content: center; }
+  .foldericon { color: var(--folder); flex: none; }
+
+  /* Gutter: outside .row, two fixed slots (staged | unstaged). */
+  .gutter { flex: none; display: flex; gap: 2px; margin-left: 4px; }
+  .slot { width: 14px; height: 14px; display: flex; align-items: center; justify-content: center; }
+  .staged { color: var(--git-staged); }
+  .unstaged { color: var(--git-unstaged); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  body.norepo .gutter { display: none; }
+
+  .legend { border-collapse: collapse; }
+  .legend td, .legend th { padding: 4px 12px 4px 8px; text-align: left; border-bottom: 1px solid var(--border); }
+  .legend .gutter { margin: 0; }
+  .legendwrap { background: var(--surface); color: var(--text); border-radius: 12px; padding: 8px; }
+</style>
+</head>
+<body>
+<h1>File nav git status — mock (STORY-077)</h1>
+<p>Left slot = staged, right slot = unstaged. Click folders to open or close, click files to select, hover a gutter for its wording.</p>
+
+<div class="controls">
+  <label>Sidebar width <input id="width" type="range" min="180" max="420" value="260"> <span id="widthValue">260</span>px</label>
+  <label><input id="norepo" type="checkbox"> Not a git repo</label>
+  <label><input id="gray" type="checkbox"> Grayscale (color-blind check)</label>
+</div>
+
+<div class="themes" id="themes"></div>
+
+<h2>Every state</h2>
+<div class="themes" id="legends"></div>
+
+<script>
+// Paths from src/ui/icons.rs where one exists (FILE, FOLDER, chevrons, EDIT, ADD, WARNING); RENAMED, DELETED, UNTRACKED are new.
+const ICONS = {
+  file: '<path d="M14 2.5H7a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><polyline points="14 2.5 14 8 19.5 8"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><polyline points="21 16 15.5 11 6 20"/>',
+  folder: '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+  right: '<polyline points="9 6 15 12 9 18"/>',
+  down: '<polyline points="6 9 12 15 18 9"/>',
+  modified: '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  added: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+  renamed: '<line x1="4" y1="12" x2="20" y2="12"/><polyline points="13 5 20 12 13 19"/>',
+  deleted: '<line x1="5" y1="12" x2="19" y2="12"/>',
+  untracked: '<path d="M7 8a5 5 0 1 1 7.2 4.5c-1.4.7-2.2 1.7-2.2 3.500"/><circle cx="12" cy="20.5" r="1.3" fill="currentColor" stroke="none"/>',
+  conflicted: '<path d="M12 3.5 21.5 20H2.5Z"/><line x1="12" y1="9.5" x2="12" y2="14.5"/><circle cx="12" cy="17.2" r="0.9" fill="currentColor" stroke="none"/>',
+};
+const svg = (name, size, cls = "") =>
+  `<svg class="${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${cls ? 2.25 : 1.75}" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+
+// s = staged kind, u = unstaged kind.
+const f = (name, s, u, extra = {}) => ({ name, s, u, ...extra });
+const d = (name, open, children, extra = {}) => ({ name, open, children, ...extra });
+
+const TREE = [
+  d("archive (clean)", false, [f("2025-notes.md")]),
+  d("decisions (staged)", false, [f("adr-001.md", "added")]),
+  d("drafts (unstaged)", false, [d("deeper", false, [f("idea.md", null, "modified")])]),
+  d("guides (both)", true, [
+    f("install.md", "modified"),
+    f("usage.md", null, "modified"),
+    f("configuration.md", "modified", "modified"),
+    f("quickstart.md", "added"),
+    f("added-then-edited.md", "added", "modified"),
+    f("renamed-guide.md", "renamed"),
+    f("new-idea.md", null, "untracked"),
+    f("removed-from-index.md", "deleted", "untracked"),
+    f("merge-me.md", null, "conflicted"),
+  ]),
+  d("old (only a deleted file)", false, [f("kept.md")], { deletedInside: ["staged"] }),
+  d("images", true, [f("diagram.png", null, "modified", { image: true })]),
+  d("drop target while dragging", false, [f("x.md", null, "modified")], { drop: true }),
+  f("A very long file name that has to elide before it reaches the status gutter.md", "modified", "modified"),
+  f("README.md", null, "modified", { selected: true }),
+  f("CHANGELOG.md", "modified", "modified"),
+  f("LICENSE.md"),
+];
+
+const words = (side, kind) => `${side === "staged" ? "Staged" : "Unstaged"}: ${kind}`;
+
+function fileGutter(n) {
+  const tip = n.u === "conflicted" ? "Conflicted"
+    : [n.s && words("staged", n.s), n.u && words("unstaged", n.u)].filter(Boolean).join(" / ");
+  const slot = (side, kind) => `<span class="slot ${side}">${kind ? svg(kind, 13, side) : ""}</span>`;
+  return `<span class="gutter" title="${tip}">${slot("staged", n.s)}${slot("unstaged", n.u)}</span>`;
+}
+
+function rollup(n) {
+  if (!n.children) return { staged: !!n.s, unstaged: !!n.u };
+  const out = { staged: false, unstaged: false };
+  for (const child of n.children) {
+    const r = rollup(child);
+    out.staged ||= r.staged;
+    out.unstaged ||= r.unstaged;
+  }
+  for (const side of n.deletedInside || []) out[side] = true;
+  return out;
+}
+
+function folderGutter(n) {
+  const r = rollup(n);
+  const sides = ["staged", "unstaged"].filter(s => r[s]);
+  const tip = sides.length ? `Contains ${sides.join(" and ")} changes` : "";
+  const slot = side => `<span class="slot ${side}">${r[side] ? '<span class="dot"></span>' : ""}</span>`;
+  return `<span class="gutter" title="${tip}">${slot("staged")}${slot("unstaged")}</span>`;
+}
+
+// Indent sits outside the row highlight; a file also skips the chevron slot (12 + 8).
+function treeRows(nodes, depth) {
+  return nodes.map(n => {
+    if (n.children) {
+      return `<div class="line"><span class="indent" style="width:${depth * 16}px"></span>
+        <div class="row folder ${n.drop ? "drop" : ""}">${svg(n.open ? "down" : "right", 12).replace("<svg", '<svg style="flex:none"')}
+          <span class="foldericon">${svg("folder", 16)}</span><span class="label" title="${n.name}">${n.name}</span></div>
+        ${folderGutter(n)}</div>` ;
+    }
+    return `<div class="line"><span class="indent" style="width:${depth * 16 + 20}px"></span>
+      <div class="row file ${n.selected ? "selected" : ""}"><span class="fileicon">${svg(n.image ? "image" : "file", 14)}</span>
+        <span class="label" title="${n.name}">${n.name}</span></div>
+      ${fileGutter(n)}</div>`;
+  });
+}
+
+// Keep node references alongside rows so a click can toggle them.
+function renderTree(container, nodes, depth = 0) {
+  nodes.forEach((n, i) => {
+    container.insertAdjacentHTML("beforeend", treeRows([n], depth)[0]);
+    const row = container.lastElementChild.querySelector(".row");
+    row.onclick = () => {
+      if (n.children) n.open = !n.open;
+      else { TREE_FILES(TREE).forEach(x => x.selected = false); n.selected = true; }
+      render();
+    };
+    if (n.children && n.open) renderTree(container, n.children, depth + 1);
+  });
+}
+const TREE_FILES = nodes => nodes.flatMap(n => n.children ? TREE_FILES(n.children) : [n]);
+
+const SEARCH = [["usage.md", "guides", null, "modified"], ["configuration.md", "guides", "modified", "modified"], ["LICENSE.md", "", null, null]];
+
+function searchRows() {
+  return SEARCH.map(([name, where, s, u]) => `<div class="line"><div class="row">
+    <span class="fileicon">${svg("file", 14)}</span>
+    <span class="label">${name}${where ? `<span class="sub">${where}</span>` : ""}</span></div>${fileGutter({ s, u })}</div>`).join("");
+}
+
+function render() {
+  const themes = document.getElementById("themes");
+  themes.innerHTML = "";
+  for (const theme of ["dark", "light"]) {
+    themes.insertAdjacentHTML("beforeend", `<div class="pane ${theme}">
+      <div class="card"><div class="heading">~/notes</div><div class="tree"></div></div>
+      <div class="card" style="margin-top:8px"><div class="heading">Flat search results</div>${searchRows()}</div></div>`);
+    renderTree(themes.lastElementChild.querySelector(".tree"), TREE);
+  }
+}
+
+const STATES = [
+  [null, "modified", "Modified, not staged"], ["modified", null, "Modified, staged"],
+  ["modified", "modified", "Staged, then edited again"], ["added", null, "New file, staged"],
+  [null, "untracked", "Untracked"], ["renamed", null, "Renamed, staged"],
+  ["deleted", "untracked", "Removed from index, still on disk"], [null, "conflicted", "Merge conflict"],
+  [null, null, "Clean or ignored"],
+];
+for (const theme of ["dark", "light"]) {
+  document.getElementById("legends").insertAdjacentHTML("beforeend",
+    `<div class="legendwrap ${theme}"><table class="legend"><tr><th>Gutter</th><th>Meaning</th></tr>` +
+    STATES.map(([s, u, label]) => `<tr><td>${fileGutter({ s, u })}</td><td>${label}</td></tr>`).join("") +
+    `</table></div>`);
+}
+
+document.getElementById("width").oninput = e => {
+  document.documentElement.style.setProperty("--nav-width", e.target.value + "px");
+  document.getElementById("widthValue").textContent = e.target.value;
+};
+for (const id of ["norepo", "gray"]) {
+  document.getElementById(id).onchange = e => document.body.classList.toggle(id, e.target.checked);
+}
+render();
+</script>
+</body>
+</html>
