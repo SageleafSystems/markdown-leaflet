@@ -7,6 +7,16 @@ use crate::domain::create;
 use crate::domain::folder::expand_file_ancestors;
 use iced::Task;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// How long a folder must stand as the drag's hover target before it expands on its own
+/// (STORY-075), so the user can drill into a subfolder mid-drag without aborting the gesture.
+pub(crate) const HOVER_EXPAND_DELAY: Duration = Duration::from_millis(1500);
+
+/// Whether a hover that began at `since` has stood long enough, as of `now`, to expand.
+fn hover_expired(since: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(since) >= HOVER_EXPAND_DELAY
+}
 
 impl State {
     pub(crate) fn update_nav_drag(&mut self, message: Message) -> Task<Message> {
@@ -22,13 +32,27 @@ impl State {
                     self.nav.drag = Some(NavDrag {
                         source: press.source,
                         hover: None,
+                        hover_since: None,
                     });
                 }
                 Task::none()
             }
             Message::NavDragHover(target) => {
-                if let Some(drag) = &mut self.nav.drag {
+                if let Some(drag) = &mut self.nav.drag
+                    && drag.hover != target
+                {
+                    drag.hover_since = target.is_some().then(Instant::now);
                     drag.hover = target;
+                }
+                Task::none()
+            }
+            Message::NavHoverExpandTick => {
+                if let Some(drag) = &mut self.nav.drag
+                    && let (Some(since), Some(target)) = (drag.hover_since, drag.hover.clone())
+                    && hover_expired(since, Instant::now())
+                {
+                    drag.hover_since = None;
+                    self.nav.expanded.insert(target);
                 }
                 Task::none()
             }
@@ -254,6 +278,127 @@ mod tests {
         let _ = state.update(Message::NavDragHover(Some("/notes/sub".into())));
         let _ = state.update(Message::NavDragHover(None));
         assert_eq!(state.nav.drag.as_ref().and_then(|d| d.hover.clone()), None);
+    }
+
+    #[test]
+    fn hover_expired_is_false_before_the_delay_and_true_at_or_past_it() {
+        let since = std::time::Instant::now();
+        assert!(!super::hover_expired(
+            since,
+            since + super::HOVER_EXPAND_DELAY - std::time::Duration::from_millis(1)
+        ));
+        assert!(super::hover_expired(
+            since,
+            since + super::HOVER_EXPAND_DELAY
+        ));
+        assert!(super::hover_expired(
+            since,
+            since + super::HOVER_EXPAND_DELAY + std::time::Duration::from_secs(1)
+        ));
+    }
+
+    /// An `Instant` far enough in the past that a hover starting there has already expired.
+    fn expired_hover_since() -> std::time::Instant {
+        std::time::Instant::now()
+            .checked_sub(super::HOVER_EXPAND_DELAY + std::time::Duration::from_millis(1))
+            .expect("the test process has run longer than the expand delay")
+    }
+
+    #[test]
+    fn a_folder_hovered_for_less_than_the_delay_does_not_expand_yet() {
+        let mut state = State::blank();
+        let _ = state.update(Message::NavPressStarted(
+            "/notes/a.md".into(),
+            iced::Point::ORIGIN,
+        ));
+        let _ = state.update(Message::NavDragStarted);
+        let _ = state.update(Message::NavDragHover(Some("/notes/sub".into())));
+
+        let _ = state.update(Message::NavHoverExpandTick);
+
+        assert!(
+            !state
+                .nav
+                .expanded
+                .contains(std::path::Path::new("/notes/sub"))
+        );
+    }
+
+    #[test]
+    fn a_folder_hovered_past_the_delay_expands_on_the_next_tick() {
+        let mut state = State::blank();
+        let _ = state.update(Message::NavPressStarted(
+            "/notes/a.md".into(),
+            iced::Point::ORIGIN,
+        ));
+        let _ = state.update(Message::NavDragStarted);
+        let _ = state.update(Message::NavDragHover(Some("/notes/sub".into())));
+        state.nav.drag.as_mut().unwrap().hover_since = Some(expired_hover_since());
+
+        let _ = state.update(Message::NavHoverExpandTick);
+
+        assert!(
+            state
+                .nav
+                .expanded
+                .contains(std::path::Path::new("/notes/sub"))
+        );
+        assert!(
+            state.nav.drag.as_ref().unwrap().hover_since.is_none(),
+            "the timer stops once it has fired, rather than re-triggering every later tick"
+        );
+    }
+
+    #[test]
+    fn hovering_a_different_target_resets_the_timer_so_it_does_not_carry_over() {
+        let mut state = State::blank();
+        let _ = state.update(Message::NavPressStarted(
+            "/notes/a.md".into(),
+            iced::Point::ORIGIN,
+        ));
+        let _ = state.update(Message::NavDragStarted);
+        let _ = state.update(Message::NavDragHover(Some("/notes/sub".into())));
+        // `/notes/sub` has already stood long enough to expand...
+        state.nav.drag.as_mut().unwrap().hover_since = Some(expired_hover_since());
+
+        // ...but the pointer moves to a different folder before the tick runs.
+        let _ = state.update(Message::NavDragHover(Some("/notes/other".into())));
+        let _ = state.update(Message::NavHoverExpandTick);
+
+        assert!(
+            !state
+                .nav
+                .expanded
+                .contains(std::path::Path::new("/notes/other"))
+        );
+        assert!(
+            !state
+                .nav
+                .expanded
+                .contains(std::path::Path::new("/notes/sub"))
+        );
+    }
+
+    #[test]
+    fn the_hover_clearing_cancels_a_pending_expand() {
+        let mut state = State::blank();
+        let _ = state.update(Message::NavPressStarted(
+            "/notes/a.md".into(),
+            iced::Point::ORIGIN,
+        ));
+        let _ = state.update(Message::NavDragStarted);
+        let _ = state.update(Message::NavDragHover(Some("/notes/sub".into())));
+        state.nav.drag.as_mut().unwrap().hover_since = Some(expired_hover_since());
+
+        let _ = state.update(Message::NavDragHover(None));
+        let _ = state.update(Message::NavHoverExpandTick);
+
+        assert!(
+            !state
+                .nav
+                .expanded
+                .contains(std::path::Path::new("/notes/sub"))
+        );
     }
 
     #[test]

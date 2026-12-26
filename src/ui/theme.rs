@@ -786,6 +786,43 @@ pub fn tooltip_panel(appearance: Appearance) -> container::Style {
     }
 }
 
+/// How opaque the drag-ghost preview is (STORY-075): less than fully opaque so it reads as a
+/// "copy following the cursor" rather than a second real row, the same achievable-subset-of-glass
+/// compromise `MENU_POPUP_ALPHA` below already uses, since iced 0.14 has no backdrop blur.
+const DRAG_GHOST_ALPHA: f32 = 0.85;
+
+/// The small floating preview of the row being dragged, shown beside the cursor (STORY-075).
+pub fn drag_ghost_panel(appearance: Appearance) -> container::Style {
+    let c = colors(appearance);
+    container::Style {
+        text_color: Some(Color {
+            a: DRAG_GHOST_ALPHA,
+            ..c.text
+        }),
+        background: Some(Background::Color(Color {
+            a: DRAG_GHOST_ALPHA,
+            ..c.surface_alt
+        })),
+        border: Border {
+            color: Color {
+                a: DRAG_GHOST_ALPHA,
+                ..c.border
+            },
+            width: 1.0,
+            radius: 6.0.into(),
+        },
+        shadow: iced::Shadow {
+            color: Color {
+                a: 0.18,
+                ..Color::BLACK
+            },
+            offset: iced::Vector::new(0.0, 2.0),
+            blur_radius: 8.0,
+        },
+        ..container::Style::default()
+    }
+}
+
 /// The menu popup's corner radius.
 pub const MENU_POPUP_RADIUS: f32 = 8.0;
 

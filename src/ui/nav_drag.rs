@@ -7,18 +7,37 @@
 //!
 //! All the memory a drag needs (its source, the hovered target, the live drag-copy modifier)
 //! lives in `NavState`, not here: every prop below is recomputed fresh from it each frame, so
-//! this widget carries no state of its own between frames.
+//! this widget carries no state of its own between frames — except the live cursor position
+//! (STORY-075), which the root wrapper tracks in its own widget-tree state so the drag-ghost
+//! preview can follow the pointer every frame without a `Message` round trip, the same way
+//! [`crate::ui::selection_area::SelectionArea`] tracks its own autoscroll speed.
 
-use iced::advanced::widget::{Operation, Tree};
+use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
 use iced::{Element, Event, Length, Point, Rectangle, Size, Vector};
 
 /// How far the pointer must move from its press position before a plain click becomes a drag.
 pub(crate) const DRAG_THRESHOLD: f32 = 4.0;
 
+/// How far the drag-ghost preview sits from the cursor, so it doesn't cover the pointer tip.
+const GHOST_OFFSET: Vector = Vector::new(14.0, 14.0);
+
+/// The root wrapper's own widget-tree state: the live cursor position while a drag is underway,
+/// read fresh on every `CursorMoved` (STORY-075). Every [`NavDragZone`] carries this slot — a
+/// row's is simply never read, since only the root builds a ghost overlay from it.
+#[derive(Default)]
+struct State {
+    cursor_position: Option<Point>,
+}
+
 /// Wraps one nav row (file or folder), or the list's root/blank-area background.
 pub(crate) struct NavDragZone<'a, Message> {
     content: Element<'a, Message>,
+    /// The floating preview shown beside the cursor while dragging (STORY-075): a cheap, empty
+    /// placeholder for a row (which never shows one), or the dragged item's icon-and-name panel
+    /// for the root wrapper. Always present, never `Option`, so `children()`/`diff()` stay the
+    /// same shape every frame regardless of whether a drag is actually underway.
+    ghost: Element<'a, Message>,
     /// `Some` only for a draggable row; `None` for the root wrapper, which is a drop target but
     /// never a drag source.
     on_press_start: Option<Box<dyn Fn(Point) -> Message + 'a>>,
@@ -74,7 +93,7 @@ pub(crate) struct NavDropOutcome<Message> {
     pub(crate) on_drop: Message,
 }
 
-impl<'a, Message: Clone> NavDragZone<'a, Message> {
+impl<'a, Message: Clone + 'a> NavDragZone<'a, Message> {
     /// A draggable nav row: `content` is the row exactly as built today (button, context menu,
     /// selection highlight and all) — this only adds the gesture around it.
     pub(crate) fn row(
@@ -87,6 +106,7 @@ impl<'a, Message: Clone> NavDragZone<'a, Message> {
     ) -> Self {
         Self {
             content: content.into(),
+            ghost: iced::widget::Space::new().into(),
             on_press_start: Some(Box::new(on_press_start)),
             press_origin: press.origin,
             on_drag_start: Some(on_drag_start),
@@ -111,9 +131,11 @@ impl<'a, Message: Clone> NavDragZone<'a, Message> {
         outcome: NavDropOutcome<Message>,
         on_cancel: Message,
         on_leave: Message,
+        ghost: impl Into<Element<'a, Message>>,
     ) -> Self {
         Self {
             content: content.into(),
+            ghost: ghost.into(),
             on_press_start: None,
             press_origin: None,
             on_drag_start: None,
@@ -130,11 +152,17 @@ impl<'a, Message: Clone> NavDragZone<'a, Message> {
 }
 
 impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for NavDragZone<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+    fn state(&self) -> tree::State {
+        tree::State::new(State::default())
+    }
     fn children(&self) -> Vec<Tree> {
-        vec![Tree::new(&self.content)]
+        vec![Tree::new(&self.content), Tree::new(&self.ghost)]
     }
     fn diff(&self, tree: &mut Tree) {
-        tree.diff_children(std::slice::from_ref(&self.content));
+        tree.diff_children(&[self.content.as_widget(), self.ghost.as_widget()]);
     }
     fn size(&self) -> Size<Length> {
         self.content.as_widget().size()
@@ -195,6 +223,12 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for NavDragZon
                 }
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                // Tracked regardless of `self.dragging` so the ghost's position is already
+                // live the instant a drag starts, not stale from before it (STORY-075). Only
+                // the root wrapper (`on_cancel.is_some()`) ever builds a ghost overlay from it.
+                if self.on_cancel.is_some() {
+                    tree.state.downcast_mut::<State>().cursor_position = cursor.position();
+                }
                 if !self.dragging {
                     if let Some(origin) = self.press_origin
                         && let Some(on_drag_start) = &self.on_drag_start
@@ -282,18 +316,88 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for NavDragZon
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
-        self.content.as_widget_mut().overlay(
-            &mut tree.children[0],
+        // `cursor.position_over(bounds)` elsewhere in this widget compares directly against
+        // `layout.bounds()` with no translation applied, so the cursor position already
+        // tracked above is in that same untranslated local frame; overlays render in a flat
+        // layer outside it, so `translation` converts into that frame, the same way the
+        // `Tooltip` widget's own `FollowCursor` overlay does (`iced_widget-0.14.2/src/tooltip.rs`).
+        let cursor_position = tree.state.downcast_ref::<State>().cursor_position;
+        let (content_tree, ghost_tree) = tree.children.split_at_mut(1);
+        let content_overlay = self.content.as_widget_mut().overlay(
+            &mut content_tree[0],
             layout,
             renderer,
             viewport,
             translation,
-        )
+        );
+        let ghost_overlay = (self.on_cancel.is_some() && self.dragging)
+            .then_some(cursor_position)
+            .flatten()
+            .map(|position| {
+                overlay::Element::new(Box::new(DragGhost {
+                    position: position + translation,
+                    ghost: &mut self.ghost,
+                    tree: &mut ghost_tree[0],
+                }))
+            });
+        if content_overlay.is_some() || ghost_overlay.is_some() {
+            Some(
+                overlay::Group::with_children(
+                    content_overlay.into_iter().chain(ghost_overlay).collect(),
+                )
+                .overlay(),
+            )
+        } else {
+            None
+        }
     }
 }
 
 impl<'a, Message: Clone + 'a> From<NavDragZone<'a, Message>> for Element<'a, Message> {
     fn from(zone: NavDragZone<'a, Message>) -> Self {
         Element::new(zone)
+    }
+}
+
+/// Floats [`NavDragZone::ghost`] beside the cursor while a drag is underway (STORY-075), the
+/// root wrapper's own small preview, positioned like the `Tooltip` widget's `FollowCursor`
+/// variant does, offset by [`GHOST_OFFSET`] so it doesn't sit under the pointer tip.
+struct DragGhost<'a, 'b, Message> {
+    position: Point,
+    ghost: &'b mut Element<'a, Message>,
+    tree: &'b mut Tree,
+}
+
+impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
+    for DragGhost<'_, '_, Message>
+{
+    fn layout(&mut self, renderer: &iced::Renderer, _bounds: Size) -> layout::Node {
+        let node = self.ghost.as_widget_mut().layout(
+            self.tree,
+            renderer,
+            &layout::Limits::new(Size::ZERO, Size::INFINITE),
+        );
+        node.translate(Vector::new(
+            self.position.x + GHOST_OFFSET.x,
+            self.position.y + GHOST_OFFSET.y,
+        ))
+    }
+    fn draw(
+        &self,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+    ) {
+        self.ghost.as_widget().draw(
+            self.tree,
+            renderer,
+            theme,
+            style,
+            layout,
+            mouse::Cursor::Unavailable,
+            &Rectangle::with_size(Size::INFINITE),
+        );
     }
 }

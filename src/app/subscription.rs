@@ -6,6 +6,11 @@ use crate::gutter;
 /// One frame of drag auto-scroll, about 60 per second.
 const AUTOSCROLL_FRAME: std::time::Duration = std::time::Duration::from_millis(16);
 
+/// How often to check whether a nav drag's hover-to-expand delay has elapsed (STORY-075).
+/// Coarser than [`AUTOSCROLL_FRAME`] since this only needs to notice a 1.5s threshold, not
+/// render anything smoothly.
+const HOVER_EXPAND_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+
 impl State {
     /// Polls for on-disk changes to whichever document is currently shown,
     /// so edits made in another editor show up without reopening the file.
@@ -104,6 +109,17 @@ impl State {
             iced::Subscription::none()
         };
 
+        let nav_hover_expand = if self
+            .nav
+            .drag
+            .as_ref()
+            .is_some_and(|drag| drag.hover_since.is_some())
+        {
+            iced::time::every(HOVER_EXPAND_POLL).map(|_| Message::NavHoverExpandTick)
+        } else {
+            iced::Subscription::none()
+        };
+
         let window_resize =
             iced::window::resize_events().map(|(_id, size)| Message::WindowResized(size));
 
@@ -143,6 +159,7 @@ impl State {
             sidebar_drag,
             animation,
             autoscroll,
+            nav_hover_expand,
             file_dropped,
             close_requested,
             git_focus_refresh,

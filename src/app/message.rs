@@ -360,6 +360,9 @@ pub(crate) enum Message {
     /// The drag ended with no legal destination under the pointer (released outside the nav, on
     /// a file row, or on an invalid folder), or Escape was pressed mid-drag or mid-press.
     NavDragCancelled,
+    /// A hover-expand poll tick (STORY-075): while a collapsed folder has been the drag's hover
+    /// target long enough, expand it one level so the user can drill in without re-dragging.
+    NavHoverExpandTick,
     /// The live keyboard modifiers changed, tracked so a drag's indicated move/copy action can
     /// flip the instant the drag-copy modifier is pressed or released, without waiting for the
     /// pointer to move (STORY-074).
