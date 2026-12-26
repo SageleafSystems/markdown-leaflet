@@ -1,18 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Lays out a document's parsed Markdown items as a paginated, printable PDF (TASK-023):
-//! body text only, on a fixed light "paper" palette independent of the active on-screen
-//! theme. Walks the same `markdown::Item` tree the preview renders, per decision-1 ("Print
+//! text, images and `mermaid` diagrams, on a fixed light "paper" palette independent of the
+//! active on-screen theme. Walks the same `markdown::Item` tree the preview renders, per decision-1 ("Print
 //! via PDF export + OS handoff"), word-wrapping with the standard-14 fonts' own metrics so
 //! nothing needs to be embedded. Pure: image bytes are passed in already read (`images`), so
-//! this module touches no filesystem (S9) and is cheap to test.
+//! this module touches no filesystem (S9) and is cheap to test. Diagrams are drawn ahead of
+//! layout by [`diagram`], since rendering one is slow enough to belong off the UI thread.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
+use crate::domain::diagrams::{self, DiagramPalette};
+use crate::domain::images::Decoded;
+use crate::domain::raster::{self, RasterError};
 use iced::widget::markdown;
 use iced::widget::markdown::HeadingLevel;
 use printpdf::{
     BuiltinFont, Color, Greyscale, Op, PaintMode, ParsedFont, PdfDocument, PdfFontHandle, PdfPage,
-    PdfSaveOptions, Point, Pt, RawImage, Rect, TextItem, XObjectTransform,
+    PdfSaveOptions, Point, Pt, RawImage, RawImageData, RawImageFormat, Rect, TextItem,
+    XObjectTransform,
 };
 
 /// US Letter, in points (72pt = 1in) — matches `doc-1`'s prototype spec.
@@ -27,6 +33,92 @@ const CODE_SIZE: f32 = 9.5;
 const CODE_LEADING: f32 = 12.5;
 const BLOCK_GAP: f32 = 10.0;
 const LIST_INDENT: f32 = 16.0;
+
+/// Pixels per diagram unit to rasterize at, sharpest first: 3 is about 290 dpi on paper. A
+/// diagram too large for one is tried at the next.
+const DIAGRAM_SCALES: [f32; 4] = [3.0, 2.0, 1.0, 0.5];
+
+/// A `mermaid` fence drawn for paper.
+#[derive(Debug, Clone)]
+pub struct Diagram {
+    width: usize,
+    height: usize,
+    rgb: Vec<u8>,
+    /// Its own width on paper, before fitting it to the page.
+    natural_width: f32,
+}
+
+fn paper_palette() -> DiagramPalette {
+    let color = str::to_string;
+    DiagramPalette {
+        background: color("#ffffff"),
+        primary_color: color("#dbe4f0"),
+        primary_text_color: color("#1b1f27"),
+        primary_border_color: color("#6b7280"),
+        line_color: color("#4b5563"),
+        text_color: color("#1b1f27"),
+        secondary_color: color("#f4dfb4"),
+        tertiary_color: color("#d5ead9"),
+    }
+}
+
+/// Draws `source` (a `mermaid` fence's body) for paper, or `None` if it can't be drawn.
+pub fn diagram(source: &str, fonts: &Arc<fontdb::Database>) -> Option<Diagram> {
+    let svg = diagrams::render(source, &paper_palette()).ok()?;
+    for scale in DIAGRAM_SCALES {
+        match raster::rasterize(&svg, scale, fonts) {
+            Ok(Decoded::Raster {
+                width,
+                height,
+                rgba,
+            }) => {
+                // The SVG may be transparent; blend onto the white page.
+                let rgb = rgba
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .flat_map(|pixel| {
+                        let alpha = u16::from(pixel[3]);
+                        [pixel[0], pixel[1], pixel[2]].map(|channel| {
+                            ((u16::from(channel) * alpha + 255 * (255 - alpha)) / 255) as u8
+                        })
+                    })
+                    .collect();
+                return Some(Diagram {
+                    width: width as usize,
+                    height: height as usize,
+                    rgb,
+                    // 96 "CSS" pixels per inch, as for images.
+                    natural_width: width as f32 / scale * 72.0 / 96.0,
+                });
+            }
+            Err(RasterError::TooLarge) => {}
+            Ok(Decoded::Svg(_)) | Err(RasterError::InvalidSvg(_)) => return None,
+        }
+    }
+    None
+}
+
+/// The size in points to draw a `width` × `height` pixel bitmap at: its natural width, shrunk
+/// as needed to fit both limits, keeping its aspect ratio.
+fn fit(
+    natural_width: f32,
+    width: usize,
+    height: usize,
+    max_width: f32,
+    max_height: f32,
+) -> (f32, f32) {
+    let aspect = height as f32 / width as f32;
+    let shown = natural_width.min(max_width).min(max_height / aspect);
+    (shown, shown * aspect)
+}
+
+/// What the items refer to, already loaded. Absent entries fall back to text.
+#[derive(Default)]
+struct Assets<'a> {
+    images: Option<&'a HashMap<String, Vec<u8>>>,
+    diagrams: Option<&'a HashMap<String, Diagram>>,
+}
 
 /// A rough average advance, as a fraction of point size, used only when a glyph's real width
 /// can't be looked up (an unencoded character, or `get_parsed_font` somehow failing — its own
@@ -299,6 +391,38 @@ impl<'a> Layout<'a> {
         Ok(())
     }
 
+    fn diagram(&mut self, diagram: &Diagram, indent: f32) {
+        let (width, height) = fit(
+            diagram.natural_width,
+            diagram.width,
+            diagram.height,
+            CONTENT_WIDTH - indent,
+            PAGE_HEIGHT - 2.0 * MARGIN,
+        );
+        self.ensure_room(height);
+        let id = self.doc.add_image(&RawImage {
+            pixels: RawImageData::U8(diagram.rgb.clone()),
+            width: diagram.width,
+            height: diagram.height,
+            data_format: RawImageFormat::RGB8,
+            tag: Vec::new(),
+        });
+        let page = self.page();
+        page.ops.push(Op::UseXobject {
+            id,
+            transform: XObjectTransform {
+                translate_x: Some(Pt(MARGIN + indent)),
+                translate_y: Some(Pt(page.cursor_y - height)),
+                rotate: None,
+                scale_x: None,
+                scale_y: None,
+                dpi: Some(diagram.width as f32 * 72.0 / width),
+                no_auto_scale: false,
+            },
+        });
+        page.cursor_y -= height;
+    }
+
     fn finish(self) -> Vec<PdfPage> {
         self.pages
             .into_iter()
@@ -314,13 +438,13 @@ impl<'a> Layout<'a> {
 }
 
 /// Renders one block-level `markdown::Item` (and, for quotes and list bullets, its nested
-/// items) into `layout`. `images` maps a markdown image `url` to its already-read file bytes;
-/// an image missing from it (not on disk, or a remote image never fetched) falls back to its
+/// items) into `layout`. `assets.images` maps a markdown image `url` to its already-read file
+/// bytes; an image missing from it (not on disk, or a remote image never fetched) falls back to its
 /// alt text, matching the preview's own "Image" placeholder.
 fn render_item(
     layout: &mut Layout<'_>,
     metrics: &Metrics,
-    images: &HashMap<String, Vec<u8>>,
+    assets: &Assets<'_>,
     item: &markdown::Item,
     indent: f32,
 ) {
@@ -348,7 +472,14 @@ fn render_item(
             );
             layout.gap(BLOCK_GAP);
         }
-        markdown::Item::CodeBlock { code, .. } => {
+        markdown::Item::CodeBlock { language, code, .. } => {
+            if diagrams::is_mermaid(language.as_deref())
+                && let Some(diagram) = assets.diagrams.and_then(|drawn| drawn.get(code.as_str()))
+            {
+                layout.diagram(diagram, indent);
+                layout.gap(BLOCK_GAP);
+                return;
+            }
             let code_lines: Vec<&str> = code.lines().collect();
             layout.code_background(code_lines.len().max(1));
             for line in &code_lines {
@@ -376,14 +507,14 @@ fn render_item(
                 layout.line(Font::Regular, BODY_SIZE, BODY_LEADING, indent, &prefix);
                 layout.gap(-BODY_LEADING);
                 for nested in items {
-                    render_item(layout, metrics, images, nested, indent + LIST_INDENT);
+                    render_item(layout, metrics, assets, nested, indent + LIST_INDENT);
                 }
             }
             layout.gap(BLOCK_GAP * 0.5);
         }
         markdown::Item::Image { url, alt, .. } => {
             let uri = url.to_string();
-            if let Some(bytes) = images.get(&uri) {
+            if let Some(bytes) = assets.images.and_then(|images| images.get(&uri)) {
                 if layout.image(bytes).is_err() {
                     layout.wrapped_block(
                         metrics,
@@ -409,7 +540,7 @@ fn render_item(
         }
         markdown::Item::Quote(items) => {
             for nested in items {
-                render_item(layout, metrics, images, nested, indent + LIST_INDENT);
+                render_item(layout, metrics, assets, nested, indent + LIST_INDENT);
             }
         }
         markdown::Item::Rule => {
@@ -479,13 +610,23 @@ fn cell_text(item: &markdown::Item) -> String {
 
 /// Renders `items` as a print-ready PDF, returning its bytes. `images` maps a markdown image
 /// `url` to its already-read file bytes (see `render_item`'s doc for the fallback when one is
-/// missing).
-pub fn render(title: &str, items: &[markdown::Item], images: &HashMap<String, Vec<u8>>) -> Vec<u8> {
+/// missing). `diagrams` maps a `mermaid` fence's source to its drawing (see [`diagram`]); a
+/// fence missing from it prints as source.
+pub fn render(
+    title: &str,
+    items: &[markdown::Item],
+    images: &HashMap<String, Vec<u8>>,
+    diagrams: &HashMap<String, Diagram>,
+) -> Vec<u8> {
     let mut doc = PdfDocument::new(title);
     let metrics = Metrics::load();
     let mut layout = Layout::new(&mut doc);
+    let assets = Assets {
+        images: Some(images),
+        diagrams: Some(diagrams),
+    };
     for item in items {
-        render_item(&mut layout, &metrics, images, item, 0.0);
+        render_item(&mut layout, &metrics, &assets, item, 0.0);
     }
     let pages = layout.finish();
     doc.with_pages(pages);
@@ -506,7 +647,7 @@ mod tests {
         let items = items_of(
             "# Title\n\nSome body text that is a little long so it wraps across more than one line of the page.\n\n- one\n- two\n",
         );
-        let bytes = render("Title", &items, &HashMap::new());
+        let bytes = render("Title", &items, &HashMap::new(), &HashMap::new());
         assert!(bytes.starts_with(b"%PDF"), "output should be a PDF");
         assert!(bytes.len() > 200);
     }
@@ -524,7 +665,7 @@ mod tests {
         let metrics = Metrics::load();
         let mut layout = Layout::new(&mut doc);
         for item in &items {
-            render_item(&mut layout, &metrics, &HashMap::new(), item, 0.0);
+            render_item(&mut layout, &metrics, &Assets::default(), item, 0.0);
         }
         assert!(
             layout.pages.len() > 1,
@@ -535,7 +676,7 @@ mod tests {
     #[test]
     fn missing_image_falls_back_to_alt_text_without_failing() {
         let items = items_of("![a missing picture](missing.png)");
-        let bytes = render("Title", &items, &HashMap::new());
+        let bytes = render("Title", &items, &HashMap::new(), &HashMap::new());
         assert!(bytes.starts_with(b"%PDF"));
     }
 
@@ -547,5 +688,77 @@ mod tests {
         let rejoined: String = lines.join(" ");
         assert_eq!(rejoined, text);
         assert!(lines.len() > 1, "80pt is narrower than the whole line");
+    }
+
+    fn fonts() -> Arc<fontdb::Database> {
+        Arc::new(fontdb::Database::new())
+    }
+
+    /// What `markdown` puts on the page: the number of images, and every line of text.
+    fn drawn(markdown: &str) -> (usize, Vec<String>) {
+        let items = items_of(markdown);
+        let diagrams: HashMap<String, Diagram> = diagrams::mermaid_sources(&items)
+            .into_iter()
+            .filter_map(|source| Some((source.to_string(), diagram(source, &fonts())?)))
+            .collect();
+        let images = HashMap::new();
+        let assets = Assets {
+            images: Some(&images),
+            diagrams: Some(&diagrams),
+        };
+        let mut doc = PdfDocument::new("diagram");
+        let mut layout = Layout::new(&mut doc);
+        for item in &items {
+            render_item(&mut layout, &Metrics::load(), &assets, item, 0.0);
+        }
+        let mut drawings = 0;
+        let mut lines = Vec::new();
+        for op in layout.pages.iter().flat_map(|page| &page.ops) {
+            match op {
+                Op::UseXobject { .. } => drawings += 1,
+                Op::ShowText { items } => {
+                    lines.extend(items.iter().filter_map(|item| match item {
+                        TextItem::Text(text) => Some(text.clone()),
+                        _ => None,
+                    }));
+                }
+                _ => {}
+            }
+        }
+        (drawings, lines)
+    }
+
+    #[test]
+    fn a_mermaid_fence_prints_as_a_diagram_wherever_it_is_nested() {
+        let fence = "```mermaid\nflowchart LR\nA --> B\n```\n";
+        assert_eq!(drawn(fence), (1, Vec::new()));
+        let quoted: String = fence.lines().flat_map(|line| ["> ", line, "\n"]).collect();
+        assert_eq!(drawn(&quoted), (1, Vec::new()));
+    }
+
+    #[test]
+    fn a_diagram_that_cannot_be_rendered_prints_as_its_source() {
+        let (drawings, lines) = drawn("```mermaid\nnot a diagram\n```\n");
+        assert_eq!(drawings, 0);
+        assert_eq!(lines, ["not a diagram"]);
+    }
+
+    #[test]
+    fn a_diagram_larger_than_the_page_is_scaled_to_the_content_area() {
+        let (max_width, max_height) = (468.0, 648.0);
+        for (width, height) in [(2000, 100), (100, 2000)] {
+            let (shown_width, shown_height) =
+                fit(width as f32, width, height, max_width, max_height);
+            assert!(shown_width <= max_width && shown_height <= max_height);
+            assert!((shown_width / shown_height - width as f32 / height as f32).abs() < 0.001);
+        }
+        assert_eq!(fit(100.0, 300, 150, max_width, max_height), (100.0, 50.0));
+    }
+
+    #[test]
+    fn a_diagram_is_flattened_onto_white_paper() {
+        let diagram = diagram("flowchart LR\nA --> B", &fonts()).unwrap();
+        assert_eq!(diagram.rgb.len(), diagram.width * diagram.height * 3);
+        assert_eq!(diagram.rgb[..3], [255, 255, 255]);
     }
 }

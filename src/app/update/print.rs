@@ -2,15 +2,17 @@
 //! `File > Print…` (TASK-023, decision-1): renders the current document to a temporary PDF
 //! with `domain::print`, then hands it to the OS through `State::opener` — the same seam
 //! `external_link.rs` uses to open a file externally, so the OS's own viewer supplies the
-//! actual print dialog and printer picker.
+//! actual print dialog and printer picker. `mermaid` fences are drawn off the UI thread first,
+//! and the PDF is written when they come back.
 
 use std::collections::HashMap;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::app::{ErrorNotice, Message, State};
-use crate::domain::{images, print};
+use crate::domain::{diagrams, images, print};
+use crate::ui::fonts;
 use iced::Task;
 
 static NEXT_PRINT_ID: AtomicU64 = AtomicU64::new(0);
@@ -38,6 +40,42 @@ impl State {
         let Some(doc) = self.current_document() else {
             return Task::none();
         };
+        let sources: Vec<String> = diagrams::mermaid_sources(&doc.items)
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        if sources.is_empty() {
+            self.finish_print(&HashMap::new());
+            return Task::none();
+        }
+        let path = doc.path.clone();
+        Task::perform(
+            async move {
+                // A failed task leaves every fence printing as source.
+                tokio::task::spawn_blocking(move || draw_diagrams(sources))
+                    .await
+                    .unwrap_or_default()
+            },
+            move |drawn| Message::PrintDiagramsDrawn(path.clone(), drawn),
+        )
+    }
+
+    /// Prints, unless another document was opened while its diagrams were being drawn.
+    pub(crate) fn print_diagrams_drawn(
+        &mut self,
+        path: &Path,
+        drawn: &HashMap<String, print::Diagram>,
+    ) -> Task<Message> {
+        if self.current_document().is_some_and(|doc| doc.path == path) {
+            self.finish_print(drawn);
+        }
+        Task::none()
+    }
+
+    fn finish_print(&mut self, drawn: &HashMap<String, print::Diagram>) {
+        let Some(doc) = self.current_document() else {
+            return;
+        };
 
         let title = doc.path.file_stem().map_or_else(
             || "Document".to_string(),
@@ -57,7 +95,7 @@ impl State {
             }
         }
 
-        let pdf_bytes = print::render(&title, &doc.items, &resolved_images);
+        let pdf_bytes = print::render(&title, &doc.items, &resolved_images, drawn);
         let destination = match save_print_pdf(&title, &pdf_bytes) {
             Ok(destination) => destination,
             Err(error) => {
@@ -65,7 +103,7 @@ impl State {
                     format!("Couldn't prepare “{title}” for printing: {error}"),
                     None,
                 ));
-                return Task::none();
+                return;
             }
         };
         if let Err(error) = self.opener.open_link(&destination.to_string_lossy()) {
@@ -74,8 +112,17 @@ impl State {
                 None,
             ));
         }
-        Task::none()
     }
+}
+
+fn draw_diagrams(sources: Vec<String>) -> HashMap<String, print::Diagram> {
+    sources
+        .into_iter()
+        .filter_map(|source| {
+            let drawn = print::diagram(&source, &fonts::DIAGRAM_FONTS)?;
+            Some((source, drawn))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -137,6 +184,33 @@ mod tests {
             assert!(std::fs::read(path).unwrap().starts_with(b"%PDF"));
             let _ = std::fs::remove_dir_all(path.parent().unwrap());
         }
+    }
+
+    #[test]
+    fn a_document_with_diagrams_prints_once_they_are_drawn() {
+        let (mut state, dir) = state_with_document();
+        let path = dir.join("a.md");
+        std::fs::write(&path, "```mermaid\nflowchart LR\nA --> B\n```\n").unwrap();
+        let Mode::Folder { selected, .. } = &mut state.mode else {
+            unreachable!()
+        };
+        *selected = Document::open(path.clone()).ok();
+        let opener = RecordingOpener::default();
+        state.opener = Box::new(opener.clone());
+
+        let _ = state.print_current_document();
+        assert!(opener.calls().is_empty());
+
+        let drawn = draw_diagrams(vec!["flowchart LR\nA --> B\n".to_string()]);
+        let _ = state.print_diagrams_drawn(&dir.join("other.md"), &drawn);
+        assert!(opener.calls().is_empty(), "stale result must not print");
+
+        let _ = state.print_diagrams_drawn(&path, &drawn);
+        let calls = opener.calls();
+        let [OpenerCall::Link(pdf)] = calls.as_slice() else {
+            panic!("expected one Link call, got {calls:?}");
+        };
+        let _ = std::fs::remove_dir_all(Path::new(pdf).parent().unwrap());
     }
 
     #[test]

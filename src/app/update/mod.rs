@@ -126,6 +126,7 @@ impl State {
             Message::ReloadImage(..) => self.update_images(message),
             Message::ReloadAllImages => self.update_images(message),
             Message::ImagePreviewLoaded(..) => self.update_images(message),
+            Message::PrintDiagramsDrawn(path, drawn) => self.print_diagrams_drawn(&path, &drawn),
             Message::DiagramRendered(..) => self.update_diagrams(message),
             Message::ToggleDiagramSource(..) => self.update_diagrams(message),
             Message::CopyDiagramSource(..) => self.update_diagrams(message),
