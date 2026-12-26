@@ -110,11 +110,8 @@ impl State {
                 .map_or_else(String::new, crate::app::SaveStatus::label),
             // Edit mode's own status (issue #84 §7.2), once there's no save feedback to show
             // instead: whether the viewport shows the editor and whether its buffer is dirty.
-            _ if self.editing || self.edit.is_some() => {
-                let dirty = self
-                    .edit
-                    .as_ref()
-                    .is_some_and(crate::domain::edit::EditSession::is_dirty);
+            _ if self.editing || self.has_unsaved_edit() => {
+                let dirty = self.has_unsaved_edit();
                 if self.editing {
                     // Named explicitly, not just implied by the toolbar icons, since the
                     // footer is the one place every reader's eye already goes to for status.
@@ -135,10 +132,10 @@ impl State {
                         "Editing"
                     };
                     format!("{label} — {save} to save, {exit} to exit")
-                } else if dirty {
-                    "Preview · Unsaved".to_string()
+                } else if self.showing_editor() {
+                    "Source · Unsaved".to_string()
                 } else {
-                    "Preview".to_string()
+                    "Preview · Unsaved".to_string()
                 }
             }
             _ if self.nav.opening.is_some() => {

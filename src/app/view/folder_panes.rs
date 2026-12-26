@@ -580,7 +580,13 @@ impl State {
     /// follow it otherwise (STORY-072.06's spike). The gutter's row heights are measured with
     /// `ui::source_gutter`, a throwaway `Paragraph` per line built from the same font, size,
     /// line height and width the editor itself wraps at, so the two agree exactly.
-    fn source_editor(&self, measure: f32, plain: bool) -> Element<'_, Message> {
+    fn source_editor<'a>(
+        &'a self,
+        measure: f32,
+        plain: bool,
+        // Marked when the Find bar is closed: the folder search's content query.
+        highlight: &str,
+    ) -> Element<'a, Message> {
         let Some(edit) = &self.edit else {
             return Space::new().into();
         };
@@ -597,9 +603,9 @@ impl State {
             query: if self.find.visible {
                 self.find.query.clone()
             } else {
-                String::new()
+                highlight.to_string()
             },
-            active: self.active_match(),
+            active: self.active_match().filter(|_| self.find.visible),
             font,
             match_color: colors.accent,
             active_color: colors.warning,
@@ -625,12 +631,27 @@ impl State {
             .line_height(line_height)
             .highlight_with::<SourceHighlighter>(highlighting, |format, _theme| *format)
             .height(Length::Shrink)
-            // The outer container carries all the padding now (matching View Source's own
-            // structure), so this must be zero: `text_editor` defaults to `Padding::new(5.0)`,
+            // The outer container carries all the padding, so this must be zero: `text_editor` defaults to `Padding::new(5.0)`,
             // which would otherwise narrow its wrap width below what the gutter measures.
             .padding(0)
             .style(move |theme, status| theme::source_editor(appearance)(theme, status))
             .on_action(Message::EditorAction);
+        // A focused editor claims every key it binds. Read-only, it must leave `E`, the
+        // arrows and the rest to the app.
+        let editor = if self.editing {
+            editor
+        } else {
+            editor.key_binding(|press| {
+                text_editor::Binding::from_key_press(press).filter(|binding| {
+                    matches!(
+                        binding,
+                        text_editor::Binding::Copy
+                            | text_editor::Binding::SelectAll
+                            | text_editor::Binding::Select(_)
+                    )
+                })
+            })
+        };
         let body: Element<'_, Message> = match gutter_width {
             Some(gutter_width) => {
                 let number_width = heights.len().max(1).to_string().len();
@@ -664,7 +685,7 @@ impl State {
         .on_scroll(Message::PreviewScrolled)
         .width(Fill)
         .height(Fill);
-        // Same drag-past-the-edge auto-scroll as View Source's own `scrollable` (AC #3):
+        // Drag-past-the-edge auto-scroll, as over the preview:
         // `SelectionArea` only needs raw mouse events over this frame, so it does not care
         // that the editor keeps its own selection internally rather than through
         // `domain::selection::Selection` — `editor_action` sets `self.selecting` the same way
@@ -678,9 +699,38 @@ impl State {
             Message::SelectionEnded,
             Message::SelectionAutoScroll,
         );
-        column![self.markdown_toolbar(), scrolled]
-            .height(Fill)
-            .into()
+        let bar = if self.editing {
+            self.markdown_toolbar()
+        } else {
+            self.read_only_strip()
+        };
+        // Wrapped in both states: a change of shape would reset the scroll position.
+        let scrolled = ContextArea::new(scrolled, |at| {
+            Message::OpenContextMenu(ContextTarget::Preview, at)
+        });
+        column![bar, scrolled].height(Fill).into()
+    }
+
+    /// Stands where the toolbar does while read-only, at the same height, so that starting to
+    /// edit moves no text.
+    fn read_only_strip(&self) -> Element<'_, Message> {
+        let key = crate::domain::keymap::label_for(
+            crate::domain::keymap::Command::StartEdit,
+            cfg!(target_os = "macos"),
+        )
+        .unwrap_or_default();
+        let color = theme::colors(self.appearance).text_muted;
+        row![
+            button(
+                text(format!("Read-only · {key} to edit"))
+                    .size(chrome_size(12.0))
+                    .color(color)
+            )
+            .padding([spacing::HALF, spacing::UNIT])
+            .style(button::text)
+        ]
+        .padding([spacing::HALF, PREVIEW_INSET])
+        .into()
     }
 
     /// The formatting toolbar above the editor (issue #84 follow-up): plain text buttons, since
@@ -874,8 +924,8 @@ impl State {
                 // instead of leaving a gap. The text inset lives in the scrolled content (see
                 // `render_markdown`).
                 let highlight = self.content_highlight(&doc.path, query);
-                preview = preview.push(if self.editing && self.edit.is_some() {
-                    self.source_editor(text_measure, doc.kind == DocumentKind::Text)
+                preview = preview.push(if self.showing_editor() && self.edit.is_some() {
+                    self.source_editor(text_measure, doc.kind == DocumentKind::Text, highlight)
                 } else {
                     match self.document_view {
                         DocumentView::Preview if doc.kind == DocumentKind::Plugin => {
@@ -923,21 +973,8 @@ impl State {
                             );
                             self.with_minimap(scroller)
                         }
-                        // The minimap's blocks are measured from the rendered preview, so it
-                        // stays hidden over raw source (see the issue #71 design note).
-                        DocumentView::Source => crate::ui::source_view::render_source(
-                            &doc.raw,
-                            self.appearance,
-                            &self.find,
-                            highlight,
-                            self.selection,
-                            drag,
-                            crate::ui::source_view::SourceSetting {
-                                measure: text_measure,
-                                plain: doc.kind == DocumentKind::Text,
-                                zoom: self.zoom,
-                            },
-                        ),
+                        // Shown by `source_editor` above.
+                        DocumentView::Source => Space::new().into(),
                     }
                 });
                 let alpha = self.edit_border.value();

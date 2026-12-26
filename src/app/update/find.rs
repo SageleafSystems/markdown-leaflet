@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Find in document.
 
-use crate::app::{DocumentView, Message, State};
+use crate::app::{Message, State};
 use crate::domain::find;
 use crate::ui::find_viewer::FindViewer;
 use crate::ui::locate_heading::{DOC_SCROLL, LocateHeading};
@@ -50,37 +50,26 @@ impl State {
             return;
         }
         let mut matches = Vec::new();
-        if let Some(edit) = self.edit.as_ref().filter(|_| self.editing) {
+        if let Some(edit) = self.edit.as_ref().filter(|_| self.showing_editor()) {
             for (index, line) in edit.content.lines().enumerate() {
                 let count = find::match_ranges(&line.text, &self.find.query).len();
                 matches.extend(std::iter::repeat_n(index, count));
             }
         } else if let Some(doc) = self.current_document() {
-            match self.document_view {
-                DocumentView::Preview => {
-                    let settings = markdown::Settings::with_style(markdown::Style::from_palette(
-                        theme::palette(self.appearance),
-                    ));
-                    for (index, item) in doc.items.iter().enumerate() {
-                        let viewer = FindViewer::new(
-                            &self.find.query,
-                            None,
-                            self.appearance,
-                            index,
-                            None,
-                            Drag::default(),
-                        );
-                        let _: Element<'_, Message> =
-                            markdown::view_with([item], settings, &viewer);
-                        matches.extend(std::iter::repeat_n(index, viewer.count()));
-                    }
-                }
-                DocumentView::Source => {
-                    for (index, line) in doc.raw.lines().enumerate() {
-                        let count = find::match_ranges(line, &self.find.query).len();
-                        matches.extend(std::iter::repeat_n(index, count));
-                    }
-                }
+            let settings = markdown::Settings::with_style(markdown::Style::from_palette(
+                theme::palette(self.appearance),
+            ));
+            for (index, item) in doc.items.iter().enumerate() {
+                let viewer = FindViewer::new(
+                    &self.find.query,
+                    None,
+                    self.appearance,
+                    index,
+                    None,
+                    Drag::default(),
+                );
+                let _: Element<'_, Message> = markdown::view_with([item], settings, &viewer);
+                matches.extend(std::iter::repeat_n(index, viewer.count()));
             }
         }
         self.find.matches = matches;
@@ -131,7 +120,7 @@ impl State {
     }
 
     pub(crate) fn locate_find(&mut self) -> Task<Message> {
-        if self.editing {
+        if self.showing_editor() {
             self.select_match_in_editor();
             return self.follow_caret();
         }
@@ -160,6 +149,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::DocumentView;
     use iced::widget::text_editor::{Action, Edit};
 
     /// Editing a file holding `one two\ntwo`, with an unsaved "two " typed at the start.

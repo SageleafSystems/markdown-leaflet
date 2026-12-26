@@ -293,7 +293,7 @@ impl State {
                 }
             }
             Command::SelectAll => {
-                if self.leaves.is_empty() {
+                if self.leaves.is_empty() && !self.showing_editor() {
                     Task::none()
                 } else {
                     self.update(Message::SelectAll)

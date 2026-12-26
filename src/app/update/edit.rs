@@ -71,6 +71,7 @@ impl State {
         if self.current_document().is_none() {
             return Task::none();
         }
+        self.sync_source_session();
         if self.edit.is_none() {
             let Mode::Folder {
                 selected: Some(doc),
@@ -123,13 +124,14 @@ impl State {
 
     fn editor_action(&mut self, action: Action) -> Task<Message> {
         // The editor keeps widget focus behind a dialog, so drop what it reports.
-        if !self.editing || self.menus.dialog.is_some() {
+        let read_only = !self.editing && action.is_edit();
+        if !self.showing_editor() || read_only || self.menus.dialog.is_some() {
             return Task::none();
         }
         // `text_editor` reports a press or a drag through here, same as `SelectableText`
-        // reports one through `Message::Selection{Started,Extended}` for View Source, but
+        // reports one through `Message::Selection{Started,Extended}` for the preview, but
         // never a release (`iced_widget::text_editor`'s own `Update::Release` publishes
-        // nothing): `SelectionArea`, wrapping the editor the same way it wraps View Source's
+        // nothing): `SelectionArea`, wrapping the editor the same way it wraps the preview's
         // `scrollable`, watches every raw button-release itself and clears this regardless.
         if matches!(action, Action::Click(_) | Action::Drag(_)) {
             self.selecting = true;
@@ -314,6 +316,7 @@ impl State {
             Some(action) if self.edit.as_ref().is_none_or(|edit| !edit.is_dirty()) => {
                 self.edit = None;
                 self.editing = false;
+                self.refresh_selection();
                 self.refresh_find();
                 self.start_edit_border_animation(0.0);
                 self.close_dialog().chain(self.replay(action))
@@ -343,6 +346,7 @@ impl State {
     fn confirm_discard_edit(&mut self) -> Task<Message> {
         self.edit = None;
         self.editing = false;
+        self.refresh_selection();
         self.refresh_find();
         self.start_edit_border_animation(0.0);
         let action = self.nav.pending_discard.take();
@@ -860,5 +864,104 @@ mod tests {
             caret_scroll_target(&heights, 1, 16.0, 100.0, 10.0, 1000.0),
             Some(36.0)
         );
+    }
+}
+
+#[cfg(test)]
+mod read_only_tests {
+    use crate::app::{DocumentView, Message, Mode, State};
+    use crate::domain::document::Document;
+    use iced::widget::text_editor::{Action, Edit};
+    use std::sync::Arc;
+
+    fn viewing_source(markdown: &str) -> (State, crate::testutil::ScratchDir) {
+        let dir = crate::testutil::scratch_dir("read-only-source");
+        let path = dir.join("a.md");
+        std::fs::write(&path, markdown).unwrap();
+        let mut state = State::blank();
+        state.mode = Mode::Folder {
+            root: dir.to_path_buf(),
+            files: vec![path.clone()],
+            query: String::new(),
+            selected: Document::open(path).ok(),
+        };
+        state.toggle_document_view();
+        (state, dir)
+    }
+
+    fn text(state: &State) -> String {
+        state.edit.as_ref().unwrap().text()
+    }
+
+    fn act(state: &mut State, action: Action) {
+        let _ = state.update(Message::EditorAction(action));
+    }
+
+    #[test]
+    fn typing_paste_and_cut_change_nothing() {
+        let (mut state, _dir) = viewing_source("one two\n");
+        let _ = state.update(Message::SelectAll);
+        for edit in [
+            Edit::Insert('x'),
+            Edit::Paste(Arc::new("pasted".to_string())),
+            Edit::Delete,
+            Edit::Enter,
+        ] {
+            act(&mut state, Action::Edit(edit));
+        }
+        assert_eq!(text(&state), "one two\n");
+        assert!(!state.has_unsaved_edit());
+    }
+
+    #[test]
+    fn select_all_and_copy_read_the_buffer() {
+        let (mut state, _dir) = viewing_source("one\n\ntwo");
+        let _ = state.update(Message::SelectAll);
+        assert_eq!(state.selected_text().as_deref(), Some("one\n\ntwo"));
+    }
+
+    #[test]
+    fn editing_starts_on_the_same_buffer_and_keeps_the_selection() {
+        let (mut state, _dir) = viewing_source("one");
+        let _ = state.update(Message::SelectAll);
+        let _ = state.update(Message::StartEdit);
+        assert!(state.editing);
+        assert_eq!(state.selected_text().as_deref(), Some("one"));
+    }
+
+    #[test]
+    fn unsaved_changes_show_in_source_after_leaving_the_editor() {
+        let (mut state, _dir) = viewing_source("one");
+        state.toggle_document_view();
+        let _ = state.update(Message::StartEdit);
+        act(&mut state, Action::Edit(Edit::Insert('!')));
+        state.editing = false;
+        state.toggle_document_view();
+        assert!(state.document_view == DocumentView::Source);
+        assert_eq!(text(&state), "!one");
+    }
+
+    #[test]
+    fn find_counts_every_match() {
+        let (mut state, _dir) = viewing_source("two two\ntwo");
+        let _ = state.update(Message::FindChanged("two".into()));
+        assert_eq!(state.find.matches, [0, 0, 1]);
+        assert_eq!(state.selected_text().as_deref(), Some("two"));
+    }
+
+    #[test]
+    fn a_clean_buffer_follows_a_change_made_to_the_document() {
+        let (mut state, _dir) = viewing_source("old");
+        state.toggle_document_view();
+        let Mode::Folder {
+            selected: Some(doc),
+            ..
+        } = &mut state.mode
+        else {
+            unreachable!()
+        };
+        doc.raw = "new".to_string();
+        let _ = state.update(Message::StartEdit);
+        assert_eq!(text(&state), "new");
     }
 }

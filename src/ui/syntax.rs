@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Shared syntax-highlighting plumbing over `iced::highlighter` (syntect via two-face).
 //!
-//! Two callers share this: `ui::find_viewer::FindViewer::code_block`, which replaces the
-//! Markdown widget's own built-in code-block highlighting — fixed to a single dark theme
-//! regardless of the app's appearance — with a theme matched to it; and `ui::source_view`,
-//! which colors the raw Markdown source itself the same way, using `two-face`'s bundled
-//! Markdown grammar (token `"md"`) instead of a code fence's language.
+//! `ui::find_viewer::FindViewer::code_block` uses this to replace the Markdown widget's own
+//! built-in code-block highlighting — fixed to a single dark theme regardless of the app's
+//! appearance — with a theme matched to it. The source editor takes the same theme.
 
 use crate::domain::find;
 use crate::ui::theme::{self, Appearance};
@@ -73,10 +71,8 @@ pub(crate) fn highlight_lines<'a>(
 /// matches found on earlier lines and is advanced by this line's own, mirroring how
 /// `ui::find_viewer::FindViewer::count` accumulates matches across a document's leaves.
 ///
-/// Shared by `FindViewer::sliced` (parsed Markdown spans, and this module's syntax-highlighted
-/// code-block lines) and `ui::source_view` (this module's syntax-highlighted Markdown-source
-/// lines) — the two colorizations in issue #74 need the exact same overlay, just starting from
-/// different "source" spans.
+/// Used by `FindViewer::sliced`, for parsed Markdown spans and this module's syntax-highlighted
+/// code-block lines alike.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn slice(
     styled: Vec<Span<'static, Uri>>,

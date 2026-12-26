@@ -190,8 +190,7 @@ impl<'a> FindViewer<'a> {
     }
 
     /// Slices `styled` (spans whose concatenated text is `visible`) at find-match and selection
-    /// boundaries; see `ui::syntax::slice`, which does the actual work and is shared with
-    /// `ui::source_view`. Used by `spans`, above, for parsed Markdown spans, and `code_block`,
+    /// boundaries; see `ui::syntax::slice`, which does the actual work. Used by `spans`, above, for parsed Markdown spans, and `code_block`,
     /// below, for syntax-highlighted code-block lines, whose "source" spans carry a language's
     /// colors instead of a Markdown style's.
     fn sliced(

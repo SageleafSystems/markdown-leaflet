@@ -66,10 +66,12 @@ impl State {
                         };
                         diagram_entries(diagram_menu, handle)
                     }
+                    // The one surface serves View Source and Edit; only the former has a menu.
+                    (ContextTarget::Preview, None, None) if self.editing => return Task::none(),
                     (ContextTarget::Preview, None, None) => preview_entries(
                         link,
                         self.selected_text().is_some(),
-                        !self.leaves.is_empty(),
+                        !self.leaves.is_empty() || self.showing_editor(),
                         self.current_document().map(|doc| doc.path.clone()),
                         self.config.preview.load_remote_images,
                     ),

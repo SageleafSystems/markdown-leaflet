@@ -365,7 +365,11 @@ impl State {
         // Also skipped while an edit session is open (issue #84): an external change must never
         // silently clobber an open buffer, dirty or not — reloading a clean-but-open session
         // would still reset its undo history and cursor out from under the reader.
-        if self.nav.reload_in_flight || self.nav.write_in_flight || self.edit.is_some() {
+        if self.nav.reload_in_flight
+            || self.nav.write_in_flight
+            || self.editing
+            || self.has_unsaved_edit()
+        {
             return Task::none();
         }
         let Mode::Folder {
