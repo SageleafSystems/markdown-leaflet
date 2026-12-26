@@ -68,7 +68,8 @@
 </head>
 <body>
 <h1>File nav git status — mock (STORY-077)</h1>
-<p>Left slot = staged, right slot = unstaged. Click folders to open or close, click files to select, hover a gutter for its wording.</p>
+<p>Left slot = staged, right slot = unstaged. Click folders to open or close, click files to select, hover a gutter for its wording. Click a staged (green) row, e.g. <code>install.md</code> or <code>quickstart.md</code>, to confirm its icon stays legible next to the selection fill — the gutter sits outside the row's highlight, so it never sits on top of the accent color.</p>
+<p><em>Not shown: AC12 (a folder rollup ignores file types the nav doesn't list, and excluded paths) is a logic rule with nothing distinct to draw — verified in the real implementation, not here.</em></p>
 
 <div class="controls">
   <label>Sidebar width <input id="width" type="range" min="180" max="420" value="260"> <span id="widthValue">260</span>px</label>
