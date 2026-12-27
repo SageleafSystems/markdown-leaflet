@@ -28,6 +28,9 @@ pub enum MenuAction {
     ToggleFrontmatter,
     ToggleLineNumbers,
     ToggleSourceView,
+    /// Toggles the preview pane's read-only Diff view (STORY-078), toolbar-only in v1 -- no
+    /// keyboard shortcut or native-menu entry.
+    ToggleDiffView,
     Appearance(AppearanceChoice),
     PreviewFont(FontChoice),
     ReloadTheme,
@@ -61,6 +64,7 @@ impl std::fmt::Display for MenuAction {
             Self::ToggleFrontmatter => "Show Frontmatter",
             Self::ToggleLineNumbers => "Show Line Numbers",
             Self::ToggleSourceView => "View Source",
+            Self::ToggleDiffView => "View Diff",
             Self::Appearance(AppearanceChoice::System) => "Appearance: System",
             Self::Appearance(AppearanceChoice::Light) => "Appearance: Light",
             Self::Appearance(AppearanceChoice::Dark) => "Appearance: Dark",

@@ -106,6 +106,11 @@ pub const IMAGE: &str = r#"<rect x="3" y="4" width="18" height="16" rx="2.5"/><c
 /// Angle brackets, for Copy Markdown Source.
 pub const CODE: &str = r#"<polyline points="8 7 3 12 8 17"/><polyline points="16 7 21 12 16 17"/>"#;
 
+/// A split rectangle with a center divider and a short mark on each half, for the toolbar's Diff
+/// toggle (STORY-078) -- same "panel + divider" shape as [`SIDEBAR`], read as "compare" rather
+/// than a plain page.
+pub const DIFF: &str = r#"<rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="12" y1="4" x2="12" y2="20"/><line x1="6.3" y1="9" x2="9" y2="9"/><line x1="15" y1="15" x2="17.7" y2="15"/>"#;
+
 /// Two curved arrows chasing each other, for Reload Image / Reload All Images.
 pub const REFRESH: &str = r#"<path d="M4 12a8 8 0 0 1 14-5.2L20 9"/><polyline points="20 4 20 9 15 9"/><path d="M20 12a8 8 0 0 1-14 5.2L4 15"/><polyline points="4 20 4 15 9 15"/>"#;
 

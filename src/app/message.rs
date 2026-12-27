@@ -497,6 +497,11 @@ pub(crate) enum Message {
         PathBuf,
         Result<Option<Box<crate::domain::git::GitWorkspaceStatus>>, String>,
     ),
+    /// Starts `domain::git::diff` for the open document, off the UI thread (STORY-078).
+    RefreshDiffView,
+    /// `domain::git::diff`'s result for the path it was asked about -- discarded if that path
+    /// is no longer the open document's, same staleness rule as `GitStatusLoaded`'s root.
+    DiffLoaded(PathBuf, Result<String, String>),
     CopyGitBranchName,
     /// Opens the workspace root in a terminal (`Opener::open_in_terminal`).
     OpenGitTerminal,

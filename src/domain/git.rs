@@ -276,6 +276,34 @@ pub fn commit(repo_root: &Path, message: &str) -> Result<GitWorkspaceStatus, Git
     })
 }
 
+/// A unified diff of `path`'s on-disk content against `HEAD` (STORY-078's preview-pane Diff
+/// view): `git diff --no-color -U3 HEAD -- <path>`, 3 lines of context per hunk, matching `git
+/// diff`'s own default. Empty (not an error) for a clean file, and for a purely untracked one --
+/// `git diff HEAD` only ever considers paths that exist in `HEAD` or the index, so a path with
+/// neither has nothing to compare against; the caller renders that case as the whole file being
+/// added instead (`domain::diff::lines_for`), using content it already has in memory rather than
+/// a second read here.
+pub fn diff(repo_root: &Path, path: &Path) -> Result<String, GitError> {
+    let output = run(
+        repo_root,
+        &[
+            "diff",
+            "--no-color",
+            "-U3",
+            "HEAD",
+            "--",
+            &path.to_string_lossy(),
+        ],
+    )?;
+    if !output.status.success() {
+        return Err(GitError::CommandFailed {
+            command: "diff",
+            detail: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+        });
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
 /// Runs a network write operation (fetch/pull/push): success is `Ok(())`, failure is classified
 /// from `git`'s output via [`GitWriteError::classify`].
 fn run_write(repo_root: &Path, command: &'static str, args: &[&str]) -> Result<(), GitWriteError> {
@@ -973,5 +1001,37 @@ mod tests {
             commit(repo.path(), "nothing to commit"),
             Err(GitError::CommandFailed { .. })
         ));
+    }
+
+    #[test]
+    fn diff_of_a_clean_file_is_empty() {
+        let repo = Repo::init();
+        repo.commit("a.md", "hello\n");
+        assert_eq!(diff(repo.path(), &repo.path().join("a.md")).unwrap(), "");
+    }
+
+    #[test]
+    fn diff_of_a_modified_file_contains_a_hunk_header_and_both_sides() {
+        let repo = Repo::init();
+        repo.commit("a.md", "one\ntwo\nthree\n");
+        fs::write(repo.path().join("a.md"), "one\nTWO\nthree\n").unwrap();
+
+        let text = diff(repo.path(), &repo.path().join("a.md")).unwrap();
+
+        assert!(text.contains("@@"), "no hunk header in: {text}");
+        assert!(text.contains("-two"));
+        assert!(text.contains("+TWO"));
+    }
+
+    #[test]
+    fn diff_of_an_untracked_path_is_empty_not_an_error() {
+        let repo = Repo::init();
+        repo.commit("a.md", "hello\n");
+        fs::write(repo.path().join("untracked.md"), "new\n").unwrap();
+
+        assert_eq!(
+            diff(repo.path(), &repo.path().join("untracked.md")).unwrap(),
+            ""
+        );
     }
 }
