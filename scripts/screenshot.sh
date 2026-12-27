@@ -3,6 +3,13 @@
 #
 # usage: scripts/screenshot.sh [out.png] [wait_secs]
 # LEAFLET_ARGS: extra app arguments, shell-quoted.
+# LEAFLET_WORKSPACE: a host folder to open as the workspace (e.g. a repo from
+#   scripts/demo-git-status.sh). On Linux this is mounted read-write into the
+#   container at /workspace (git needs to write into .git/index on `git add`
+#   etc., so a demo repo you want to keep poking at should be read-write);
+#   its path replaces any literal "/workspace" in LEAFLET_ARGS, or is appended
+#   as the final argument when LEAFLET_ARGS has none. On macOS it is used as
+#   given, no container involved.
 #
 # Linux: headless Sway compositor inside a Podman container, captured with grim.
 # A nested headless compositor run directly on the host can disrupt the real
@@ -25,12 +32,26 @@ wait_secs="${2:-2}"
 
 capture_linux() {
   local image=markdown-leaflet-screenshot
+  local -a mount_args=()
+  local app_args="${LEAFLET_ARGS:-}"
+
+  if [[ -n "${LEAFLET_WORKSPACE:-}" ]]; then
+    mount_args+=(-v "$(readlink -f -- "$LEAFLET_WORKSPACE"):/workspace:Z")
+    if [[ "$app_args" == *"/workspace"* ]]; then
+      : # already references the mount point
+    elif [[ -z "$app_args" ]]; then
+      app_args="/workspace"
+    else
+      app_args="$app_args /workspace"
+    fi
+  fi
 
   podman build -q -t "$image" -f scripts/screenshot.containerfile scripts >&2
 
   podman run --rm --cap-add=sys_nice \
     -v "$PWD/target/debug/$binary:/work/$binary:ro,Z" \
     -v "$(dirname -- "$out_abs"):/out:Z" \
+    "${mount_args[@]}" \
     "$image" \
     bash -c '
       set -euo pipefail
@@ -41,7 +62,7 @@ capture_linux() {
         [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]] && break
         sleep 0.1
       done
-      "./'"$binary"'" '"${LEAFLET_ARGS:-}"' &
+      "./'"$binary"'" '"$app_args"' &
       app_pid=$!
       sleep '"$wait_secs"'
       grim "/out/'"$(basename -- "$out_abs")"'"
@@ -74,6 +95,9 @@ capture_macos() {
 
   # Same quoting rules as the Linux path, which splices into a shell command.
   eval "args=(${LEAFLET_ARGS:-})"
+  if [[ -n "${LEAFLET_WORKSPACE:-}" ]]; then
+    args+=("$LEAFLET_WORKSPACE")
+  fi
 
   # Globals: the EXIT trap outlives this function.
   app_pid=""

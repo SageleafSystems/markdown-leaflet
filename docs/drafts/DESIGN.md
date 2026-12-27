@@ -30,6 +30,10 @@ colors:
   folder-icon-light: "#B45309"
   utility-icon-dark: "#A6FF00"
   utility-icon-light: "#2F9E58"
+  git-staged-dark: "#4CCD6A"
+  git-staged-light: "#1A7F37"
+  git-unstaged-dark: "#FF6B6B"
+  git-unstaged-light: "#D92D20"
   menu-popup-alpha: 0.96
   menu-chip-border-lighten: 0.26
 typography:
@@ -130,6 +134,7 @@ Each theme has a neutral ramp and semantic roles. The config file can override a
 - **Text Muted:** `#6B7280` Light / `#ABABAB` Dark.
 - **On Accent:** white in Light and charcoal in Dark.
 - **File, folder, and utility icons:** distinct semantic roles. See `src/ui/theme.rs` for exact values.
+- **Git staged / unstaged:** `#1A7F37` / `#D92D20` Light, `#4CCD6A` / `#FF6B6B` Dark. Drives the file nav's per-file and per-folder git-status gutter (STORY-077); its own roles, not `accent`, so recoloring the accent never changes what "staged" and "unstaged" mean.
 
 ### Named Rules
 **On Accent Rule.** Selected rows use the `on-accent` foreground configured for the active theme.

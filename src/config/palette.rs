@@ -67,7 +67,9 @@ palette_roles!(
     resize,
     file_icon,
     folder_icon,
-    utility_icon
+    utility_icon,
+    git_staged,
+    git_unstaged
 );
 
 /// Validated overrides for every built-in palette.

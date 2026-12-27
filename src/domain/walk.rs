@@ -85,6 +85,24 @@ impl ScanRules {
     }
 }
 
+/// Whether a scan under `rules` would show `path` (`root`-relative, existing on disk or not):
+/// every folder between `root` and `path` passes `ignores`, and the leaf itself passes `lists`
+/// (STORY-077's folder-rollup gate, AC12). Takes a path that may no longer exist -- a file git
+/// reports as deleted still has a kind the rules would have listed, even though the real scan
+/// that built the nav's current file list never saw it.
+pub fn is_listed(root: &Path, path: &Path, rules: &ScanRules) -> bool {
+    let Ok(relative) = path.strip_prefix(root) else {
+        return false;
+    };
+    for component in relative.components() {
+        let name = component.as_os_str().to_string_lossy();
+        if rules.ignores(&name) {
+            return false;
+        }
+    }
+    rules.lists(path)
+}
+
 pub const MARKDOWN_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mdx"];
 
 /// Plain-text extensions listed when the "Show Text Files" setting is on (issue #79).
@@ -207,6 +225,50 @@ mod tests {
         std::fs::write(root.join("docs/guide.md"), "# guide").unwrap();
         std::fs::write(root.join("node_modules/readme.md"), "# readme").unwrap();
         root
+    }
+
+    #[test]
+    fn is_listed_accepts_a_markdown_file_whose_path_does_not_exist_on_disk() {
+        let root = Path::new("/notes");
+        let rules = ScanRules::default();
+        // A deleted file still has a kind the rules would have listed (STORY-077's folder
+        // rollup for a path with no row to read it from).
+        assert!(is_listed(root, &root.join("a/gone.md"), &rules));
+    }
+
+    #[test]
+    fn is_listed_rejects_a_type_the_rules_do_not_list() {
+        let root = Path::new("/notes");
+        let rules = ScanRules::default();
+        assert!(!is_listed(root, &root.join("a/source.rs"), &rules));
+        assert!(!is_listed(root, &root.join("a/notes.txt"), &rules));
+        assert!(is_listed(
+            root,
+            &root.join("a/notes.txt"),
+            &rules.with_text(true)
+        ));
+    }
+
+    #[test]
+    fn is_listed_rejects_a_path_under_an_excluded_ancestor_folder() {
+        let root = Path::new("/notes");
+        let rules = ScanRules::default().with_exclude(vec!["vendor".to_string()]);
+        assert!(!is_listed(
+            root,
+            &root.join("vendor/deep/readme.md"),
+            &rules
+        ));
+        assert!(is_listed(root, &root.join("other/readme.md"), &rules));
+    }
+
+    #[test]
+    fn is_listed_rejects_a_path_outside_root() {
+        let rules = ScanRules::default();
+        assert!(!is_listed(
+            Path::new("/notes"),
+            Path::new("/elsewhere/a.md"),
+            &rules
+        ));
     }
 
     #[test]

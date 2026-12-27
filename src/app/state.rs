@@ -1407,6 +1407,7 @@ mod tests {
         state.git = Some(crate::domain::git::GitWorkspaceStatus {
             repo_root: PathBuf::from("/old"),
             workspace_path: PathBuf::from("/old"),
+            workspace_prefix: String::new(),
             branch: crate::domain::git::GitHead::Branch("main".into()),
             upstream: None,
             ahead: None,

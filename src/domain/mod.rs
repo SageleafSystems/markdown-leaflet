@@ -23,6 +23,7 @@ pub mod images;
 pub mod keymap;
 pub mod links;
 pub mod minimap;
+pub mod nav_git_status;
 pub mod outline;
 pub mod paragraph;
 pub mod path_label;

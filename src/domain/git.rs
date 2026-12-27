@@ -108,20 +108,49 @@ pub enum ChangeState {
     Conflicted,
 }
 
+/// Which kind of change a path has, from one porcelain letter -- the file nav's per-file git
+/// gutter icon (STORY-077). The existing `ChangeState`/counts above stay letter-blind on
+/// purpose (the footer and Changed Files dialog don't need this); this is additional, not a
+/// replacement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeKind {
+    /// `M` (modified) or `T` (type changed).
+    Modified,
+    /// `A` (added) or `C` (copied).
+    Added,
+    /// `R` (renamed).
+    Renamed,
+    /// `D` (deleted).
+    Deleted,
+    /// `??` (untracked).
+    Untracked,
+}
+
 #[derive(Debug, Clone)]
 pub struct ChangedFile {
     pub path: PathBuf,
     pub state: ChangeState,
+    /// `None` only for `ChangeState::Conflicted`, which the nav gutter shows as a single
+    /// warning glyph rather than a kind-specific one.
+    pub kind: Option<ChangeKind>,
 }
 
 /// The open workspace's Git status, or `None` when it isn't inside a repository.
 #[derive(Debug, Clone)]
 pub struct GitWorkspaceStatus {
     pub repo_root: PathBuf,
-    /// Not read anywhere yet: the single-row V1 footer (TASK-014.03) shows the repo-relative
-    /// branch/status only, not which workspace folder opened it; kept for a fuller footer later.
-    #[allow(dead_code)]
+    /// The folder that was actually opened, which `workspace_prefix` is resolved from (STORY-077
+    /// maps `changed_files`' repo-relative paths to nav paths with it); the single-row V1 footer
+    /// (TASK-014.03) still shows the repo-relative branch/status only, not this path itself.
     pub workspace_path: PathBuf,
+    /// `workspace_path`'s location under `repo_root`, from `git rev-parse --show-prefix` run at
+    /// `workspace_path` -- forward-slash-separated with a trailing slash, or empty when
+    /// `workspace_path` *is* `repo_root` (STORY-077). Resolved by git's own cwd handling rather
+    /// than comparing paths ourselves, so a workspace reached through a symlink, or one that is a
+    /// repo subfolder, still maps correctly (see STORY-043). A write op that re-reads status by
+    /// re-running it at `repo_root` (`stage_all`/`unstage_all`/`commit`, below) necessarily gets
+    /// the empty prefix back, same approximation `workspace_path` itself already made there.
+    pub workspace_prefix: String,
     pub branch: GitHead,
     /// `None` means no upstream is configured — used by the git menu (TASK-014.09) to disable
     /// Fetch/Pull/Push, since the name itself isn't shown anywhere yet.
@@ -158,6 +187,7 @@ pub fn status(workspace_root: &Path) -> Result<Option<GitWorkspaceStatus>, GitEr
         },
     };
     let changed_files = porcelain_status(&repo_root)?;
+    let workspace_prefix = show_prefix(workspace_root)?;
     let mut staged = 0;
     let mut unstaged = 0;
     let mut untracked = 0;
@@ -173,6 +203,7 @@ pub fn status(workspace_root: &Path) -> Result<Option<GitWorkspaceStatus>, GitEr
     Ok(Some(GitWorkspaceStatus {
         repo_root,
         workspace_path: workspace_root.to_path_buf(),
+        workspace_prefix,
         branch,
         upstream,
         ahead,
@@ -304,6 +335,20 @@ fn toplevel(workspace_root: &Path) -> Result<Option<PathBuf>, GitError> {
     Ok(Some(PathBuf::from(stdout_trimmed(&output))))
 }
 
+/// `git rev-parse --show-prefix`, run at `workspace_root`: the repo-relative path down to it
+/// (STORY-077's nav path mapping). Already known to succeed by the time this runs -- `status`
+/// only calls it after `toplevel` has confirmed `workspace_root` is inside a repository.
+fn show_prefix(workspace_root: &Path) -> Result<String, GitError> {
+    let output = run(workspace_root, &["rev-parse", "--show-prefix"])?;
+    if !output.status.success() {
+        return Err(GitError::CommandFailed {
+            command: "rev-parse --show-prefix",
+            detail: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+        });
+    }
+    Ok(stdout_trimmed(&output))
+}
+
 /// What `HEAD` names: a branch (`Branch`/`Unborn`) or a detached commit.
 fn head(repo_root: &Path) -> Result<GitHead, GitError> {
     let symbolic = run(repo_root, &["symbolic-ref", "--short", "-q", "HEAD"])?;
@@ -404,20 +449,23 @@ fn porcelain_status(repo_root: &Path) -> Result<Vec<ChangedFile>, GitError> {
         if x == 'R' || x == 'C' {
             fields.next();
         }
-        for state in classify(x, y) {
+        for (state, kind) in classify(x, y) {
             files.push(ChangedFile {
                 path: PathBuf::from(path),
                 state,
+                kind,
             });
         }
     }
     Ok(files)
 }
 
-/// Which `ChangeState`s a porcelain `XY` code maps to — usually one, but a partially staged
-/// file (e.g. `MM`) is both `Staged` and `Unstaged` at once (counts are per file, not exclusive
-/// categories; see `GitWorkspaceStatus::staged`'s doc).
-fn classify(x: char, y: char) -> Vec<ChangeState> {
+/// Which `(ChangeState, ChangeKind)` pairs a porcelain `XY` code maps to — usually one, but a
+/// partially staged file (e.g. `MM`) is both `Staged` and `Unstaged` at once, independently
+/// classified from `x` and `y` (so `MD` is a staged modification and an unstaged deletion, not
+/// two modifications; counts are per file, not exclusive categories — see
+/// `GitWorkspaceStatus::staged`'s doc).
+fn classify(x: char, y: char) -> Vec<(ChangeState, Option<ChangeKind>)> {
     const CONFLICT_PAIRS: [(char, char); 7] = [
         ('D', 'D'),
         ('A', 'A'),
@@ -428,19 +476,31 @@ fn classify(x: char, y: char) -> Vec<ChangeState> {
         ('U', 'D'),
     ];
     if x == '?' && y == '?' {
-        return vec![ChangeState::Untracked];
+        return vec![(ChangeState::Untracked, Some(ChangeKind::Untracked))];
     }
     if CONFLICT_PAIRS.contains(&(x, y)) {
-        return vec![ChangeState::Conflicted];
+        return vec![(ChangeState::Conflicted, None)];
     }
     let mut states = Vec::with_capacity(2);
     if x != ' ' && x != '?' {
-        states.push(ChangeState::Staged);
+        states.push((ChangeState::Staged, Some(kind_of(x))));
     }
     if y != ' ' && y != '?' {
-        states.push(ChangeState::Unstaged);
+        states.push((ChangeState::Unstaged, Some(kind_of(y))));
     }
     states
+}
+
+/// A porcelain letter (other than `?`, the untracked sentinel `classify` handles itself, and the
+/// unmerged letters, caught by `CONFLICT_PAIRS` first) to the kind its gutter icon shows.
+fn kind_of(code: char) -> ChangeKind {
+    match code {
+        'A' | 'C' => ChangeKind::Added,
+        'R' => ChangeKind::Renamed,
+        'D' => ChangeKind::Deleted,
+        // 'M', 'T', and defensively anything else porcelain might ever add.
+        _ => ChangeKind::Modified,
+    }
 }
 
 #[cfg(test)]
@@ -634,6 +694,46 @@ mod tests {
     }
 
     #[test]
+    fn each_sides_kind_is_classified_independently() {
+        let repo = Repo::init();
+        repo.commit("renamed.md", "v1");
+        repo.commit("mixed.md", "v1");
+        run_ok(repo.path(), &["mv", "renamed.md", "renamed-to.md"]);
+        fs::write(repo.path().join("mixed.md"), "v2").unwrap();
+        run_ok(repo.path(), &["add", "mixed.md"]);
+        fs::remove_file(repo.path().join("mixed.md")).unwrap();
+        fs::write(repo.path().join("new.md"), "new").unwrap();
+
+        let status = status(repo.path()).unwrap().unwrap();
+        let kind_of = |name: &str, state: ChangeState| {
+            status
+                .changed_files
+                .iter()
+                .find(|f| f.path == Path::new(name) && f.state == state)
+                .and_then(|f| f.kind)
+        };
+        // `renamed-to.md` is staged (added to the index under its new name); `mixed.md` was
+        // staged modified (`add`), then deleted from the working tree -- a staged modification
+        // paired with an unstaged deletion at the *same* path, each independently classified.
+        assert_eq!(
+            kind_of("renamed-to.md", ChangeState::Staged),
+            Some(ChangeKind::Renamed)
+        );
+        assert_eq!(
+            kind_of("mixed.md", ChangeState::Staged),
+            Some(ChangeKind::Modified)
+        );
+        assert_eq!(
+            kind_of("mixed.md", ChangeState::Unstaged),
+            Some(ChangeKind::Deleted)
+        );
+        assert_eq!(
+            kind_of("new.md", ChangeState::Untracked),
+            Some(ChangeKind::Untracked)
+        );
+    }
+
+    #[test]
     fn a_merge_conflict_is_reported_once_as_conflicted() {
         let repo = Repo::init();
         repo.commit("f.md", "base");
@@ -653,6 +753,23 @@ mod tests {
         assert_eq!(status.conflicted, 1);
         assert_eq!(status.staged, 0);
         assert_eq!(status.unstaged, 0);
+        assert_eq!(status.changed_files[0].kind, None);
+    }
+
+    #[test]
+    fn workspace_prefix_is_empty_at_the_repo_root_and_set_in_a_subfolder() {
+        let repo = Repo::init();
+        repo.commit("a.md", "hello");
+        fs::create_dir_all(repo.path().join("sub/deeper")).unwrap();
+
+        assert_eq!(status(repo.path()).unwrap().unwrap().workspace_prefix, "");
+        assert_eq!(
+            status(&repo.path().join("sub/deeper"))
+                .unwrap()
+                .unwrap()
+                .workspace_prefix,
+            "sub/deeper/"
+        );
     }
 
     /// `upstream`/`local` pair wired the same way as `ahead_and_behind_are_counted_against_the_
