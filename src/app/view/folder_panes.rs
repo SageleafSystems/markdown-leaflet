@@ -22,7 +22,7 @@ use crate::layout::spacing;
 use crate::layout::{LayoutPlan, Placement, budget, typography};
 use crate::ui::context_area::ContextArea;
 use crate::ui::ellipsis_text::{ElidedTooltip, EllipsisText};
-use crate::ui::icons::svg_icon;
+use crate::ui::icons::{svg_icon, svg_icon_bold};
 use crate::ui::locate_heading::DOC_SCROLL;
 use crate::ui::minimap::{self, Minimap};
 use crate::ui::nav_drag::{NavDragZone, NavDropOutcome, NavPressState};
@@ -465,7 +465,8 @@ impl State {
             Space::new().width(depth as f32 * spacing::list::TREE_INDENT + slot),
             button,
             self.file_gutter(nav_git_status, path),
-        ];
+        ]
+        .align_y(Alignment::Center);
         let target = ContextTarget::NavFile(path.to_path_buf());
         mark_cursor(
             ContextArea::new(row, move |at| Message::OpenContextMenu(target.clone(), at)).into(),
@@ -531,7 +532,8 @@ impl State {
                             Space::new().width(depth as f32 * spacing::list::TREE_INDENT),
                             folder_button,
                             self.folder_gutter(nav_git_status, &child_path),
-                        ],
+                        ]
+                        .align_y(Alignment::Center),
                         move |at| Message::OpenContextMenu(target.clone(), at),
                     )
                     .into(),
@@ -1612,8 +1614,10 @@ fn gutter_row(
     unstaged_color: Color,
 ) -> Element<'static, Message> {
     let slot = |icon: Option<&'static str>, color: Color| -> Element<'static, Message> {
-        let content: Element<'static, Message> =
-            icon.map_or_else(|| Space::new().into(), |icon| svg_icon(icon, color, 13.0));
+        let content: Element<'static, Message> = icon.map_or_else(
+            || Space::new().into(),
+            |icon| svg_icon_bold(icon, color, 13.0),
+        );
         container(content)
             .width(spacing::list::GUTTER_SLOT)
             .height(spacing::list::GUTTER_SLOT)

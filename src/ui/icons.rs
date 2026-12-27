@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A tiny, hand-authored set of line icons (one consistent 1.75px stroke,
-//! round joins) used by the toolbar and lists instead of emoji. Each is an
+//! A tiny, hand-authored set of line icons (one consistent 1.75px stroke, round joins, except
+//! the git-status gutter's bolder 2.25px -- see [`svg_icon_bold`]) used by the toolbar and lists
+//! instead of emoji. Each is an
 //! inline SVG string rendered through [`iced::widget::svg`](mod@iced::widget::svg), which lets a
 //! single shape be recolored per call via [`svg::Style::color`] — so the
 //! same handle serves both the light and dark palette.
 use iced::widget::svg;
 use iced::{Color, Element, Length};
 
-const STROKE_HEAD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">"##;
+fn stroke_head(stroke_width: f32) -> String {
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="{stroke_width}" stroke-linecap="round" stroke-linejoin="round">"##
+    )
+}
 
 /// Sidebar-toggle glyph: an outlined panel with a divider near its
 /// leading edge, echoing macOS's `sidebar.leading` symbol.
@@ -106,7 +111,28 @@ pub const REFRESH: &str = r#"<path d="M4 12a8 8 0 0 1 14-5.2L20 9"/><polyline po
 
 /// Builds a themed, fixed-size icon element from one of the fragments above.
 pub fn svg_icon<'a, Message: 'a>(fragment: &str, color: Color, size: f32) -> Element<'a, Message> {
-    let markup = format!("{STROKE_HEAD}{fragment}</svg>");
+    sized_svg_icon(fragment, color, size, 1.75)
+}
+
+/// Like [`svg_icon`], but with the bolder 2.25 stroke the git-status gutter's icons use
+/// (STORY-077): at the gutter's small 13px size the app-wide 1.75 stroke reads too thin, per the
+/// approved mock (`design/prototypes/git-status-nav/index.html`'s own dedicated stroke-width for
+/// gutter icons).
+pub fn svg_icon_bold<'a, Message: 'a>(
+    fragment: &str,
+    color: Color,
+    size: f32,
+) -> Element<'a, Message> {
+    sized_svg_icon(fragment, color, size, 2.25)
+}
+
+fn sized_svg_icon<'a, Message: 'a>(
+    fragment: &str,
+    color: Color,
+    size: f32,
+    stroke_width: f32,
+) -> Element<'a, Message> {
+    let markup = format!("{}{fragment}</svg>", stroke_head(stroke_width));
     svg(svg::Handle::from_memory(markup.into_bytes()))
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
@@ -146,4 +172,6 @@ pub const GIT_UNTRACKED: &str = r##"<path d="M7 8a5 5 0 1 1 7.2 4.5c-1.4.7-2.2 1
 
 /// A small filled dot, for a folder row's git-status rollup (STORY-077): unlike the file
 /// gutter's per-kind icons, a folder only ever signals "something changed below," not what kind.
-pub const GIT_FOLDER_DOT: &str = r##"<circle cx="12" cy="12" r="9" fill="#000" stroke="none"/>"##;
+/// The mock draws this at a fixed 6px in a 14px slot, not scaled like the outlined icons above;
+/// r="5.5" renders at that same ~6px when drawn at the gutter's 13px icon size.
+pub const GIT_FOLDER_DOT: &str = r##"<circle cx="12" cy="12" r="5.5" fill="#000" stroke="none"/>"##;
