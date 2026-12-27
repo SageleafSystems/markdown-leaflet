@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Diff view mode — mock (STORY-078)</title>
+<style>
+  @font-face { font-family: "SL Sans"; src: url("../../../assets/fonts/SourceSans-Regular.ttf"); }
+  @font-face { font-family: "SL Mono"; src: url("../../../assets/fonts/SourceCode-Regular.ttf"); }
+
+  /* Colors: src/ui/theme.rs DARK / LIGHT (same roles the git-status-nav mock uses, STORY-077). */
+  .dark {
+    --background: #151515; --surface: #1b1b1b; --surface-alt: #303030; --border: #3b3b3b;
+    --text: #f3f3f3; --muted: #ababab; --accent: #a6ff00; --on-accent: #151515;
+    --git-staged: #4ccd6a; --git-unstaged: #ff6b6b;
+    /* Not yet in theme.rs -- proposed background tints behind diff rows, same hues at low alpha. */
+    --diff-add-bg: rgba(76, 205, 106, 0.16); --diff-del-bg: rgba(255, 107, 107, 0.14);
+  }
+  .light {
+    --background: #e3e7ed; --surface: #ffffff; --surface-alt: #f1f3f6; --border: #c6c9d0;
+    --text: #1b1f27; --muted: #6b7280; --accent: #2f9e58; --on-accent: #ffffff;
+    --git-staged: #1a7f37; --git-unstaged: #d92d20;
+    --diff-add-bg: rgba(26, 127, 55, 0.11); --diff-del-bg: rgba(217, 45, 32, 0.09);
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: #777c85; font: 14px/1.3 "SL Sans", system-ui, sans-serif; color: #111; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 14px; margin: 24px 0 8px; }
+  p { margin: 0 0 12px; }
+  code { font-family: "SL Mono", monospace; }
+  .controls { display: flex; gap: 20px; flex-wrap: wrap; margin-bottom: 16px; align-items: center; }
+  .controls label { display: flex; align-items: center; gap: 6px; }
+  .controls select { font: inherit; }
+  .themes { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
+  body.gray .themes { filter: grayscale(1); }
+
+  /* One theme column: well > card, mirroring the git-status-nav mock's pane/card chrome. */
+  .pane { background: var(--background); padding: 8px; border-radius: 26px; color: var(--text); }
+  .card { width: var(--pane-width, 460px); background: var(--surface); border: 1px solid var(--border);
+          border-radius: 18px; overflow: hidden; }
+  .path { color: var(--muted); font-size: 12.3px; padding: 8px 12px 4px; }
+
+  /* Toolbar: a row of icon-only toggle buttons (toolbar.rs's source_button pattern), grouped ends. */
+  .toolbar { display: flex; align-items: center; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+  .spacer { flex: 1; }
+  .tbtn { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center;
+          border-radius: 6px; color: var(--text); flex: none; }
+  .tbtn.on { background: var(--surface-alt); }
+  .tbtn.off-disabled { color: var(--border); }
+  .tbtn svg { width: 16px; height: 16px; }
+
+  /* Diff rows: SOURCE_TEXT_SIZE 14px, Source Code Pro, ~1.3 line-height approximating
+     layout/typography.rs's source_ratio() at the source surface's usual column width. */
+  .diff { font-family: "SL Mono", monospace; font-size: 14px; line-height: 1.3; max-height: 360px; overflow-y: auto; }
+  .row { display: flex; padding: 1px 12px 1px 0; white-space: pre; }
+  .marker { flex: none; width: 24px; text-align: center; user-select: none; }
+  .row.added { background: var(--diff-add-bg); }
+  .row.added .marker { color: var(--git-staged); font-weight: 600; }
+  .row.removed { background: var(--diff-del-bg); }
+  .row.removed .marker { color: var(--git-unstaged); font-weight: 600; }
+  .row.context { color: var(--text); }
+  .row.collapsed { color: var(--muted); font-style: italic; justify-content: center; padding: 3px 0; }
+  .row.collapsed .marker { width: auto; }
+
+  .legendwrap { background: var(--surface); color: var(--text); border-radius: 12px; padding: 8px 12px; font-size: 12.8px; }
+  .legendwrap p { margin: 0 0 4px; }
+</style>
+</head>
+<body>
+<h1>Diff view mode — mock (STORY-078)</h1>
+<p>A third, read-only view mode next to Preview and Source: a unified diff of the open file against <code>HEAD</code>, green additions and red deletions reusing the file-nav gutter's <code>git_staged</code> / <code>git_unstaged</code> colors (STORY-077) — no new palette roles. Pick a scenario below; it renders identically in both themes.</p>
+
+<div class="controls">
+  <label>Scenario
+    <select id="scenario"></select>
+  </label>
+  <label>Pane width <input id="width" type="range" min="340" max="620" value="460"> <span id="widthValue">460</span>px</label>
+  <label><input id="gray" type="checkbox"> Grayscale (color-blind check)</label>
+</div>
+
+<div class="themes" id="themes"></div>
+
+<h2>Legend</h2>
+<div class="themes" id="legends"></div>
+
+<script>
+const ICONS = {
+  sidebar: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="9.5" y1="4" x2="9.5" y2="20"/>',
+  code: '<polyline points="9 7 4 12 9 17"/><polyline points="15 7 20 12 15 17"/>',
+  // New for STORY-078: a split rectangle with a center divider and a short mark on each side --
+  // same "panel + divider" family as `sidebar` above, read as "compare" rather than "a page."
+  diff: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="12" y1="4" x2="12" y2="20"/><line x1="6.3" y1="9" x2="9" y2="9"/><line x1="15" y1="15" x2="17.7" y2="15"/>',
+};
+const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+
+// Each scenario's diff lines, and the toolbar's Diff-button state.
+const SCENARIOS = {
+  "Mixed hunk (added + removed, collapsed context)": {
+    diffButton: "on",
+    lines: [
+      { t: "context", text: "# Getting started" },
+      { t: "context", text: "" },
+      { t: "added", text: "Install the CLI first, then open a folder to begin." },
+      { t: "removed", text: "Open a folder to begin." },
+      { t: "context", text: "" },
+      { t: "context", text: "## Configuration" },
+      { t: "collapsed", count: 42 },
+      { t: "added", text: "See `config.toml` for the full list of options." },
+      { t: "context", text: "" },
+      { t: "context", text: "## License" },
+    ],
+  },
+  "Pure additions": {
+    diffButton: "on",
+    lines: [
+      { t: "context", text: "## Changelog" },
+      { t: "context", text: "" },
+      { t: "added", text: "### 0.2.0" },
+      { t: "added", text: "- Added dark mode" },
+      { t: "added", text: "- Added export to PDF" },
+      { t: "context", text: "" },
+      { t: "context", text: "### 0.1.0" },
+    ],
+  },
+  "Pure deletions": {
+    diffButton: "on",
+    lines: [
+      { t: "context", text: "## Supported platforms" },
+      { t: "context", text: "" },
+      { t: "removed", text: "- Windows (experimental)" },
+      { t: "removed", text: "- Linux" },
+      { t: "context", text: "- macOS" },
+      { t: "context", text: "" },
+      { t: "context", text: "See the README for build instructions." },
+    ],
+  },
+  "Untracked file (whole content, all additions)": {
+    diffButton: "on",
+    lines: [
+      { t: "added", text: "# Draft notes" },
+      { t: "added", text: "" },
+      { t: "added", text: "Not committed yet -- there's no HEAD blob to diff against, so the" },
+      { t: "added", text: "whole file renders as one block of additions." },
+    ],
+  },
+  "Clean file (Diff disabled, no changes)": { diffButton: "disabled", lines: null },
+  "Not a git repo (Diff hidden)": { diffButton: "hidden", lines: null },
+  "Non-text document (Diff hidden, e.g. an image)": { diffButton: "hidden", lines: null },
+};
+
+function diffRows(lines) {
+  return lines.map(l => {
+    if (l.t === "collapsed") return `<div class="row collapsed">⋯ ${l.count} unchanged lines ⋯</div>`;
+    const marker = l.t === "added" ? "+" : l.t === "removed" ? "-" : "";
+    return `<div class="row ${l.t}"><span class="marker">${marker}</span><span>${l.text || " "}</span></div>`;
+  }).join("");
+}
+
+function render() {
+  const scenario = SCENARIOS[document.getElementById("scenario").value];
+  const themes = document.getElementById("themes");
+  themes.innerHTML = "";
+  for (const theme of ["dark", "light"]) {
+    const diffBtnClass = scenario.diffButton === "on" ? "tbtn on"
+      : scenario.diffButton === "disabled" ? "tbtn off-disabled" : "tbtn" ;
+    const diffBtnHidden = scenario.diffButton === "hidden";
+    const body = scenario.lines
+      ? `<div class="diff">${diffRows(scenario.lines)}</div>`
+      : `<div class="diff"><div class="row collapsed" style="font-style:normal">${
+          scenario.diffButton === "disabled" ? "Nothing to show -- this file has no changes." : "Preview is shown instead -- no diff available here."
+        }</div></div>`;
+    themes.insertAdjacentHTML("beforeend", `<div class="pane ${theme}">
+      <div class="card">
+        <div class="path">~/notes/guides/install.md</div>
+        <div class="toolbar">
+          <span class="tbtn">${svg("sidebar")}</span>
+          <span class="spacer"></span>
+          <span class="tbtn">${svg("code")}</span>
+          ${diffBtnHidden ? "" : `<span class="${diffBtnClass}" title="${scenario.diffButton === "disabled" ? "No changes to diff" : "View Diff"}">${svg("diff")}</span>`}
+        </div>
+        ${body}
+      </div>
+    </div>`);
+  }
+}
+
+const sel = document.getElementById("scenario");
+for (const name of Object.keys(SCENARIOS)) sel.insertAdjacentHTML("beforeend", `<option>${name}</option>`);
+sel.onchange = render;
+document.getElementById("width").oninput = e => {
+  document.documentElement.style.setProperty("--pane-width", e.target.value + "px");
+  document.getElementById("widthValue").textContent = e.target.value;
+};
+document.getElementById("gray").onchange = e => document.body.classList.toggle("gray", e.target.checked);
+render();
+
+for (const theme of ["dark", "light"]) {
+  document.getElementById("legends").insertAdjacentHTML("beforeend", `<div class="legendwrap ${theme}">
+    <p><span style="color:var(--git-staged); font-weight:600">+</span> green tint + leading plus = added line (same hue as the nav gutter's staged icon)</p>
+    <p><span style="color:var(--git-unstaged); font-weight:600">-</span> red tint + leading minus = removed line (same hue as the nav gutter's unstaged icon)</p>
+    <p>⋯ N unchanged lines ⋯ -- collapsed context between hunks, not interactive in v1</p>
+  </div>`);
+}
+</script>
+</body>
+</html>
