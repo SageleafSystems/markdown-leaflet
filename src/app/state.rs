@@ -120,6 +120,17 @@ pub(crate) struct State {
     /// canned status instead of querying real `git`, for visually exercising the footer/menu
     /// across every state without a real repository in each one (`domain::git_mock`).
     pub(crate) mock_git_status: Option<crate::domain::git_mock::GitStatusPreset>,
+    /// The preview pane's Diff view content (STORY-078), for `diff_path`; `None` while loading
+    /// or when `document_view` isn't `Diff`. Recomputed on entry and on the same triggers
+    /// `maybe_refresh_git_status` already reacts to (open, window focus, save, reload, manual
+    /// refresh), never per frame (S7).
+    pub(crate) diff_lines: Option<Vec<crate::domain::diff::DiffLine>>,
+    /// The document path `diff_lines` was computed for -- a `DiffLoaded` reply for a path that's
+    /// no longer open (the user switched files while it was in flight) is dropped, same
+    /// staleness rule as `GitStatusLoaded`'s workspace root.
+    pub(crate) diff_path: Option<PathBuf>,
+    /// A `RefreshDiffView` query is in flight.
+    pub(crate) diff_loading: bool,
     pub(crate) appearance: Appearance,
     pub(crate) gutters: GutterState,
     pub(crate) reading_layout: Option<ReadingLayout>,
@@ -295,6 +306,8 @@ pub(crate) enum DocumentView {
     #[default]
     Preview,
     Source,
+    /// Read-only unified diff of the file against `HEAD` (STORY-078); see `diff_lines`.
+    Diff,
 }
 
 /// The footer's checkbox-save status (issue #68), generalized so future document-write features
@@ -623,6 +636,9 @@ impl State {
             git_commit_error: None,
             git_op_in_flight: None,
             mock_git_status: Self::launch().mock_git_status,
+            diff_lines: None,
+            diff_path: None,
+            diff_loading: false,
             appearance,
             gutters: GutterState::default(),
             reading_layout: None,
@@ -771,6 +787,9 @@ impl State {
             git_commit_error: None,
             git_op_in_flight: None,
             mock_git_status: None,
+            diff_lines: None,
+            diff_path: None,
+            diff_loading: false,
             appearance: Appearance::DARK,
             gutters: GutterState::default(),
             reading_layout: None,
@@ -1262,18 +1281,19 @@ impl State {
                         .unwrap_or_default()
                 }
                 DocumentView::Preview => find_viewer::leaf_texts(&doc.items, self.appearance),
-                // The editor owns its own selection.
-                DocumentView::Source => Vec::new(),
+                // The editor owns its own selection; Diff has no `markdown::Item`s or leaves at
+                // all, just static rows (STORY-078).
+                DocumentView::Source | DocumentView::Diff => Vec::new(),
             })
             .unwrap_or_default();
         // Tab focus (issue #116) only makes sense over the rendered preview, whose items carry
-        // the headings, images, and links; Source view has no `markdown::Item`s to walk.
+        // the headings, images, and links; Source/Diff have no `markdown::Item`s to walk.
         self.focus_targets = match self.document_view {
             DocumentView::Preview => self
                 .current_document()
                 .map(|doc| crate::domain::focus::targets(&doc.items))
                 .unwrap_or_default(),
-            DocumentView::Source => Vec::new(),
+            DocumentView::Source | DocumentView::Diff => Vec::new(),
         };
         self.focused = None;
     }
@@ -1315,16 +1335,60 @@ impl State {
     /// Switches between the rendered preview and the raw Markdown source (issue #71), redoing
     /// selection and find state, since neither carries over between the two leaf numberings.
     /// Does nothing while editing: the view underneath is where leaving the editor returns to.
+    /// From Diff (STORY-078), this always lands on Source, same as pressing it from Preview --
+    /// only pressing it while already on Source toggles back to Preview.
     pub(crate) fn toggle_document_view(&mut self) {
         if self.editing || self.is_text_document() {
             return;
         }
         self.document_view = match self.document_view {
-            DocumentView::Preview => DocumentView::Source,
+            DocumentView::Preview | DocumentView::Diff => DocumentView::Source,
             DocumentView::Source => DocumentView::Preview,
         };
         self.refresh_selection();
         self.refresh_find();
+    }
+
+    /// The open document's git-gutter status (STORY-077's map), restricted to what the Diff
+    /// toggle treats as "something to diff": present, in a repo, changed, and not a merge
+    /// conflict (diffing a conflict is out of scope -- see the spec doc). `None` means the
+    /// toolbar's Diff button renders grayed.
+    pub(crate) fn diff_gutter_status(&self) -> Option<crate::domain::nav_git_status::GutterStatus> {
+        let doc = self.current_document()?;
+        let nav_git_status = self.nav_git_status()?;
+        match nav_git_status.file(&doc.path) {
+            Some(crate::domain::nav_git_status::GutterStatus::Conflicted) => None,
+            status => status,
+        }
+    }
+
+    /// Switches into or out of the preview pane's read-only Diff view (STORY-078), mirroring
+    /// `toggle_document_view`'s on/off rule: `Preview`/`Source` -> `Diff` when
+    /// `diff_gutter_status` has something to show, `Diff` -> `Preview`. Does nothing while
+    /// editing, same as `toggle_document_view`. Returns whether Diff was just entered -- the
+    /// caller (`update_git`) starts `refresh_diff_view` only then, never on every toggle.
+    pub(crate) fn toggle_diff_view(&mut self) -> bool {
+        if self.editing {
+            return false;
+        }
+        let entering = match self.document_view {
+            DocumentView::Diff => false,
+            DocumentView::Preview | DocumentView::Source => self.diff_gutter_status().is_some(),
+        };
+        self.document_view = if self.document_view == DocumentView::Diff {
+            DocumentView::Preview
+        } else if entering {
+            DocumentView::Diff
+        } else {
+            return false;
+        };
+        if !entering {
+            self.diff_lines = None;
+            self.diff_path = None;
+        }
+        self.refresh_selection();
+        self.refresh_find();
+        entering
     }
 }
 

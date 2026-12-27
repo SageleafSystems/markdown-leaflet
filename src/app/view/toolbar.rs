@@ -458,6 +458,40 @@ impl State {
         )
     }
 
+    /// The Diff toggle (STORY-078): lit while the preview pane shows a unified diff of the open
+    /// document against `HEAD` instead of Preview/Source. Disabled, like `source_button`'s own
+    /// gating, rather than hidden outside a repo or on an unchanged/conflicted/non-text document
+    /// -- `State::diff_gutter_status` is the single source of truth for that. No keyboard
+    /// shortcut in v1 (toolbar-only, see the spec doc), so its tip carries no `Command`.
+    pub(crate) fn diff_button(&self, ends: Ends) -> Element<'_, Message> {
+        let appearance = self.appearance;
+        let on = self.document_view == DocumentView::Diff;
+        let button = button(svg_icon(
+            icons::DIFF,
+            theme::colors(appearance).text,
+            ICON_SIZE,
+        ))
+        .padding(spacing::CONTROL_PAD_V)
+        .height(TOOLBAR_CONTROL_HEIGHT)
+        .style(move |t, s| {
+            theme::icon_button_ends(appearance, on, ends, theme::CONTROL_END_RADIUS)(t, s)
+        })
+        .on_press_maybe(
+            (!self.editing && (on || self.diff_gutter_status().is_some()))
+                .then_some(Message::MenuAction(MenuAction::ToggleDiffView)),
+        );
+        maybe_tooltip(
+            button,
+            tip(
+                if on { "Show preview" } else { "View diff" },
+                None,
+                appearance,
+            ),
+            tooltip::Position::Bottom,
+            self.menus.context.is_some(),
+        )
+    }
+
     /// The left nav's header zone, shown above its content while it is open: its own toggle,
     /// document history, Open, and the icon-only Files|Recent capsule, all packed together —
     /// unlike the right header, nothing pushes the tabs away to the opposite end, since that
@@ -769,7 +803,7 @@ impl State {
         let open_with_shown = has_document && docs_shown;
         let in_cluster_open_with = open_with_shown && joined && in_folder;
         let standalone_open_with = open_with_shown && !in_cluster_open_with;
-        let globals = if in_folder { 4 } else { 0 };
+        let globals = if in_folder { 5 } else { 0 };
         let doc_count =
             usize::from(in_cluster_open_with) + if in_folder && docs_shown { 2 } else { 0 };
         let total = globals + doc_count;
@@ -797,7 +831,8 @@ impl State {
                 .push(self.theme_button(ends_at(0)))
                 .push(self.font_button(ends_at(1)))
                 .push(self.minimap_button(ends_at(2)))
-                .push(self.source_button(ends_at(3)));
+                .push(self.source_button(ends_at(3)))
+                .push(self.diff_button(ends_at(4)));
             let mut docs = row![]
                 .spacing(spacing::GAP_TIGHT)
                 .align_y(Alignment::Center);

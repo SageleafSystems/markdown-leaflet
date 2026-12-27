@@ -8,6 +8,7 @@ pub mod cli;
 pub mod clipboard_image;
 pub mod create;
 pub mod diagrams;
+pub mod diff;
 pub mod document;
 pub mod edit;
 pub mod editors;

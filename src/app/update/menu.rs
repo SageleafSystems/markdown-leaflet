@@ -100,6 +100,13 @@ impl State {
                 self.toggle_document_view();
                 Task::none()
             }
+            MenuAction::ToggleDiffView => {
+                if self.toggle_diff_view() {
+                    self.refresh_diff_view()
+                } else {
+                    Task::none()
+                }
+            }
             MenuAction::Appearance(choice) => {
                 let result = Config::load().and_then(|disk| {
                     let mut next = self.config.clone();
