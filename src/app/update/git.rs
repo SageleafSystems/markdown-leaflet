@@ -270,6 +270,7 @@ mod tests {
         GitWorkspaceStatus {
             repo_root: PathBuf::from(repo_root),
             workspace_path: PathBuf::from(repo_root),
+            workspace_prefix: String::new(),
             branch: GitHead::Branch("main".into()),
             upstream: None,
             ahead: None,

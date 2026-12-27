@@ -65,6 +65,7 @@ impl GitStatusPreset {
         let clean = GitWorkspaceStatus {
             repo_root: root.to_path_buf(),
             workspace_path: root.to_path_buf(),
+            workspace_prefix: String::new(),
             branch: GitHead::Branch("main".into()),
             upstream: Some("origin/main".into()),
             ahead: Some(0),

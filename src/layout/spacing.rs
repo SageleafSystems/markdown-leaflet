@@ -113,6 +113,13 @@ pub mod list {
     /// its own, so it cannot crowd the current workspace's own card out of a short window
     /// (STORY-069 F8).
     pub const RECENT_FOOTER_MAX_HEIGHT: f32 = super::units(24.0);
+    /// Width and height of one slot in a row's per-file git-status gutter (STORY-077): two of
+    /// these, staged then unstaged, sit outside the row's own highlight.
+    pub const GUTTER_SLOT: f32 = 14.0;
+    /// Gap between a gutter's two slots.
+    pub const GUTTER_GAP: f32 = 2.0;
+    /// Gap between a row's content and its gutter.
+    pub const GUTTER_MARGIN: f32 = super::HALF;
 }
 
 #[cfg(test)]

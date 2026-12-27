@@ -131,3 +131,19 @@ pub const ARROW_UP: &str =
 /// A thin downward arrow, for the git footer's "commits behind upstream" count.
 pub const ARROW_DOWN: &str =
     r#"<line x1="12" y1="5" x2="12" y2="19"/><polyline points="6 13 12 19 18 13"/>"#;
+
+/// A line with an arrowhead, for a renamed file in the file nav's per-file git gutter
+/// (STORY-077). `EDIT` (pencil), `ADD` (plus) and `WARNING` (triangle) double as the gutter's
+/// modified/added and conflicted glyphs; only renamed/deleted/untracked need their own.
+pub const GIT_RENAMED: &str =
+    r#"<line x1="4" y1="12" x2="20" y2="12"/><polyline points="13 5 20 12 13 19"/>"#;
+
+/// A minus, for a deleted file in the file nav's per-file git gutter (STORY-077).
+pub const GIT_DELETED: &str = r#"<line x1="5" y1="12" x2="19" y2="12"/>"#;
+
+/// A question mark, for an untracked file in the file nav's per-file git gutter (STORY-077).
+pub const GIT_UNTRACKED: &str = r##"<path d="M7 8a5 5 0 1 1 7.2 4.5c-1.4.7-2.2 1.7-2.2 3.5"/><circle cx="12" cy="20.5" r="1.3" fill="#000" stroke="none"/>"##;
+
+/// A small filled dot, for a folder row's git-status rollup (STORY-077): unlike the file
+/// gutter's per-kind icons, a folder only ever signals "something changed below," not what kind.
+pub const GIT_FOLDER_DOT: &str = r##"<circle cx="12" cy="12" r="9" fill="#000" stroke="none"/>"##;

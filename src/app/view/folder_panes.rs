@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::app::update::copy_modifier_held;
-use crate::app::view::toolbar::tip;
+use crate::app::view::toolbar::{maybe_tooltip, tip};
 use crate::app::view::{
     CardMetrics, PREVIEW_INSET, TextSetting, docked_margin, gutter_card, inspector_panel,
     outline_sidebar, overlay_margin, render_markdown, render_plugin_document,
@@ -13,7 +13,9 @@ use crate::domain::create::is_valid_drop_target;
 use crate::domain::document::Document;
 use crate::domain::document::DocumentKind;
 use crate::domain::folder::{FolderNode, FolderStats, is_highlighted, parent_key};
+use crate::domain::git::ChangeKind;
 use crate::domain::minimap::Marks;
+use crate::domain::nav_git_status::{GutterStatus, NavGitStatus};
 use crate::domain::path_label;
 use crate::gutter::{GutterSide, LeftTab, RightTab};
 use crate::layout::spacing;
@@ -37,7 +39,7 @@ use iced::widget::{
     Column, Space, button, center, column, container, image, row, scrollable, stack, svg, text,
     text_editor, text_input, tooltip,
 };
-use iced::{Alignment, ContentFit, Element, Fill, Length, Padding, Pixels};
+use iced::{Alignment, Color, ContentFit, Element, Fill, Length, Padding, Pixels};
 use std::path::{Path, PathBuf};
 
 /// A mode's body plus, when a gutter is open and would otherwise sit in a
@@ -293,6 +295,111 @@ impl State {
                 .is_some_and(|drag| drag.hover.as_deref() == Some(path))
     }
 
+    /// This frame's per-file/per-folder git gutter state (STORY-077), built once from `self.git`
+    /// rather than per row -- `None` outside a repository, when the gutter column is skipped
+    /// entirely (AC4).
+    fn nav_git_status(&self) -> Option<NavGitStatus> {
+        self.git
+            .as_ref()
+            .map(|status| NavGitStatus::build(status, &self.config.scan_rules()))
+    }
+
+    /// The far-right per-file git-status gutter (STORY-077): two fixed slots, left staged
+    /// (green), right unstaged (red), sitting outside the row's own highlight button. Reserved
+    /// (as empty slots) whenever the workspace is a repository, so a row's width never jumps as
+    /// status changes; the column itself only exists when `nav_git_status` is `Some` (no repo,
+    /// no column -- AC4).
+    fn file_gutter(
+        &self,
+        nav_git_status: Option<&NavGitStatus>,
+        path: &Path,
+    ) -> Element<'static, Message> {
+        let Some(nav_git_status) = nav_git_status else {
+            return Space::new().into();
+        };
+        let colors = theme::colors(self.appearance);
+        let (staged_icon, unstaged_icon, hint) = match nav_git_status.file(path) {
+            None => (None, None, None),
+            Some(GutterStatus::Conflicted) => {
+                (None, Some(icons::WARNING), Some("Conflicted".to_string()))
+            }
+            Some(GutterStatus::Staged(kind)) => (
+                Some(kind_icon(kind)),
+                None,
+                Some(format!("Staged: {}", kind_label(kind))),
+            ),
+            Some(GutterStatus::Unstaged(kind)) => (
+                None,
+                Some(kind_icon(kind)),
+                Some(format!("Unstaged: {}", kind_label(kind))),
+            ),
+            Some(GutterStatus::Both { staged, unstaged }) => (
+                Some(kind_icon(staged)),
+                Some(kind_icon(unstaged)),
+                Some(format!(
+                    "Staged: {} / Unstaged: {}",
+                    kind_label(staged),
+                    kind_label(unstaged)
+                )),
+            ),
+        };
+        let gutter = gutter_row(
+            staged_icon,
+            unstaged_icon,
+            colors.git_staged,
+            colors.git_unstaged,
+        );
+        self.with_gutter_hint(gutter, hint)
+    }
+
+    /// A folder row's git-status rollup dot (STORY-077 AC#11): green and/or red, whether the
+    /// folder is expanded or collapsed. Same reserved-column rule as [`Self::file_gutter`].
+    fn folder_gutter(
+        &self,
+        nav_git_status: Option<&NavGitStatus>,
+        path: &Path,
+    ) -> Element<'static, Message> {
+        let Some(nav_git_status) = nav_git_status else {
+            return Space::new().into();
+        };
+        let colors = theme::colors(self.appearance);
+        let rollup = nav_git_status.folder(path);
+        let staged = rollup.is_some_and(|r| r.staged);
+        let unstaged = rollup.is_some_and(|r| r.unstaged);
+        let dot = |present: bool| present.then_some(icons::GIT_FOLDER_DOT);
+        let gutter = gutter_row(
+            dot(staged),
+            dot(unstaged),
+            colors.git_staged,
+            colors.git_unstaged,
+        );
+        let sides: Vec<&str> = [staged.then_some("staged"), unstaged.then_some("unstaged")]
+            .into_iter()
+            .flatten()
+            .collect();
+        let hint = (!sides.is_empty()).then(|| format!("Contains {} changes", sides.join(" and ")));
+        self.with_gutter_hint(gutter, hint)
+    }
+
+    /// Wraps a built gutter in its tooltip, when there is one to show (a clean/ignored file or
+    /// folder has nothing to hover).
+    fn with_gutter_hint(
+        &self,
+        gutter: Element<'static, Message>,
+        hint: Option<String>,
+    ) -> Element<'static, Message> {
+        match hint {
+            Some(hint) => maybe_tooltip(
+                gutter,
+                tip(hint, None, self.appearance),
+                tooltip::Position::Left,
+                self.menu_open(),
+            ),
+            None => gutter,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn folder_file_row(
         &self,
         root: &Path,
@@ -301,6 +408,7 @@ impl State {
         show_location: bool,
         has_folders: bool,
         depth: usize,
+        nav_git_status: Option<&NavGitStatus>,
     ) -> Element<'static, Message> {
         let colors = theme::colors(self.appearance);
         // Being renamed: the field takes the row's place, at the row's own indent.
@@ -351,10 +459,12 @@ impl State {
             path,
         );
         let button = self.nav_drag_zone(button, path, false);
-        // The indent sits outside the button so the highlight starts at the row's own content.
+        // The indent and gutter sit outside the button so the highlight starts at the row's own
+        // content and stays flush with its trailing edge.
         let row = row![
             Space::new().width(depth as f32 * spacing::list::TREE_INDENT + slot),
-            button
+            button,
+            self.file_gutter(nav_git_status, path),
         ];
         let target = ContextTarget::NavFile(path.to_path_buf());
         mark_cursor(
@@ -363,6 +473,7 @@ impl State {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn folder_tree_rows(
         &self,
         root: &Path,
@@ -371,6 +482,7 @@ impl State {
         depth: usize,
         selected: Option<&Document>,
         has_folders: bool,
+        nav_git_status: Option<&NavGitStatus>,
     ) -> Column<'static, Message> {
         let colors = theme::colors(self.appearance);
         let mut rows = column![].spacing(spacing::list::TREE_ROW_GAP);
@@ -417,7 +529,8 @@ impl State {
                     ContextArea::new(
                         row![
                             Space::new().width(depth as f32 * spacing::list::TREE_INDENT),
-                            folder_button
+                            folder_button,
+                            self.folder_gutter(nav_git_status, &child_path),
                         ],
                         move |at| Message::OpenContextMenu(target.clone(), at),
                     )
@@ -433,6 +546,7 @@ impl State {
                     depth + 1,
                     selected,
                     has_folders,
+                    nav_git_status,
                 ));
             }
         }
@@ -442,8 +556,15 @@ impl State {
                 selected.map(|doc| doc.path.as_path()),
                 file,
             );
-            rows =
-                rows.push(self.folder_file_row(root, file, is_selected, false, has_folders, depth));
+            rows = rows.push(self.folder_file_row(
+                root,
+                file,
+                is_selected,
+                false,
+                has_folders,
+                depth,
+                nav_git_status,
+            ));
         }
         rows
     }
@@ -455,6 +576,8 @@ impl State {
         query: &'a str,
         selected: Option<&'a Document>,
     ) -> Element<'a, Message> {
+        let nav_git_status = self.nav_git_status();
+        let nav_git_status = nav_git_status.as_ref();
         let matches = self.visible_matches(root, files, query);
         let mut list: Column<'_, Message> = column![].spacing(spacing::list::TREE_ROW_GAP);
         if self.nav.layout.is_flat(query) {
@@ -464,12 +587,28 @@ impl State {
                     selected.map(|doc| doc.path.as_path()),
                     path,
                 );
-                list = list.push(self.folder_file_row(root, path, is_selected, true, false, 0));
+                list = list.push(self.folder_file_row(
+                    root,
+                    path,
+                    is_selected,
+                    true,
+                    false,
+                    0,
+                    nav_git_status,
+                ));
             }
         } else {
             let tree = FolderNode::from_files(root, files);
             let has_folders = !tree.folders.is_empty();
-            list = list.push(self.folder_tree_rows(root, &tree, root, 0, selected, has_folders));
+            list = list.push(self.folder_tree_rows(
+                root,
+                &tree,
+                root,
+                0,
+                selected,
+                has_folders,
+                nav_git_status,
+            ));
         }
         if files.is_empty() {
             column![
@@ -1460,6 +1599,59 @@ fn mark_cursor(row: Element<'static, Message>, highlighted: bool) -> Element<'st
         container(row).id(NAV_CURSOR).into()
     } else {
         row
+    }
+}
+
+/// The nav's git-status gutter (STORY-077): two fixed slots, staged then unstaged, each either
+/// an icon recolored to that slot's color or empty, so the gutter's own width never depends on
+/// which side (if either) has something to show.
+fn gutter_row(
+    staged_icon: Option<&'static str>,
+    unstaged_icon: Option<&'static str>,
+    staged_color: Color,
+    unstaged_color: Color,
+) -> Element<'static, Message> {
+    let slot = |icon: Option<&'static str>, color: Color| -> Element<'static, Message> {
+        let content: Element<'static, Message> =
+            icon.map_or_else(|| Space::new().into(), |icon| svg_icon(icon, color, 13.0));
+        container(content)
+            .width(spacing::list::GUTTER_SLOT)
+            .height(spacing::list::GUTTER_SLOT)
+            .align_x(Alignment::Center)
+            .align_y(Alignment::Center)
+            .into()
+    };
+    container(
+        row![
+            slot(staged_icon, staged_color),
+            slot(unstaged_icon, unstaged_color)
+        ]
+        .spacing(spacing::list::GUTTER_GAP),
+    )
+    .padding(Padding::default().left(spacing::list::GUTTER_MARGIN))
+    .into()
+}
+
+/// The icon a [`ChangeKind`] shows in the gutter: `M`/`T` (pencil), `A`/`C` (plus), `R` (arrow),
+/// `D` (minus), `??` (question mark) -- the spec's icon table.
+fn kind_icon(kind: ChangeKind) -> &'static str {
+    match kind {
+        ChangeKind::Modified => icons::EDIT,
+        ChangeKind::Added => icons::ADD,
+        ChangeKind::Renamed => icons::GIT_RENAMED,
+        ChangeKind::Deleted => icons::GIT_DELETED,
+        ChangeKind::Untracked => icons::GIT_UNTRACKED,
+    }
+}
+
+/// The word a [`ChangeKind`] uses in the gutter's hover tooltip, e.g. "Staged: modified".
+fn kind_label(kind: ChangeKind) -> &'static str {
+    match kind {
+        ChangeKind::Modified => "modified",
+        ChangeKind::Added => "added",
+        ChangeKind::Renamed => "renamed",
+        ChangeKind::Deleted => "deleted",
+        ChangeKind::Untracked => "untracked",
     }
 }
 

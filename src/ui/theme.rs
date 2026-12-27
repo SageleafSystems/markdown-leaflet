@@ -79,6 +79,12 @@ pub struct Colors {
     pub file_icon: Color,
     pub folder_icon: Color,
     pub utility_icon: Color,
+    /// The file nav's per-file git gutter, staged (left) slot (STORY-077). Its own role, not
+    /// `accent` — a user who sets `accent` to a non-green color should not also recolor the
+    /// gutter's "staged" meaning.
+    pub git_staged: Color,
+    /// The file nav's per-file git gutter, unstaged (right) slot (STORY-077).
+    pub git_unstaged: Color,
 }
 
 impl Colors {
@@ -104,7 +110,9 @@ impl Colors {
             resize,
             file_icon,
             folder_icon,
-            utility_icon
+            utility_icon,
+            git_staged,
+            git_unstaged
         );
     }
 }
@@ -125,6 +133,8 @@ const DARK: Colors = Colors {
     file_icon: Color::from_rgb8(0x81, 0xb8, 0xeb),
     folder_icon: Color::from_rgb8(0xed, 0xbb, 0x67),
     utility_icon: Color::from_rgb8(0xa6, 0xff, 0x00),
+    git_staged: Color::from_rgb8(0x4c, 0xcd, 0x6a),
+    git_unstaged: Color::from_rgb8(0xff, 0x6b, 0x6b),
 };
 
 /// Cool canvas, white cards, and green accent from the HTML prototype.
@@ -143,6 +153,8 @@ const LIGHT: Colors = Colors {
     file_icon: Color::from_rgb8(0x25, 0x63, 0xeb),
     folder_icon: Color::from_rgb8(0xb4, 0x53, 0x09),
     utility_icon: Color::from_rgb8(0x2f, 0x9e, 0x58),
+    git_staged: Color::from_rgb8(0x1a, 0x7f, 0x37),
+    git_unstaged: Color::from_rgb8(0xd9, 0x2d, 0x20),
 };
 
 pub const fn colors(appearance: Appearance) -> Colors {
@@ -1643,6 +1655,23 @@ mod config_tests {
         assert_eq!(active.kind, AppearanceKind::Light);
         assert_eq!(active.colors.file_icon, Color::from_rgb8(0x12, 0x34, 0x56));
         assert_eq!(active.colors.background, LIGHT.background);
+    }
+
+    #[test]
+    fn git_staged_and_git_unstaged_are_overridable_and_default_to_green_and_red() {
+        let config = load(
+            "[theme]\nappearance = 'light'\n[theme.light]\ngit_staged = '#00ff00'\ngit_unstaged = '#ff00ff'\n",
+        );
+        let active = Appearance::from_config(&config, AppearanceKind::Dark).unwrap();
+        assert_eq!(active.colors.git_staged, Color::from_rgb8(0x00, 0xff, 0x00));
+        assert_eq!(
+            active.colors.git_unstaged,
+            Color::from_rgb8(0xff, 0x00, 0xff)
+        );
+        assert_eq!(DARK.git_staged, Color::from_rgb8(0x4c, 0xcd, 0x6a));
+        assert_eq!(DARK.git_unstaged, Color::from_rgb8(0xff, 0x6b, 0x6b));
+        assert_eq!(LIGHT.git_staged, Color::from_rgb8(0x1a, 0x7f, 0x37));
+        assert_eq!(LIGHT.git_unstaged, Color::from_rgb8(0xd9, 0x2d, 0x20));
     }
 
     #[test]

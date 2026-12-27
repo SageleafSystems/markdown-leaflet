@@ -1452,6 +1452,7 @@ mod tests {
         GitWorkspaceStatus {
             repo_root: PathBuf::from("/repo"),
             workspace_path: PathBuf::from("/repo"),
+            workspace_prefix: String::new(),
             branch: GitHead::Branch("main".into()),
             upstream: Some("origin/main".into()),
             ahead: None,
@@ -1491,6 +1492,7 @@ mod tests {
         let state = folder_state_with_git(GitWorkspaceStatus {
             repo_root: PathBuf::from("/repo"),
             workspace_path: PathBuf::from("/repo"),
+            workspace_prefix: String::new(),
             branch: GitHead::Branch("main".into()),
             upstream: None,
             ahead: None,
