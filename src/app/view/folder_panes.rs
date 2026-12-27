@@ -297,8 +297,9 @@ impl State {
 
     /// This frame's per-file/per-folder git gutter state (STORY-077), built once from `self.git`
     /// rather than per row -- `None` outside a repository, when the gutter column is skipped
-    /// entirely (AC4).
-    fn nav_git_status(&self) -> Option<NavGitStatus> {
+    /// entirely (AC4). `pub(crate)` so `State::diff_gutter_status` (STORY-078) can reuse the same
+    /// map for the open document instead of re-deriving it.
+    pub(crate) fn nav_git_status(&self) -> Option<NavGitStatus> {
         self.git
             .as_ref()
             .map(|status| NavGitStatus::build(status, &self.config.scan_rules()))
@@ -852,6 +853,42 @@ impl State {
         column![bar, scrolled].height(Fill).into()
     }
 
+    /// The preview pane's read-only Diff view (STORY-078): a unified diff of the open file
+    /// against `HEAD`, additions/removals tinted with the same `git_staged`/`git_unstaged`
+    /// colors as the file-nav gutter (STORY-077) -- no new palette roles. Static rows, not the
+    /// `text_editor` surface: there is nothing to edit, select, or find here in v1 (see the spec
+    /// doc's Out of scope), so unlike `source_editor` this has no gutter, no `DOC_SCROLL` id, and
+    /// no scroll-position continuity with Preview/Source.
+    fn diff_pane(&self, measure: f32) -> Element<'_, Message> {
+        let colors = theme::colors(self.appearance);
+        let size = typography::SOURCE_TEXT_SIZE * self.zoom;
+        let font = crate::ui::fonts::mono();
+        let line_height = LineHeight::Relative(typography::source_ratio(size, measure));
+        let Some(lines) = &self.diff_lines else {
+            let label = if self.diff_loading {
+                "Loading diff…"
+            } else {
+                ""
+            };
+            return container(text(label).font(font).size(size).color(colors.text_muted))
+                .padding(spacing::CARD_PAD)
+                .into();
+        };
+        let mut rows = Column::new();
+        for line in lines {
+            rows = rows.push(diff_row(line, colors, font, size, line_height));
+        }
+        scrollable(container(rows).padding(Padding {
+            top: spacing::units(2.0),
+            right: budget::SCROLLBAR_CLEARANCE,
+            bottom: spacing::units(2.0),
+            left: budget::TEXT_INSET,
+        }))
+        .width(Fill)
+        .height(Fill)
+        .into()
+    }
+
     /// Stands where the toolbar does while read-only, at the same height, so that starting to
     /// edit moves no text.
     fn read_only_strip(&self) -> Element<'_, Message> {
@@ -1116,6 +1153,7 @@ impl State {
                         }
                         // Shown by `source_editor` above.
                         DocumentView::Source => Space::new().into(),
+                        DocumentView::Diff => self.diff_pane(text_measure),
                     }
                 });
                 let alpha = self.edit_border.value();
@@ -1656,6 +1694,83 @@ fn kind_label(kind: ChangeKind) -> &'static str {
         ChangeKind::Renamed => "renamed",
         ChangeKind::Deleted => "deleted",
         ChangeKind::Untracked => "untracked",
+    }
+}
+
+/// How wide `diff_pane`'s marker column is: one character plus a little breathing room.
+const DIFF_MARKER_WIDTH: f32 = 20.0;
+
+/// One row of `diff_pane` (STORY-078): a +/-/blank marker column, then the line's text, with a
+/// low-alpha tint on added/removed rows matching `git_staged`/`git_unstaged` (reused, not a new
+/// palette role, per the spec doc's Scope decision). A `CollapsedContext` gap renders as a
+/// centered label instead of a two-column row.
+fn diff_row<'a>(
+    line: &crate::domain::diff::DiffLine,
+    colors: theme::Colors,
+    font: iced::Font,
+    size: f32,
+    line_height: LineHeight,
+) -> Element<'a, Message> {
+    use crate::domain::diff::DiffLine;
+
+    let side_row = |marker: &'static str, marker_color: Color, body: String, text_color: Color| {
+        row![
+            text(marker)
+                .font(font)
+                .size(size)
+                .line_height(line_height)
+                .color(marker_color)
+                .width(Length::Fixed(DIFF_MARKER_WIDTH)),
+            text(body)
+                .font(font)
+                .size(size)
+                .line_height(line_height)
+                .color(text_color),
+        ]
+        .width(Fill)
+    };
+
+    match line {
+        DiffLine::Context(body) => {
+            side_row(" ", colors.text_muted, body.clone(), colors.text).into()
+        }
+        DiffLine::Added(body) => {
+            container(side_row("+", colors.git_staged, body.clone(), colors.text))
+                .width(Fill)
+                .style(move |_theme| container::Style {
+                    background: Some(iced::Background::Color(Color {
+                        a: 0.14,
+                        ..colors.git_staged
+                    })),
+                    ..container::Style::default()
+                })
+                .into()
+        }
+        DiffLine::Removed(body) => container(side_row(
+            "-",
+            colors.git_unstaged,
+            body.clone(),
+            colors.text,
+        ))
+        .width(Fill)
+        .style(move |_theme| container::Style {
+            background: Some(iced::Background::Color(Color {
+                a: 0.14,
+                ..colors.git_unstaged
+            })),
+            ..container::Style::default()
+        })
+        .into(),
+        DiffLine::CollapsedContext(count) => container(
+            text(format!("⋯ {count} unchanged lines ⋯"))
+                .font(font)
+                .size(size * 0.9)
+                .color(colors.text_muted),
+        )
+        .width(Fill)
+        .center_x(Fill)
+        .padding(spacing::HALF)
+        .into(),
     }
 }
 

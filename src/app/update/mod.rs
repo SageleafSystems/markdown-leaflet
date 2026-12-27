@@ -240,6 +240,8 @@ impl State {
             }
             Message::RefreshGitStatus
             | Message::GitStatusLoaded(..)
+            | Message::RefreshDiffView
+            | Message::DiffLoaded(..)
             | Message::CopyGitBranchName
             | Message::OpenGitTerminal
             | Message::ShowGitChangedFiles

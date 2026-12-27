@@ -35,6 +35,32 @@ impl State {
                 }
                 Task::none()
             }
+            Message::RefreshDiffView => self.refresh_diff_view(),
+            Message::DiffLoaded(path, result) => {
+                // A reply for a document that's no longer open (closed, or another file opened
+                // meanwhile) is stale; only the open document's answer is shown (STORY-078).
+                if self.current_document().map(|doc| doc.path.as_path()) != Some(path.as_path()) {
+                    return Task::none();
+                }
+                self.diff_loading = false;
+                match result {
+                    Ok(raw) => {
+                        let content = self
+                            .current_document()
+                            .map_or_else(String::new, |doc| doc.raw.clone());
+                        self.diff_lines = Some(crate::domain::diff::lines_for(&raw, &content));
+                        self.diff_path = Some(path);
+                    }
+                    Err(error) => {
+                        tracing::warn!(context = "git", %error, "diff refresh failed");
+                        self.error = Some(crate::app::ErrorNotice::new(
+                            format!("Couldn't read the diff: {error}"),
+                            Some(Message::RefreshDiffView),
+                        ));
+                    }
+                }
+                Task::none()
+            }
             Message::CopyGitBranchName => self.git.as_ref().map_or_else(Task::none, |status| {
                 iced::clipboard::write(status.branch.label().to_string())
             }),
@@ -150,7 +176,18 @@ impl State {
             self.git_refresh_pending = true;
             return Task::none();
         }
-        self.refresh_git_status()
+        Task::batch([self.refresh_git_status(), self.maybe_refresh_diff_view()])
+    }
+
+    /// Starts `refresh_diff_view` if the Diff view is open and not already loading (STORY-078).
+    /// Piggybacked on every `maybe_refresh_git_status` call site -- open, save, reload, window
+    /// focus, manual refresh -- since those are exactly the moments a shown diff could be stale
+    /// too, with no new polling of its own (AC7).
+    fn maybe_refresh_diff_view(&mut self) -> Task<Message> {
+        if self.document_view != crate::app::DocumentView::Diff || self.diff_loading {
+            return Task::none();
+        }
+        self.refresh_diff_view()
     }
 
     /// Starts a `domain::git::status` query for the open workspace, off the UI thread; its result
@@ -180,6 +217,55 @@ impl State {
                 }
             },
             move |result| Message::GitStatusLoaded(root.clone(), result),
+        )
+    }
+
+    /// Starts a `domain::git::diff` query for the open document, off the UI thread; its result
+    /// arrives as `Message::DiffLoaded`, named by the path it was asked about so a reply for a
+    /// document that's no longer open is dropped rather than shown (STORY-078). Clears the
+    /// cached diff instead of querying when there's no repo or no document open -- the Diff
+    /// toggle is already disabled in that case (`State::diff_gutter_status`), so this is a
+    /// defensive fallback, not the normal path.
+    pub(crate) fn refresh_diff_view(&mut self) -> Task<Message> {
+        let (Some(repo_root), Some(doc)) = (
+            self.git.as_ref().map(|status| status.repo_root.clone()),
+            self.current_document(),
+        ) else {
+            self.diff_lines = None;
+            self.diff_path = None;
+            self.diff_loading = false;
+            return Task::none();
+        };
+        let path = doc.path.clone();
+        // A purely untracked file (no HEAD blob at all) has nothing for `git diff HEAD` to
+        // compare against -- skip the subprocess and render the whole file as additions
+        // directly (AC3). A file that's untracked *and* staged-deleted (re-added after its
+        // index entry was removed) still has a HEAD blob, so that combination falls through to
+        // a real diff below, same as any other change.
+        if matches!(
+            self.diff_gutter_status(),
+            Some(crate::domain::nav_git_status::GutterStatus::Unstaged(
+                git::ChangeKind::Untracked
+            ))
+        ) {
+            self.diff_lines = Some(crate::domain::diff::lines_for("", &doc.raw));
+            self.diff_path = Some(path);
+            self.diff_loading = false;
+            return Task::none();
+        }
+        self.diff_loading = true;
+        Task::perform(
+            {
+                let repo_root = repo_root.clone();
+                let path = path.clone();
+                async move {
+                    tokio::task::spawn_blocking(move || git::diff(&repo_root, &path))
+                        .await
+                        .map_err(|error| format!("background task failed: {error}"))
+                        .and_then(|result| result.map_err(|error| error.to_string()))
+                }
+            },
+            move |result| Message::DiffLoaded(path.clone(), result),
         )
     }
 
@@ -683,5 +769,127 @@ mod tests {
         // (now-resetting-elsewhere) in-flight flag as it was.
         assert_eq!(state.git_op_in_flight, Some(crate::app::GitOp::Fetch));
         assert!(!state.git_loading);
+    }
+
+    /// A throwaway repo with one committed file and `name` open on disk but not yet committed
+    /// or staged (STORY-078's Diff view tests).
+    fn repo_with_an_untracked_file(name: &str, content: &str) -> crate::testutil::ScratchDir {
+        let dir = crate::testutil::scratch_dir(name);
+        let run = |args: &[&str]| {
+            let output = Command::new("git")
+                .current_dir(&*dir)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "git {args:?} failed");
+        };
+        run(&["init", "-q", "-b", "main"]);
+        run(&["config", "user.email", "test@example.com"]);
+        run(&["config", "user.name", "Test"]);
+        fs::write(dir.join("README.md"), "placeholder").unwrap();
+        run(&["add", "README.md"]);
+        run(&["commit", "-q", "-m", "initial"]);
+        fs::write(dir.join("new.md"), content).unwrap();
+        dir
+    }
+
+    /// Opens `name` under `root`'s workspace with `status`'s one changed-file entry for it, as
+    /// the Diff toggle sees it: `nav_git_status` keys off absolute, repo-relative-joined paths
+    /// (`status.workspace_path` + the entry's path), so this mirrors the real `State` the
+    /// toolbar button and `refresh_diff_view` run against instead of calling either directly.
+    fn open_document_with_status(
+        root: &std::path::Path,
+        name: &str,
+        status: GitWorkspaceStatus,
+    ) -> State {
+        let doc = crate::domain::document::Document::open(root.join(name)).unwrap();
+        let mut state = open_folder(root.to_str().unwrap());
+        state.mode = Mode::Folder {
+            root: root.to_path_buf(),
+            files: Vec::new(),
+            query: String::new(),
+            selected: Some(doc),
+        };
+        state.git = Some(status);
+        state
+    }
+
+    #[test]
+    fn an_untracked_open_document_renders_as_additions_without_a_git_diff_call() {
+        let repo = repo_with_an_untracked_file("diff-untracked", "one\ntwo\n");
+        let mut state = open_document_with_status(
+            repo.path(),
+            "new.md",
+            GitWorkspaceStatus {
+                changed_files: vec![crate::domain::git::ChangedFile {
+                    path: PathBuf::from("new.md"),
+                    state: crate::domain::git::ChangeState::Untracked,
+                    kind: Some(crate::domain::git::ChangeKind::Untracked),
+                }],
+                ..status_at(repo.path().to_str().unwrap())
+            },
+        );
+
+        let _ = state.update(Message::RefreshDiffView);
+
+        // Resolved synchronously (`Task::none()`), unlike a tracked change: there is no HEAD
+        // blob for `git diff` to compare against, so AC3 skips the subprocess entirely.
+        assert!(!state.diff_loading);
+        assert_eq!(
+            state.diff_lines,
+            Some(vec![
+                crate::domain::diff::DiffLine::Added("one".to_string()),
+                crate::domain::diff::DiffLine::Added("two".to_string()),
+            ])
+        );
+    }
+
+    #[test]
+    fn the_diff_toggle_is_disabled_on_a_clean_document() {
+        let repo = repo_with_an_untracked_file("diff-clean", "placeholder");
+        // README.md is the committed, unmodified file -- no entry in `changed_files` at all.
+        let state = open_document_with_status(
+            repo.path(),
+            "README.md",
+            status_at(repo.path().to_str().unwrap()),
+        );
+        assert!(state.diff_gutter_status().is_none());
+    }
+
+    #[test]
+    fn toggle_diff_view_enters_diff_and_starts_a_refresh_only_when_theres_something_to_diff() {
+        let repo = repo_with_an_untracked_file("diff-toggle", "one\n");
+        let mut state = open_document_with_status(
+            repo.path(),
+            "new.md",
+            GitWorkspaceStatus {
+                changed_files: vec![crate::domain::git::ChangedFile {
+                    path: PathBuf::from("new.md"),
+                    state: crate::domain::git::ChangeState::Untracked,
+                    kind: Some(crate::domain::git::ChangeKind::Untracked),
+                }],
+                ..status_at(repo.path().to_str().unwrap())
+            },
+        );
+
+        assert!(state.toggle_diff_view());
+        assert_eq!(state.document_view, crate::app::DocumentView::Diff);
+
+        // Toggling again leaves Diff, dropping the cached lines rather than starting a refresh.
+        assert!(!state.toggle_diff_view());
+        assert_eq!(state.document_view, crate::app::DocumentView::Preview);
+        assert!(state.diff_lines.is_none());
+    }
+
+    #[test]
+    fn toggle_diff_view_does_nothing_on_a_clean_document() {
+        let repo = repo_with_an_untracked_file("diff-toggle-clean", "placeholder");
+        let mut state = open_document_with_status(
+            repo.path(),
+            "README.md",
+            status_at(repo.path().to_str().unwrap()),
+        );
+        assert!(!state.toggle_diff_view());
+        assert_eq!(state.document_view, crate::app::DocumentView::Preview);
     }
 }
