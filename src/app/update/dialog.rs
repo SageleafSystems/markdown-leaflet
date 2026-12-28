@@ -26,7 +26,6 @@ pub(crate) enum Control {
     Close,
     Cancel,
     Trash,
-    Switch,
     Save,
     Discard,
     OpenFolder,
@@ -75,7 +74,6 @@ impl State {
         match dialog {
             Dialog::About | Dialog::Shortcuts | Dialog::GitChangedFiles => vec![C::Close],
             Dialog::ConfirmDelete => vec![C::Trash, C::Cancel],
-            Dialog::SwitchWorkspace => vec![C::Switch, C::Cancel],
             Dialog::DiscardEditChanges => vec![C::Save, C::Discard, C::Cancel],
             Dialog::GitCommit | Dialog::NewItem => vec![C::Field, C::Confirm, C::Cancel],
             Dialog::ExternalLink => [C::OpenFolder, C::OpenDocument]
@@ -96,15 +94,12 @@ impl State {
     }
 
     /// Where a dialog starts: its text field, else a choice a reflex Enter can't regret.
-    /// `SwitchWorkspace` starts on Switch so Enter, Enter completes the activation that opened
-    /// it (STORY-069 D7); the dirty-edit guard still runs first.
     fn default_control(&self, dialog: Dialog) -> usize {
         let wanted = match dialog {
             Dialog::About | Dialog::Shortcuts | Dialog::GitChangedFiles => Control::Close,
             Dialog::ConfirmDelete | Dialog::DiscardEditChanges | Dialog::ExternalLink => {
                 Control::Cancel
             }
-            Dialog::SwitchWorkspace => Control::Switch,
             Dialog::ExcludePatterns | Dialog::GitCommit | Dialog::NewItem => Control::Field,
         };
         self.controls(dialog)
@@ -135,14 +130,12 @@ impl State {
             Control::Close => Message::DismissDialog,
             Control::Cancel => match dialog {
                 Dialog::ConfirmDelete => Message::CancelDelete,
-                Dialog::SwitchWorkspace => Message::CancelSwitchWorkspace,
                 Dialog::DiscardEditChanges => Message::CancelDiscardEdit,
                 Dialog::ExternalLink => Message::CancelExternalLink,
                 Dialog::NewItem => Message::NewItemCancel,
                 _ => Message::DismissDialog,
             },
             Control::Trash => Message::ConfirmDelete,
-            Control::Switch => Message::ConfirmSwitchWorkspace,
             Control::Save => {
                 return (!matches!(self.save_status, Some(SaveStatus::Saving)))
                     .then_some(Message::SaveEdit);

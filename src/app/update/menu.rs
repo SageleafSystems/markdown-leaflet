@@ -2,9 +2,7 @@
 //! Menus.
 
 use crate::actions::MenuAction;
-use crate::app::{
-    Dialog, ErrorNotice, FindState, Message, Mode, PendingDiscard, State, detect_appearance,
-};
+use crate::app::{Dialog, ErrorNotice, Message, PendingDiscard, State, detect_appearance};
 use crate::config::{Config, ConfigError, ExternalLinkAction};
 use crate::gutter::{GutterSide, RightTab};
 use crate::ui::theme::Appearance;
@@ -37,19 +35,7 @@ impl State {
                 if let Some(guard) = self.guard_dirty_action(PendingDiscard::CloseCurrent) {
                     return guard;
                 }
-                self.mode = Mode::Welcome;
-                self.nav.history.clear();
-                self.nav.history_target = None;
-                self.find = FindState::default();
-                self.nav.cursor = None;
-                self.nav.invalidate_pending();
-                self.clear_minimap();
-                // Defensive: nothing should be dirty here (the guard above already caught
-                // that), but a clean, non-`None` session must not linger either.
-                self.edit = None;
-                self.editing = false;
-                self.edit_border.snap_to(0.0);
-                Task::none()
+                self.close_active_tab()
             }
             MenuAction::Print => self.print_current_document(),
             MenuAction::ClearImageCache => self.clear_image_cache(),
@@ -292,6 +278,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::Mode;
     use crate::domain::document::Document;
     use iced::widget::text_editor::{Action, Edit};
 
@@ -371,5 +358,99 @@ mod tests {
             state.nav.pending_discard,
             Some(PendingDiscard::Quit)
         ));
+    }
+
+    /// STORY-018.03 AC#5: closing the active tab switches to whichever tab `TabSet::close`
+    /// leaves active, rather than always resetting to Welcome.
+    #[test]
+    fn close_current_switches_to_the_remaining_tab_instead_of_welcome() {
+        let dir_a = crate::testutil::scratch_dir("menu-close-a");
+        std::fs::write(dir_a.join("a.md"), "# a").unwrap();
+        let dir_b = crate::testutil::scratch_dir("menu-close-b");
+        std::fs::write(dir_b.join("b.md"), "# b").unwrap();
+        let mut state = State::blank();
+        state.mode = Mode::Folder {
+            root: dir_a.to_path_buf(),
+            files: vec![dir_a.join("a.md")],
+            query: String::new(),
+            selected: Document::open(dir_a.join("a.md")).ok(),
+        };
+        state.tabs.add(dir_a.to_path_buf());
+        let _ = state.open_as_new_tab(dir_b.to_path_buf());
+        state.mode = Mode::Folder {
+            root: dir_b.to_path_buf(),
+            files: vec![dir_b.join("b.md")],
+            query: String::new(),
+            selected: Document::open(dir_b.join("b.md")).ok(),
+        };
+        assert_eq!(state.tabs.len(), 2);
+        assert_eq!(state.tabs.active_index(), Some(1));
+
+        let _ = state.update(Message::MenuAction(MenuAction::CloseCurrent));
+        assert_eq!(state.tabs.len(), 1, "the other tab stays open");
+        assert_eq!(state.tabs.active_index(), Some(0));
+        match &state.mode {
+            Mode::Folder { root, .. } => assert_eq!(root, &dir_a.to_path_buf()),
+            Mode::Welcome => panic!("the remaining tab should still be open, not Welcome"),
+        }
+    }
+
+    /// STORY-018.03 AC#6: quitting with more than one dirty tab walks to each in turn, asking
+    /// Save/Discard/Cancel for every one, instead of discarding every tab but the active one
+    /// silently.
+    #[test]
+    fn quit_walks_through_every_dirty_tab_before_exiting() {
+        let dir_a = crate::testutil::scratch_dir("menu-quit-walk-a");
+        std::fs::write(dir_a.join("a.md"), "hello").unwrap();
+        let mut state = State::blank();
+        state.mode = Mode::Folder {
+            root: dir_a.to_path_buf(),
+            files: vec![dir_a.join("a.md")],
+            query: String::new(),
+            selected: Document::open(dir_a.join("a.md")).ok(),
+        };
+        state.tabs.add(dir_a.to_path_buf());
+        let _ = state.update(Message::StartEdit);
+        let _ = state.update(Message::EditorAction(Action::Edit(Edit::Insert('!'))));
+        assert!(state.edit.as_ref().unwrap().is_dirty());
+
+        let dir_b = crate::testutil::scratch_dir("menu-quit-walk-b");
+        std::fs::write(dir_b.join("b.md"), "hello").unwrap();
+        // Opening a new tab never prompts, even with the tab being left dirty (doc-008): it is
+        // parked, not discarded.
+        let _ = state.open_as_new_tab(dir_b.to_path_buf());
+        state.mode = Mode::Folder {
+            root: dir_b.to_path_buf(),
+            files: vec![dir_b.join("b.md")],
+            query: String::new(),
+            selected: Document::open(dir_b.join("b.md")).ok(),
+        };
+        let _ = state.update(Message::StartEdit);
+        let _ = state.update(Message::EditorAction(Action::Edit(Edit::Insert('!'))));
+        assert!(state.edit.as_ref().unwrap().is_dirty());
+        assert_eq!(state.tabs.active_index(), Some(1));
+
+        // The active tab (1) is dirty, so the usual single-tab guard catches it first.
+        let _ = state.update(Message::MenuAction(MenuAction::Quit));
+        assert_eq!(state.menus.dialog, Some(Dialog::DiscardEditChanges));
+        assert_eq!(state.nav.pending_discard, Some(PendingDiscard::Quit));
+        assert_eq!(state.tabs.active_index(), Some(1));
+
+        // Discarding tab 1's edit re-guards the quit (STORY-018.03 AC#6), which finds tab 0
+        // still dirty, switches to it, and asks again -- rather than exiting with tab 0's edit
+        // silently dropped.
+        let _ = state.update(Message::ConfirmDiscardEdit);
+        assert_eq!(
+            state.tabs.active_index(),
+            Some(0),
+            "walked to the other dirty tab"
+        );
+        assert_eq!(state.menus.dialog, Some(Dialog::DiscardEditChanges));
+        assert_eq!(state.nav.pending_discard, Some(PendingDiscard::Quit));
+
+        // Discarding tab 0's edit too leaves nothing dirty, so the quit finally proceeds.
+        let _ = state.update(Message::ConfirmDiscardEdit);
+        assert!(state.menus.dialog.is_none());
+        assert!(!state.has_unsaved_edit());
     }
 }

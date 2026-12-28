@@ -41,7 +41,6 @@ use crate::domain::edit::EditSession;
 use crate::domain::folder::{NavLayout, SearchScope};
 use crate::domain::git::GitWorkspaceStatus;
 use crate::domain::history::History;
-use crate::domain::recent::RecentItem;
 use crate::gutter::LeftTab;
 use crate::gutter::motion::Eased;
 use std::collections::BTreeSet;
@@ -50,7 +49,6 @@ use std::time::Duration;
 
 /// A folder tab's state while it is not the active one. See the module doc for which fields
 /// this does and does not cover, and why.
-#[allow(dead_code)] // Not read back out of `State::parked` until STORY-018.03 wires tab switching to the UI.
 pub(crate) struct ParkedTab {
     pub(crate) root: PathBuf,
     pub(crate) files: Vec<PathBuf>,
@@ -70,7 +68,6 @@ pub(crate) struct ParkedTab {
     pub(crate) pending_delete: Option<PathBuf>,
     pub(crate) pending_external: Option<PathBuf>,
     pub(crate) pending_discard: Option<PendingDiscard>,
-    pub(crate) pending_switch_workspace: Option<RecentItem>,
     pub(crate) edit_after_load: bool,
     pub(crate) external_always: bool,
     pub(crate) search_scope: SearchScope,
@@ -88,4 +85,50 @@ pub(crate) struct ParkedTab {
     pub(crate) edit: Option<EditSession>,
     pub(crate) editing: bool,
     pub(crate) edit_border: Eased,
+}
+
+impl ParkedTab {
+    /// A brand-new tab's starting snapshot (STORY-018.03): `root` just added to `TabSet`,
+    /// nothing scanned or selected yet. `State::open_as_new_tab` restores this one tick, before
+    /// the caller's own open (`request_open`/`show_workspace`, or an already-scanned result)
+    /// fills it in for real, through the same "replace the active tab" path every open uses.
+    pub(crate) fn blank(root: PathBuf) -> Self {
+        Self {
+            root,
+            files: Vec::new(),
+            query: String::new(),
+            selected: None,
+            find: FindState::default(),
+            left_tab: LeftTab::Files,
+            cursor: None,
+            last_scan: Duration::ZERO,
+            expanded: BTreeSet::new(),
+            layout: NavLayout::default(),
+            history: History::default(),
+            history_target: None,
+            scroll_y: 0.0,
+            draft: None,
+            draft_hover: false,
+            pending_delete: None,
+            pending_external: None,
+            pending_discard: None,
+            edit_after_load: false,
+            external_always: false,
+            search_scope: SearchScope::default(),
+            content_query: String::new(),
+            content_matches: Vec::new(),
+            press: None,
+            drag: None,
+            undo_toast: None,
+            git: None,
+            git_commit_message: String::new(),
+            git_commit_error: None,
+            diff_lines: None,
+            diff_path: None,
+            document_view: DocumentView::default(),
+            edit: None,
+            editing: false,
+            edit_border: Eased::default(),
+        }
+    }
 }

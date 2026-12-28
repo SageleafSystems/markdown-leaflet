@@ -12,7 +12,7 @@ use crate::domain::minimap::{Block, Geometry};
 use crate::domain::recent;
 use crate::domain::recent::{RecentItem, RecentKind};
 use crate::domain::selection::{BlockId, Selection};
-use crate::domain::tabs::TabSet;
+use crate::domain::tabs::{Focused, TabSet};
 use crate::domain::walk::is_image_path;
 use crate::domain::workspace::{OpenError, OpenRequest, SelectionIssue, Workspace};
 use crate::gutter::motion::{Eased, Tween};
@@ -66,11 +66,6 @@ pub(crate) enum Dialog {
     /// draft text lives in `State::git_commit_message`, not in this variant, same as `NewItem`'s
     /// draft lives in `NavState::draft`.
     GitCommit,
-    /// Warns that activating `NavState::pending_switch_workspace` will leave the open workspace,
-    /// before a user-initiated pick of another workspace's Recent entry acts on it (STORY-069
-    /// D6/F5) — never shown for `OpenRecent`'s unprompted raw open (Finder, CLI, drop, pickers,
-    /// Retry).
-    SwitchWorkspace,
 }
 
 /// Which network write operation (TASK-014.06's `fetch`/`pull_rebase`/`push`) is currently running, if
@@ -218,16 +213,11 @@ pub(crate) struct State {
     /// move/copy action can flip the instant the drag-copy modifier is pressed or released,
     /// without waiting for a fresh key event.
     pub(crate) modifiers: iced::keyboard::Modifiers,
-    /// Open folder tabs: their roots, order, and which is active (STORY-018.01). Empty until
-    /// STORY-018.03 wires opening a folder to `add` a tab instead of just replacing `mode`, so
-    /// nothing outside tests drives this yet -- same as `TabSet`'s own methods.
-    #[allow(dead_code)]
+    /// Open folder tabs: their roots, order, and which is active (STORY-018.01).
     pub(crate) tabs: TabSet,
     /// Every non-active tab's parked state, indexed the same as `tabs.roots()`; the active
     /// index's slot is always `None` (its state lives directly in the fields above instead) —
-    /// see `park_active_tab`/`restore_tab` (STORY-018.02). Unread outside tests until
-    /// STORY-018.03 wires `switch_tab` to the UI.
-    #[allow(dead_code)]
+    /// see `park_active_tab`/`restore_tab` (STORY-018.02).
     pub(crate) parked: Vec<Option<ParkedTab>>,
 }
 
@@ -413,9 +403,6 @@ pub(crate) struct NavState {
     /// The action a `guard_dirty_action` call deferred, while the discard-changes dialog asks
     /// about the dirty editing session in the way (issue #84).
     pub(crate) pending_discard: Option<PendingDiscard>,
-    /// The other workspace's Recent entry `Dialog::SwitchWorkspace` is asking about (STORY-069
-    /// D6/F5).
-    pub(crate) pending_switch_workspace: Option<RecentItem>,
     /// Set by a double-click that asked to edit a file not already open (issue #84): once its
     /// `DocumentLoaded` lands, `files::document_loaded` starts editing it. Left `false` by a
     /// double-click deferred behind the discard-changes dialog, so cancelling or discarding
@@ -478,7 +465,7 @@ pub(crate) enum ViewPolicy {
 
 /// An action `State::guard_dirty_action` deferred behind `Dialog::DiscardEditChanges`, to
 /// replay once the dialog resolves (issue #84).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum PendingDiscard {
     OpenFile(PathBuf),
     OpenWorkspace(OpenRequest, ViewPolicy),
@@ -1036,6 +1023,10 @@ impl State {
             issue,
             unreadable,
         } = workspace;
+        // STORY-018.03 AC#1: every opening path that reaches here (the caller already checked
+        // `existing_tab_for`, so `root` is never open in another tab) replaces the active tab's
+        // root, or adds the first one at boot -- always `Focused::Added`.
+        self.tabs.replace_active(root.clone());
         self.find = FindState::default();
         let restore_error = issue.map(|issue| {
             let retry = match &issue {
@@ -1413,8 +1404,6 @@ impl State {
     /// Window-wide fields (the generation counters, the Recent cursor, in-flight flags, caches)
     /// are left alone; `tab_park`'s module doc says why. Panics if no folder is open: callers
     /// only park an active tab, and `TabSet::active_root` being `Some` is what makes one active.
-    /// Unread outside tests until STORY-018.03 drives `switch_tab` from the open/close flow.
-    #[allow(dead_code)]
     pub(crate) fn park_active_tab(&mut self) -> ParkedTab {
         let Mode::Folder {
             root,
@@ -1451,7 +1440,6 @@ impl State {
             pending_delete,
             pending_external,
             pending_discard,
-            pending_switch_workspace,
             edit_after_load,
             external_always,
             search_scope,
@@ -1491,7 +1479,6 @@ impl State {
             pending_delete: None,
             pending_external: None,
             pending_discard: None,
-            pending_switch_workspace: None,
             edit_after_load: false,
             external_always: false,
             search_scope: crate::domain::folder::SearchScope::default(),
@@ -1540,7 +1527,6 @@ impl State {
             pending_delete,
             pending_external,
             pending_discard,
-            pending_switch_workspace,
             edit_after_load,
             external_always,
             search_scope,
@@ -1564,8 +1550,6 @@ impl State {
     /// Puts a parked tab's state back as the active tab's (STORY-018.02), mirroring
     /// `park_active_tab`. Does not itself start the rescan/git-refresh/reload-if-changed that
     /// activating a tab should (`update::files::activate_tab` does); callers chain that in.
-    /// Unread outside tests until STORY-018.03 drives `switch_tab` from the open/close flow.
-    #[allow(dead_code)]
     pub(crate) fn restore_tab(&mut self, parked: ParkedTab) {
         let ParkedTab {
             root,
@@ -1586,7 +1570,6 @@ impl State {
             pending_delete,
             pending_external,
             pending_discard,
-            pending_switch_workspace,
             edit_after_load,
             external_always,
             search_scope,
@@ -1625,7 +1608,6 @@ impl State {
         self.nav.pending_delete = pending_delete;
         self.nav.pending_external = pending_external;
         self.nav.pending_discard = pending_discard;
-        self.nav.pending_switch_workspace = pending_switch_workspace;
         self.nav.edit_after_load = edit_after_load;
         self.nav.external_always = external_always;
         self.nav.search_scope = search_scope;
@@ -1654,33 +1636,119 @@ impl State {
 
     /// Switches the active tab to `index`, parking the current one and restoring `index`'s --
     /// a no-op if `index` is already active or out of range (STORY-018.02). Every non-active
-    /// tab index must already hold a parked snapshot (`self.parked[index]` is `Some`): nothing
-    /// populates one yet, since STORY-018.03 is what will drive `tabs.add`/`close` and give a
-    /// freshly opened tab its first snapshot. Invalidates the generation counters an in-flight
-    /// open, document load, or content search for the tab being parked is tagged with (doc-009's
-    /// async-hazard list), so a reply that lands after this returns cannot land in the newly
-    /// active tab instead. Unread outside tests until STORY-018.03 calls it from the UI; the
-    /// `expect` on an always-populated parked slot is an internal invariant `park_active_tab`
-    /// and this function's own callers keep, not a thing a user action can trigger.
-    #[allow(dead_code, clippy::expect_used)]
+    /// tab index must already hold a parked snapshot (`self.parked[index]` is `Some`): `close`
+    /// and `open_as_new_tab` are the two places that keep that true for a tab this never parked
+    /// before. The `expect` on an always-populated parked slot is an internal invariant those
+    /// callers keep, not a thing a user action can trigger.
+    #[allow(clippy::expect_used)]
     pub(crate) fn switch_tab(&mut self, index: usize) -> Task<Message> {
-        if self.tabs.active_index() == Some(index) || index >= self.tabs.len() {
+        let previous_active = self.tabs.active_index();
+        if previous_active == Some(index) || index >= self.tabs.len() {
             return Task::none();
         }
         self.parked.resize_with(self.tabs.len(), || None);
-        if let Some(current) = self.tabs.active_index() {
-            self.parked[current] = Some(self.park_active_tab());
-        }
         let target = self.parked[index]
             .take()
             .expect("every non-active tab holds a parked snapshot");
+        self.switch_to(previous_active, index, target)
+    }
+
+    /// Parks `previous_active` (if there was one) and restores `target` as `index` -- the shared
+    /// second half of `switch_tab` and `open_as_new_tab` (STORY-018.03). Takes the tab being left
+    /// as a parameter, captured by the caller before any `TabSet` mutation, rather than reading
+    /// `self.tabs.active_index()` here: `TabSet::add` already moves `active` to the tab it just
+    /// added, so re-deriving "the tab being left" afterward would see the new tab as already
+    /// active and silently skip parking the one actually being left.
+    fn switch_to(
+        &mut self,
+        previous_active: Option<usize>,
+        index: usize,
+        target: ParkedTab,
+    ) -> Task<Message> {
+        if let Some(current) = previous_active
+            && current != index
+        {
+            self.parked.resize_with(self.tabs.len(), || None);
+            self.parked[current] = Some(self.park_active_tab());
+        }
         self.restore_tab(target);
         self.tabs.focus(index);
+        self.invalidate_tab_async_state();
+        self.activate_tab()
+    }
+
+    /// Adds `root` as a brand-new tab and switches into it (STORY-018.03 AC#2/#4) -- never
+    /// prompts about the tab being left, same as switching between tabs that already exist.
+    /// Callers must already have ruled out `root` being open elsewhere (`existing_tab_for`); the
+    /// blank snapshot this restores is immediately superseded once the caller's own open for the
+    /// same root finishes, through `show_workspace`'s "replace the active tab" bookkeeping --
+    /// `switch_to`'s own rescan of the still-empty tab (via `activate_tab`) is redundant work in
+    /// that moment, not a correctness issue.
+    pub(crate) fn open_as_new_tab(&mut self, root: PathBuf) -> Task<Message> {
+        let previous_active = self.tabs.active_index();
+        // Keeps today's sidebar tab showing until the caller's own open (`show_workspace`)
+        // decides what it should be for real -- the blank tab has no view preference of its own
+        // yet, and a brand-new tab appearing should not itself flip Recent back to Files.
+        let left_tab = self.gutters.left_tab;
+        let Focused::Added(index) = self.tabs.add(root.clone()) else {
+            unreachable!("callers already rule out root being open elsewhere")
+        };
+        self.parked.resize_with(self.tabs.len(), || None);
+        self.switch_to(
+            previous_active,
+            index,
+            ParkedTab {
+                left_tab,
+                ..ParkedTab::blank(root)
+            },
+        )
+    }
+
+    /// Closes the active tab (STORY-018.03 AC#5): switches to whichever tab `TabSet::close`
+    /// leaves active, or returns to Welcome once none remain. The caller
+    /// (`MenuAction::CloseCurrent`) already guarded the active tab's own unsaved changes.
+    #[allow(clippy::expect_used)]
+    pub(crate) fn close_active_tab(&mut self) -> Task<Message> {
+        let Some(active) = self.tabs.active_index() else {
+            return self.reset_to_welcome();
+        };
+        let Some(next) = self.tabs.close(active) else {
+            return self.reset_to_welcome();
+        };
+        self.parked.remove(active);
+        let target = self.parked[next]
+            .take()
+            .expect("TabSet::close always leaves a tab with its own parked snapshot active");
+        self.restore_tab(target);
+        self.invalidate_tab_async_state();
+        self.activate_tab()
+    }
+
+    /// Leaves every tab behind and returns to the Welcome screen (STORY-018.03 AC#5: closing the
+    /// last tab) -- the same reset `MenuAction::CloseCurrent` always did before tabs existed.
+    pub(crate) fn reset_to_welcome(&mut self) -> Task<Message> {
+        self.mode = Mode::Welcome;
+        self.nav.history.clear();
+        self.nav.history_target = None;
+        self.find = FindState::default();
+        self.nav.cursor = None;
+        self.nav.invalidate_pending();
+        self.clear_minimap();
+        self.edit = None;
+        self.editing = false;
+        self.edit_border.snap_to(0.0);
+        Task::none()
+    }
+
+    /// Invalidates the generation counters an in-flight open, document load, or content search
+    /// for the tab being left is tagged with (doc-009's async-hazard list), so a reply that lands
+    /// after this returns cannot land in the newly active tab instead. Shared by every path that
+    /// changes which tab is active (STORY-018.03).
+    fn invalidate_tab_async_state(&mut self) {
         self.nav.open_generation = self.nav.open_generation.wrapping_add(1);
         self.nav.load_generation = self.nav.load_generation.wrapping_add(1);
         self.nav.content_search_generation = self.nav.content_search_generation.wrapping_add(1);
         self.nav.invalidate_pending();
-        self.activate_tab()
     }
 }
 
@@ -1860,46 +1928,13 @@ mod tests {
             (state, dir)
         }
 
-        /// A brand-new tab's snapshot: what STORY-018.03's open flow would park immediately
-        /// after scanning `root`, before this task's `switch_tab` ever ran on it.
+        /// A tab's snapshot as scanned, but never switched into: `ParkedTab::blank` with its
+        /// files filled in, the shape `open_as_new_tab`'s own blank restores before the real
+        /// scan supersedes it.
         fn blank_parked_tab(root: PathBuf, files: Vec<PathBuf>) -> ParkedTab {
             ParkedTab {
-                root,
                 files,
-                query: String::new(),
-                selected: None,
-                find: FindState::default(),
-                left_tab: LeftTab::Files,
-                cursor: None,
-                last_scan: std::time::Duration::ZERO,
-                expanded: BTreeSet::new(),
-                layout: crate::domain::folder::NavLayout::default(),
-                history: History::default(),
-                history_target: None,
-                scroll_y: 0.0,
-                draft: None,
-                draft_hover: false,
-                pending_delete: None,
-                pending_external: None,
-                pending_discard: None,
-                pending_switch_workspace: None,
-                edit_after_load: false,
-                external_always: false,
-                search_scope: crate::domain::folder::SearchScope::default(),
-                content_query: String::new(),
-                content_matches: Vec::new(),
-                press: None,
-                drag: None,
-                undo_toast: None,
-                git: None,
-                git_commit_message: String::new(),
-                git_commit_error: None,
-                diff_lines: None,
-                diff_path: None,
-                document_view: DocumentView::default(),
-                edit: None,
-                editing: false,
-                edit_border: Eased::default(),
+                ..ParkedTab::blank(root)
             }
         }
 
