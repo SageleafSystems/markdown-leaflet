@@ -34,6 +34,7 @@ pub mod recent;
 pub mod remote_images;
 pub mod selection;
 pub mod stats;
+pub mod tabs;
 pub mod tasks;
 pub mod walk;
 pub mod workspace;
