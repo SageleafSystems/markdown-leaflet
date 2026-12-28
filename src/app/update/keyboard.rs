@@ -436,6 +436,7 @@ mod tests {
             query: String::new(),
             selected: None,
         };
+        state.tabs.add("/notes".into());
         state.nav.history.visit("/notes/a.md".into());
         state.nav.history.visit("/notes/b.md".into());
         state
@@ -516,31 +517,22 @@ mod tests {
             Modifiers::empty(),
             false,
         );
-        // "/middle" is a different workspace than "/notes", so Enter asks first (STORY-069 D6)
-        // rather than opening it right away.
+        // "/middle" is a different tab's folder than "/notes", and has no tab of its own yet, so
+        // Enter opens it in a new tab at once (STORY-018.03 AC#4) -- no confirmation dialog.
         press(
             &mut state,
             Key::Named(Named::Enter),
             Modifiers::empty(),
             false,
         );
-        assert_eq!(
-            state.menus.dialog,
-            Some(crate::app::Dialog::SwitchWorkspace)
-        );
-        assert_eq!(state.nav.opening, None);
-        // Switch is the default button, so a second Enter completes it (D7).
-        press(
-            &mut state,
-            Key::Named(Named::Enter),
-            Modifiers::empty(),
-            false,
-        );
+        assert!(state.menus.dialog.is_none());
         assert_eq!(
             state.nav.opening,
             Some(OpenRequest::folder("/middle".into(), None))
         );
         assert!(state.edit.is_none());
+        assert_eq!(state.tabs.len(), 2);
+        assert_eq!(state.tabs.active_index(), Some(1));
     }
 
     #[test]

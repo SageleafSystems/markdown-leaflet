@@ -134,18 +134,20 @@ pub(crate) enum ContextTarget {
 pub(crate) enum Message {
     OpenFileClicked,
     OpenFolderClicked,
+    /// Opens a folder picker whose result becomes a new tab (STORY-018.03 AC#2) rather than
+    /// replacing the active one, unlike `OpenFolderClicked`.
+    #[allow(dead_code)] // Not sent by any menu or strip button until STORY-018.05 wires one.
+    OpenFolderInNewTabClicked,
     OpenRecent(RecentItem),
     /// A user-initiated pick of a Recent entry (panel row, Enter, File menu, macOS native Recent
-    /// menu): decides whether it stays in the current workspace or needs `Dialog::SwitchWorkspace`
-    /// first, unlike `OpenRecent`'s unprompted raw open (Finder, CLI, drop, pickers, Retry never
-    /// warn — STORY-069 D6/F5).
+    /// menu): one in another tab's folder focuses that tab, any other opens a new tab
+    /// (STORY-018.03 AC#4), unlike `OpenRecent`'s unprompted raw open (Finder, CLI, drop,
+    /// pickers, Retry never warn — STORY-069 D6/F5).
     ActivateRecent(RecentItem),
-    /// `Dialog::SwitchWorkspace` was confirmed: opens `NavState::pending_switch_workspace` exactly
-    /// like `OpenRecent`.
-    ConfirmSwitchWorkspace,
-    CancelSwitchWorkspace,
     FileOpened(Option<PathBuf>),
     FolderOpened(Option<(PathBuf, crate::domain::walk::Scan)>),
+    /// `OpenFolderInNewTabClicked`'s result (STORY-018.03 AC#2).
+    FolderOpenedInNewTab(Option<(PathBuf, crate::domain::walk::Scan)>),
     /// A file or folder (or a zip, extracted first) was dragged onto the window.
     FileDropped(PathBuf),
     FolderPoll,

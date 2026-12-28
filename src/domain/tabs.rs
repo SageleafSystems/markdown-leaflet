@@ -72,7 +72,7 @@ impl TabSet {
 
     /// The tab whose root is exactly `root` — distinct from `find`, which also matches a
     /// descendant path: a folder nested inside an open tab's tree still gets its own tab.
-    fn index_of_root(&self, root: &Path) -> Option<usize> {
+    pub fn index_of_root(&self, root: &Path) -> Option<usize> {
         self.tabs.iter().position(|existing| existing == root)
     }
 

@@ -43,6 +43,9 @@ impl State {
         request: OpenRequest,
         view: ViewPolicy,
     ) -> Task<Message> {
+        if let Some((index, selected)) = self.existing_tab_for(&request) {
+            return self.focus_tab(index, selected);
+        }
         if let Some(guard) =
             self.guard_dirty_action(PendingDiscard::OpenWorkspace(request.clone(), view))
         {
@@ -51,11 +54,45 @@ impl State {
         self.request_open(request, view)
     }
 
-    /// A user-initiated pick of a Recent entry (STORY-069 D5/D6): one already inside the open
-    /// workspace stays there — a file is selected in place, a folder is revealed and selected in
-    /// the tree — while one from elsewhere asks first, through `Dialog::SwitchWorkspace`, since
-    /// only that case leaves the current workspace. None of it changes which sidebar view shows,
-    /// or moves a row under the pointer (STORY-070).
+    /// A tab that already covers `request`'s target, if any (STORY-018.03 AC#3): the exact match
+    /// for a folder (one nested inside an open tab's tree still gets its own, per `TabSet::add`'s
+    /// rule), or the tab whose tree contains a file.
+    fn existing_tab_for(&self, request: &OpenRequest) -> Option<(usize, Option<PathBuf>)> {
+        match request {
+            OpenRequest::Folder { root, selected } => self
+                .tabs
+                .index_of_root(root)
+                .map(|index| (index, selected.clone())),
+            OpenRequest::File(path) => self
+                .tabs
+                .find(path)
+                .map(|index| (index, Some(path.clone()))),
+            OpenRequest::Dropped(path) if path.is_dir() => {
+                self.tabs.index_of_root(path).map(|index| (index, None))
+            }
+            OpenRequest::Dropped(path) => self
+                .tabs
+                .find(path)
+                .map(|index| (index, Some(path.clone()))),
+        }
+    }
+
+    /// Switches to `index` and selects `selected` inside it, if given (STORY-018.03 AC#3) -- no
+    /// fresh scan or load, since the tab's state is already known, parked or active.
+    fn focus_tab(&mut self, index: usize, selected: Option<PathBuf>) -> Task<Message> {
+        let switch = self.switch_tab(index);
+        let select = selected.map_or(Task::none(), |path| {
+            self.update(Message::FileSelected(path))
+        });
+        Task::batch([switch, select])
+    }
+
+    /// A user-initiated pick of a Recent entry (STORY-069 D5/D6; STORY-018.03 AC#4): one already
+    /// inside the open workspace stays there — a file is selected in place, a folder is revealed
+    /// and selected in the tree. One in another tab's folder focuses that tab. Any other opens in
+    /// a new tab, never a "switch workspace" prompt (STORY-018.03 removes that dialog — switching
+    /// tabs never asks). None of it changes which sidebar view shows, or moves a row under the
+    /// pointer (STORY-070).
     fn activate_recent(&mut self, item: RecentItem) -> Task<Message> {
         self.nav.recent_cursor = Some(item.path.clone());
         // Welcome shows the Recent list whatever the tab says, so the workspace it opens does
@@ -73,21 +110,52 @@ impl State {
         let here = self
             .root()
             .is_some_and(|root| recent::is_within(root, &item.path));
-        if !here {
-            self.nav.pending_switch_workspace = Some(item);
-            return self.open_dialog(crate::app::Dialog::SwitchWorkspace);
-        }
-        self.nav.reveal_in_files = true;
-        match item.kind {
-            RecentKind::File => self.update(Message::FileSelected(item.path)),
-            RecentKind::Folder => {
-                if let Mode::Folder { root, .. } = &self.mode {
-                    expand_file_ancestors(root, &item.path, &mut self.nav.expanded);
+        if here {
+            self.nav.reveal_in_files = true;
+            return match item.kind {
+                RecentKind::File => self.update(Message::FileSelected(item.path)),
+                RecentKind::Folder => {
+                    if let Mode::Folder { root, .. } = &self.mode {
+                        expand_file_ancestors(root, &item.path, &mut self.nav.expanded);
+                    }
+                    self.nav.expanded.insert(item.path.clone());
+                    self.select_folder(item.path)
                 }
-                self.nav.expanded.insert(item.path.clone());
-                self.select_folder(item.path)
-            }
+            };
         }
+        let request = OpenRequest::from_recent(&item);
+        if let Some((index, selected)) = self.existing_tab_for(&request) {
+            return self.focus_tab(index, selected);
+        }
+        let OpenRequest::Folder { root, selected } = request else {
+            unreachable!("OpenRequest::from_recent always yields Folder")
+        };
+        Task::batch([
+            self.open_as_new_tab(root.clone()),
+            self.request_open(OpenRequest::folder(root, selected), ViewPolicy::Keep),
+        ])
+    }
+
+    /// Opens a folder in a new tab (STORY-018.03 AC#2): the picker result already carries a scan,
+    /// so this skips `request_open`'s async round-trip, the same as `FolderOpened`'s own handler
+    /// does for the "replace" path. Not wired into any menu or keyboard chord yet — that is
+    /// STORY-018.05's "keyboard and menu commands" scope (doc-009's "Keyboard" section defers the
+    /// chord decision there); driven directly here and from tests, same as STORY-018.02's
+    /// `switch_tab`.
+    fn folder_opened_in_new_tab(
+        &mut self,
+        root: PathBuf,
+        scan: crate::domain::walk::Scan,
+    ) -> Task<Message> {
+        if let Some((index, selected)) =
+            self.existing_tab_for(&OpenRequest::folder(root.clone(), None))
+        {
+            return self.focus_tab(index, selected);
+        }
+        Task::batch([
+            self.open_as_new_tab(root.clone()),
+            self.show_workspace(Workspace::from_scan(root, scan), ViewPolicy::ShowFiles),
+        ])
     }
 
     /// The Markdown file a clicked link names, when it lives in the open
@@ -389,13 +457,12 @@ impl State {
         )
     }
 
-    /// What activating a tab (STORY-018.02's `State::switch_tab`) should kick off: the same
-    /// three refresh triggers opening a workspace already starts (`show_workspace`) -- a
-    /// rescan, a git-status refresh, and a reload if the open document changed on disk while
-    /// the tab was parked -- plus the image/diagram caches `park_active_tab` dropped. Never
-    /// overwrites unsaved edits: `reload_poll` already skips a dirty or mid-edit document.
-    /// Unread outside tests until STORY-018.03 calls `switch_tab` from the UI.
-    #[allow(dead_code)]
+    /// What activating a tab (`State::switch_tab`/`open_as_new_tab`/`close_active_tab`) should
+    /// kick off: the same three refresh triggers opening a workspace already starts
+    /// (`show_workspace`) -- a rescan, a git-status refresh, and a reload if the open document
+    /// changed on disk while the tab was parked -- plus the image/diagram caches
+    /// `park_active_tab` dropped. Never overwrites unsaved edits: `reload_poll` already skips a
+    /// dirty or mid-edit document.
     pub(crate) fn activate_tab(&mut self) -> Task<Message> {
         Task::batch([
             self.folder_poll(),
@@ -475,21 +542,6 @@ impl State {
                 self.open_workspace_guarded(OpenRequest::from_recent(&item), ViewPolicy::ShowFiles)
             }
             Message::ActivateRecent(item) => self.activate_recent(item),
-            Message::ConfirmSwitchWorkspace => {
-                let close = self.close_dialog();
-                let Some(item) = self.nav.pending_switch_workspace.take() else {
-                    return close;
-                };
-                self.nav.recent_cursor = Some(item.path.clone());
-                Task::batch([
-                    close,
-                    self.open_workspace_guarded(OpenRequest::from_recent(&item), ViewPolicy::Keep),
-                ])
-            }
-            Message::CancelSwitchWorkspace => {
-                self.nav.pending_switch_workspace = None;
-                self.close_dialog()
-            }
             Message::WorkspaceOpened(generation, request, loaded) => {
                 // A newer open has started since; its result is the one to show.
                 if generation == self.nav.open_generation
@@ -509,14 +561,25 @@ impl State {
             Message::OpenFolderClicked => {
                 Task::perform(pick_folder(self.config.clone()), Message::FolderOpened)
             }
+            Message::OpenFolderInNewTabClicked => Task::perform(
+                pick_folder(self.config.clone()),
+                Message::FolderOpenedInNewTab,
+            ),
             Message::FileOpened(Some(path)) => {
                 self.open_workspace_guarded(OpenRequest::file(&path), ViewPolicy::ShowFiles)
             }
             Message::FileDropped(path) => {
                 self.open_workspace_guarded(OpenRequest::dropped(path), ViewPolicy::ShowFiles)
             }
-            Message::FileOpened(None) | Message::FolderOpened(None) => Task::none(),
+            Message::FileOpened(None)
+            | Message::FolderOpened(None)
+            | Message::FolderOpenedInNewTab(None) => Task::none(),
             Message::FolderOpened(Some((root, scan))) => {
+                if let Some((index, selected)) =
+                    self.existing_tab_for(&OpenRequest::folder(root.clone(), None))
+                {
+                    return self.focus_tab(index, selected);
+                }
                 if let Some(guard) = self.guard_dirty_action(PendingDiscard::OpenWorkspace(
                     OpenRequest::folder(root.clone(), None),
                     ViewPolicy::ShowFiles,
@@ -524,6 +587,9 @@ impl State {
                     return guard;
                 }
                 self.show_workspace(Workspace::from_scan(root, scan), ViewPolicy::ShowFiles)
+            }
+            Message::FolderOpenedInNewTab(Some((root, scan))) => {
+                self.folder_opened_in_new_tab(root, scan)
             }
             Message::FolderPoll => self.folder_poll(),
             Message::ToggleShowTextFiles => {
@@ -707,7 +773,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::time::Duration;
 
-    /// A folder with `a.md` and `b.md`, shown with `a.md` selected.
+    /// A folder with `a.md` and `b.md`, shown with `a.md` selected, open as tab 0.
     fn open_folder_state(name: &str) -> (State, crate::testutil::ScratchDir) {
         let dir = crate::testutil::scratch_dir(&format!("files-{name}"));
         std::fs::write(dir.join("a.md"), "# a").unwrap();
@@ -719,6 +785,7 @@ mod tests {
             query: String::new(),
             selected: Document::open(dir.join("a.md")).ok(),
         };
+        state.tabs.add(dir.to_path_buf());
         (state, dir)
     }
 
@@ -910,6 +977,109 @@ mod tests {
             1,
             "a cancelled file pick changes nothing"
         );
+        assert_eq!(state.tabs.len(), 1, "a boot-like open gets its one tab");
+    }
+
+    /// STORY-018.03 AC#1: `OpenFolderClicked`, `OpenFileClicked`, a drop, Finder and the command
+    /// line all replace the active tab's root rather than adding one.
+    #[test]
+    fn opening_a_different_folder_replaces_the_active_tab_instead_of_adding_one() {
+        let (mut state, _dir) = open_folder_state("replace-active");
+        let other = crate::testutil::scratch_dir("files-replace-active-other");
+        std::fs::write(other.join("note.md"), "# note").unwrap();
+        let _ = state.update(Message::FolderOpened(Some((
+            other.to_path_buf(),
+            Scan {
+                files: vec![other.join("note.md")],
+                unreadable: vec![],
+            },
+        ))));
+        assert_eq!(state.tabs.len(), 1, "replaced, not added");
+        assert_eq!(
+            state.tabs.active_root().map(Path::to_path_buf),
+            Some(other.to_path_buf())
+        );
+    }
+
+    /// STORY-018.03 AC#2: a folder picked for a new tab is added alongside the active one, not
+    /// in its place -- driven directly, same as STORY-018.02's `switch_tab` (no menu wiring yet,
+    /// left for STORY-018.05).
+    #[test]
+    fn opening_a_folder_in_a_new_tab_adds_it_alongside_the_active_one() {
+        let (mut state, dir) = open_folder_state("new-tab");
+        let other = crate::testutil::scratch_dir("files-new-tab-other");
+        std::fs::write(other.join("note.md"), "# note").unwrap();
+        let _ = state.update(Message::FolderOpenedInNewTab(Some((
+            other.to_path_buf(),
+            Scan {
+                files: vec![other.join("note.md")],
+                unreadable: vec![],
+            },
+        ))));
+        assert_eq!(state.tabs.len(), 2);
+        assert_eq!(state.tabs.active_index(), Some(1));
+        assert_eq!(
+            state.tabs.active_root().map(Path::to_path_buf),
+            Some(other.to_path_buf())
+        );
+        let _ = state.switch_tab(0);
+        match &state.mode {
+            Mode::Folder { root, .. } => assert_eq!(root, &dir.to_path_buf()),
+            Mode::Welcome => panic!("the first tab's folder should still be there, parked"),
+        }
+    }
+
+    #[test]
+    fn opening_a_folder_that_already_has_a_tab_focuses_it_instead_of_replacing_active() {
+        let (mut state, dir) = open_folder_state("focus-folder");
+        let other = crate::testutil::scratch_dir("files-focus-folder-other");
+        std::fs::write(other.join("note.md"), "# note").unwrap();
+        let _ = state.update(Message::FolderOpenedInNewTab(Some((
+            other.to_path_buf(),
+            Scan {
+                files: vec![other.join("note.md")],
+                unreadable: vec![],
+            },
+        ))));
+        assert_eq!(state.tabs.len(), 2, "two tabs open, \"other\" active");
+
+        // STORY-018.03 AC#3: opening `dir` again, now tab 0's folder, focuses tab 0 instead of
+        // starting a fresh scan or adding a third tab.
+        let _ = state.update(Message::FolderOpened(Some((
+            dir.to_path_buf(),
+            Scan {
+                files: vec![dir.join("a.md"), dir.join("b.md")],
+                unreadable: vec![],
+            },
+        ))));
+        assert_eq!(state.tabs.len(), 2, "no third tab");
+        assert_eq!(state.tabs.active_index(), Some(0));
+        match &state.mode {
+            Mode::Folder { root, .. } => assert_eq!(root, &dir.to_path_buf()),
+            Mode::Welcome => panic!("expected the first tab's folder"),
+        }
+    }
+
+    #[test]
+    fn opening_a_file_inside_another_tabs_folder_focuses_that_tab_and_selects_it() {
+        let (mut state, dir) = open_folder_state("focus-file");
+        let other = crate::testutil::scratch_dir("files-focus-file-other");
+        std::fs::write(other.join("note.md"), "# note").unwrap();
+        let _ = state.update(Message::FolderOpenedInNewTab(Some((
+            other.to_path_buf(),
+            Scan {
+                files: vec![other.join("note.md")],
+                unreadable: vec![],
+            },
+        ))));
+        assert_eq!(state.tabs.active_index(), Some(1));
+
+        // STORY-018.03 AC#3: `b.md` lives in tab 0's folder, so opening it focuses tab 0 and
+        // selects it there, rather than starting a fresh scan.
+        let _ = state.update(Message::FileOpened(Some(dir.join("b.md"))));
+        assert_eq!(state.tabs.len(), 2);
+        assert_eq!(state.tabs.active_index(), Some(0));
+        assert_eq!(state.nav.cursor, Some(dir.join("b.md")));
     }
 
     #[test]
@@ -1225,28 +1395,27 @@ mod tests {
     }
 
     #[test]
-    fn activating_an_entry_from_another_workspace_asks_before_switching() {
+    fn activating_an_entry_from_another_tabs_folder_opens_it_in_a_new_tab_at_once() {
         let (mut state, _dir) = open_folder_state("activate-elsewhere");
         let other = crate::testutil::scratch_dir("files-elsewhere-other");
         std::fs::write(other.join("note.md"), "# note").unwrap();
         let item = RecentItem::file(other.join("note.md"), other.to_path_buf());
-        let _ = state.update(Message::ActivateRecent(item.clone()));
-        assert_eq!(state.menus.dialog, Some(Dialog::SwitchWorkspace));
-        assert_eq!(state.nav.pending_switch_workspace, Some(item));
-        assert!(state.nav.opening.is_none());
+        let _ = state.update(Message::ActivateRecent(item));
+        // STORY-018.03 AC#4: no "switch workspace" dialog any more -- a new tab opens at once.
+        assert!(state.menus.dialog.is_none());
+        assert!(state.nav.opening.is_some());
+        assert_eq!(state.tabs.len(), 2);
+        assert_eq!(state.tabs.active_index(), Some(1));
     }
 
     #[test]
-    fn confirming_the_switch_opens_the_other_workspace_and_keeps_recent() {
+    fn opening_an_entry_from_elsewhere_opens_the_other_folder_and_keeps_recent() {
         let (mut state, _dir) = open_folder_state("activate-elsewhere-confirm");
         let other = crate::testutil::scratch_dir("files-elsewhere-confirm-other");
         std::fs::write(other.join("note.md"), "# note").unwrap();
         let item = RecentItem::file(other.join("note.md"), other.to_path_buf());
         state.gutters.left_tab = LeftTab::Recent;
         let _ = state.update(Message::ActivateRecent(item));
-        let _ = state.update(Message::ConfirmSwitchWorkspace);
-        assert!(state.menus.dialog.is_none());
-        assert!(state.nav.pending_switch_workspace.is_none());
         state.complete_pending_open();
         // `open_folder` canonicalizes what it restores, so the expected path must be too (see
         // `selecting_a_file_in_the_tree_also_remembers_it_as_a_file_entry`).
@@ -1256,35 +1425,30 @@ mod tests {
     }
 
     #[test]
-    fn cancelling_the_switch_leaves_the_current_workspace_untouched() {
-        let (mut state, dir) = open_folder_state("activate-elsewhere-cancel");
-        let other = crate::testutil::scratch_dir("files-elsewhere-cancel-other");
-        std::fs::write(other.join("note.md"), "# note").unwrap();
-        let item = RecentItem::file(other.join("note.md"), other.to_path_buf());
-        let _ = state.update(Message::ActivateRecent(item));
-        let _ = state.update(Message::CancelSwitchWorkspace);
-        assert!(state.menus.dialog.is_none());
-        assert!(state.nav.pending_switch_workspace.is_none());
-        assert!(state.nav.opening.is_none());
-        match &state.mode {
-            Mode::Folder { root, .. } => assert_eq!(root, &dir.to_path_buf()),
-            Mode::Welcome => panic!("still in folder mode"),
-        }
-    }
-
-    #[test]
-    fn switching_workspace_while_dirty_still_asks_about_unsaved_changes() {
-        let (mut state, _dir) = open_folder_state("activate-elsewhere-dirty");
+    fn an_entry_from_elsewhere_while_dirty_parks_the_dirty_tab_without_asking() {
+        let (mut state, dir) = open_folder_state("activate-elsewhere-dirty");
         make_dirty(&mut state);
         let other = crate::testutil::scratch_dir("files-elsewhere-dirty-other");
         std::fs::write(other.join("note.md"), "# note").unwrap();
         let item = RecentItem::file(other.join("note.md"), other.to_path_buf());
         let _ = state.update(Message::ActivateRecent(item));
-        assert_eq!(state.menus.dialog, Some(Dialog::SwitchWorkspace));
-        let _ = state.update(Message::ConfirmSwitchWorkspace);
-        // The dirty-edit guard still runs, on top of the switch dialog (STORY-069 AC#10).
-        assert_eq!(state.menus.dialog, Some(Dialog::DiscardEditChanges));
-        assert!(state.nav.opening.is_none());
+        // STORY-018.03 AC#4/doc-008: opening a new tab never asks about the tab being left --
+        // the same rule as switching tabs. The dirty edit is parked, not discarded.
+        assert!(state.menus.dialog.is_none());
+        assert!(state.nav.opening.is_some());
+        assert_eq!(state.tabs.len(), 2);
+        let _ = state.switch_tab(0);
+        assert!(
+            state
+                .edit
+                .as_ref()
+                .is_some_and(crate::domain::edit::EditSession::is_dirty),
+            "the dirty edit survived, parked"
+        );
+        match &state.mode {
+            Mode::Folder { root, .. } => assert_eq!(root, &dir.to_path_buf()),
+            Mode::Welcome => panic!("expected the first tab's folder back"),
+        }
     }
 
     #[test]
@@ -1372,7 +1536,6 @@ mod tests {
         state.gutters.close(GutterSide::Left);
         let item = RecentItem::file(other.join("note.md"), other.to_path_buf());
         let _ = state.update(Message::ActivateRecent(item));
-        let _ = state.update(Message::ConfirmSwitchWorkspace);
         state.complete_pending_open();
         assert!(!state.layout_plan().shows(GutterSide::Left));
         assert_eq!(state.gutters.left_tab, LeftTab::Files, "tab unchanged");
@@ -1384,20 +1547,17 @@ mod tests {
         let other = crate::testutil::scratch_dir("files-recent-other-folder");
         state.gutters.left_tab = LeftTab::Recent;
         let _ = state.update(Message::ActivateRecent(folder_item(&other)));
-        let _ = state.update(Message::ConfirmSwitchWorkspace);
         state.complete_pending_open();
         assert_eq!(state.gutters.left_tab, LeftTab::Recent);
     }
 
     #[test]
-    fn keeping_the_view_survives_the_unsaved_changes_dialog() {
+    fn keeping_the_view_survives_opening_elsewhere_while_dirty() {
         let (mut state, _dir) = open_folder_state("recent-dirty-view");
         make_dirty(&mut state);
         let other = crate::testutil::scratch_dir("files-recent-dirty-view");
         state.gutters.left_tab = LeftTab::Recent;
         let _ = state.update(Message::ActivateRecent(folder_item(&other)));
-        let _ = state.update(Message::ConfirmSwitchWorkspace);
-        let _ = state.update(Message::ConfirmDiscardEdit);
         state.complete_pending_open();
         assert_eq!(state.gutters.left_tab, LeftTab::Recent);
     }
