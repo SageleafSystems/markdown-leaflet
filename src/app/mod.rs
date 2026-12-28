@@ -51,6 +51,7 @@ const EDIT_BORDER_DURATION: std::time::Duration = std::time::Duration::from_mill
 mod message;
 mod state;
 mod subscription;
+mod tab_park;
 mod update;
 mod view;
 pub(crate) use update::Control;

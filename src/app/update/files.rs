@@ -389,6 +389,23 @@ impl State {
         )
     }
 
+    /// What activating a tab (STORY-018.02's `State::switch_tab`) should kick off: the same
+    /// three refresh triggers opening a workspace already starts (`show_workspace`) -- a
+    /// rescan, a git-status refresh, and a reload if the open document changed on disk while
+    /// the tab was parked -- plus the image/diagram caches `park_active_tab` dropped. Never
+    /// overwrites unsaved edits: `reload_poll` already skips a dirty or mid-edit document.
+    /// Unread outside tests until STORY-018.03 calls `switch_tab` from the UI.
+    #[allow(dead_code)]
+    pub(crate) fn activate_tab(&mut self) -> Task<Message> {
+        Task::batch([
+            self.folder_poll(),
+            self.refresh_git_status(),
+            self.reload_poll(),
+            self.load_images(),
+            self.load_diagrams(),
+        ])
+    }
+
     /// Starts a background rescan of the open folder unless one is already running.
     pub(crate) fn folder_poll(&mut self) -> Task<Message> {
         if self.nav.scan_in_flight {
