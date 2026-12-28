@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Folder tabs — prototype (STORY-018)</title>
+<!-- PROTOTYPE, throwaway. Question: where do folder tabs live?
+     Three variants, switched with ?variant=A|B|C (or the bottom bar / arrow keys).
+     Also ?folders=1..6 &theme=dark|light &width=760..1400
+     Verdict (2026-12-28): A, window strip. B and C kept for the record. -->
+<style>
+  @font-face { font-family: "SL Sans"; src: url("../../../assets/fonts/SourceSans-Regular.ttf"); }
+  @font-face { font-family: "SL Mono"; src: url("../../../assets/fonts/SourceCode-Regular.ttf"); }
+
+  /* Colors: src/ui/theme.rs DARK / LIGHT. */
+  .dark {
+    --background: #151515; --surface: #1b1b1b; --surface-alt: #303030; --border: #3b3b3b;
+    --text: #f3f3f3; --muted: #ababab; --accent: #a6ff00; --on-accent: #151515;
+    --file: #81b8eb; --folder: #edbb67; --warning: #edbb67;
+  }
+  .light {
+    --background: #e3e7ed; --surface: #ffffff; --surface-alt: #f1f3f6; --border: #c6c9d0;
+    --text: #1b1f27; --muted: #6b7280; --accent: #2f9e58; --on-accent: #ffffff;
+    --file: #2563eb; --folder: #b45309; --warning: #b45309;
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 20px 90px; background: #777c85; font: 14px/1.3 "SL Sans", system-ui, sans-serif; color: #111; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p { margin: 0 0 10px; max-width: 900px; }
+  .controls { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 14px; align-items: center; }
+  .controls label { display: flex; align-items: center; gap: 6px; }
+  .controls select, .controls button { font: inherit; }
+
+  .window { width: var(--win-width, 1180px); height: 640px; border-radius: 12px; overflow: hidden;
+            background: var(--background); color: var(--text); border: 1px solid #0006;
+            box-shadow: 0 12px 40px #0006; display: flex; flex-direction: column; }
+  .titlebar { height: 28px; flex: none; background: var(--surface-alt); display: flex; align-items: center;
+              justify-content: center; position: relative; font-size: 12.5px; color: var(--muted); }
+  .lights { position: absolute; left: 10px; display: flex; gap: 7px; }
+  .lights i { width: 11px; height: 11px; border-radius: 50%; background: #ff5f57; }
+  .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+
+  .upper { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+  .toolbar { height: 64px; flex: none; background: var(--surface); border-bottom: 1px solid var(--border);
+             display: flex; align-items: center; gap: 8px; padding: 0 12px 0 312px; }
+  .title { flex: 1; min-width: 0; text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .search { width: 190px; flex: none; border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; color: var(--muted); }
+  .doc { flex: 1; min-height: 0; padding: 26px 40px 0 340px; overflow: hidden; }
+  .doc h2 { margin: 0 0 12px; font-size: 28px; }
+  .doc p { max-width: 640px; font-size: 16px; line-height: 1.55; }
+  .footer { height: 26px; flex: none; border-top: 1px solid var(--border); background: var(--surface); color: var(--muted);
+            display: flex; align-items: center; justify-content: space-between; padding: 0 16px; font-size: 11.5px; }
+
+  /* Left gutter: well > card, floating over the toolbar like the app. */
+  .well { position: absolute; left: 8px; top: 8px; bottom: 8px; width: 296px; padding: 8px;
+          border: 1px solid var(--border); border-radius: 26px; background: var(--surface-alt); }
+  .card { height: 100%; background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
+          padding: 8px; display: flex; flex-direction: column; min-height: 0; }
+  .head { display: flex; align-items: center; gap: 2px; margin-bottom: 8px; flex: none; }
+  .spacer { flex: 1; }
+  .ib { width: 30px; height: 30px; flex: none; display: flex; align-items: center; justify-content: center;
+        border: 0; background: none; color: var(--text); border-radius: 6px; padding: 0; cursor: pointer; }
+  .ib:hover { background: var(--surface-alt); }
+  .ib.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+  .ib.dim { color: var(--border); }
+  .tree { flex: 1; min-height: 0; overflow: auto; }
+  .row { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 6px; margin-bottom: 4px;
+         cursor: pointer; white-space: nowrap; font-size: 14.6px; }
+  .row:hover { background: var(--surface-alt); }
+  .row.sel { background: var(--accent); color: var(--on-accent); }
+  .row.sel svg { color: var(--on-accent); }
+  .row .fi { color: var(--file); } .row .fo { color: var(--folder); }
+  .row.child { padding-left: 36px; }
+
+  /* Shared tab chip. */
+  .tab { display: flex; align-items: center; gap: 7px; min-width: 0; cursor: pointer; user-select: none;
+         color: var(--muted); padding: 0 6px 0 10px; height: 30px; }
+  .tab .name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .tab .hint { color: var(--muted); font-size: 11.5px; margin-left: 4px; }
+  .tab .fo { color: var(--folder); flex: none; }
+  .tab .x { flex: none; width: 18px; height: 18px; border-radius: 5px; display: flex; align-items: center;
+            justify-content: center; visibility: hidden; }
+  .tab:hover .x, .tab.active .x { visibility: visible; }
+  .tab .x:hover { background: var(--border); }
+  .tab.active { color: var(--text); }
+  .dirty { width: 7px; height: 7px; border-radius: 50%; background: var(--warning); flex: none; }
+
+  /* A: full-width strip above toolbar and gutter. */
+  .stripA { flex: none; overflow: auto hidden; scrollbar-width: none; display: flex; align-items: flex-end; gap: 2px; padding: 5px 8px 0; background: var(--background);
+            border-bottom: 1px solid var(--border); }
+  .stripA .tab { flex: 0 1 210px; min-width: 120px; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; }
+  .stripA .tab:hover { background: var(--surface-alt); }
+  .stripA .tab.active { background: var(--surface); border-color: var(--border); margin-bottom: -1px; height: 31px; }
+  .stripA .ib { margin-bottom: 1px; height: 28px; }
+
+  /* B: segmented capsule inside the toolbar, replacing the centred title. */
+  .wellB { flex: 1; min-width: 0; display: flex; justify-content: center; }
+  .capsule { display: flex; min-width: 0; overflow: auto hidden; scrollbar-width: none; gap: 2px; padding: 3px; border: 1px solid var(--border);
+             border-radius: 11px; background: var(--background); }
+  .capsule .tab { flex: 0 1 170px; min-width: 104px; height: 28px; border-radius: 6px; }
+  .capsule .tab:hover { background: var(--surface-alt); }
+  .capsule .tab.active { background: var(--surface-alt); box-shadow: inset 0 -2px 0 var(--accent); }
+  .capsule .ib { width: 28px; height: 28px; }
+
+  /* C: vertical folder list at the top of the sidebar card. */
+  .listC { flex: none; max-height: 190px; overflow: auto; border-bottom: 1px solid var(--border);
+           margin-bottom: 8px; padding-bottom: 6px; }
+  .listC .tab { border-radius: 6px; margin-bottom: 2px; }
+  .listC .tab:hover { background: var(--surface-alt); }
+  .listC .tab.active { background: var(--surface-alt); box-shadow: inset 3px 0 0 var(--accent); }
+
+  .switcher { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; gap: 14px;
+              align-items: center; background: #111; color: #fff; border: 2px solid #ff4fd8; border-radius: 30px;
+              padding: 8px 16px; box-shadow: 0 8px 24px #0008; white-space: nowrap; }
+  .switcher button { background: none; border: 0; color: inherit; font-size: 18px; cursor: pointer; }
+  .notes { margin-top: 14px; background: #fff; border-radius: 10px; padding: 10px 16px; max-width: 900px; }
+  .notes ul { margin: 6px 0; padding-left: 18px; }
+</style>
+</head>
+<body>
+<h1>Multiple open folders — tab placement (STORY-018)</h1>
+<p>Each folder keeps its own home, tree expansion, selected document and sidebar view. With one folder open the tabs are gone and the window looks as it does today. Click tabs and files, close with ×, open another with +.</p>
+
+<div class="controls">
+  <label>Open folders <select id="count"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+  <label>Theme <select id="theme"><option>dark</option><option>light</option></select></label>
+  <label>Window width <input id="width" type="range" min="760" max="1400" step="20"> <span id="widthValue"></span>px</label>
+  <button id="open">Open Folder in New Tab…</button>
+</div>
+
+<div id="stage"></div>
+
+<div class="notes">
+  <strong id="vname"></strong>
+  <ul id="vnotes"></ul>
+</div>
+
+<div class="switcher"><button id="prev" title="Previous variant">◀</button><span id="label"></span><button id="next" title="Next variant">▶</button></div>
+
+<script>
+const P = {
+  folder: '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+  file: '<path d="M14 2.5H7a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><polyline points="14 2.5 14 8 19.5 8"/>',
+  sidebar: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="9.5" y1="4" x2="9.5" y2="20"/>',
+  back: '<polyline points="15 6 9 12 15 18"/>',
+  right: '<polyline points="9 6 15 12 9 18"/>',
+  down: '<polyline points="6 9 12 15 18 9"/>',
+  add: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+  close: '<line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/>',
+  recent: '<circle cx="12" cy="12" r="8.5"/><polyline points="12 7.5 12 12 15 14"/>',
+};
+const svg = (n, s = 16, c = "") => `<svg class="${c}" style="flex:none" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${P[n]}</svg>`;
+
+// Each folder is its own "home": tree, expansion, selection. Two are both named "docs" on purpose.
+const folder = (name, parent, dir, inner, files, extra = {}) =>
+  ({ name, parent, dir, inner, files, open: true, sel: `${dir}/${inner[0]}`, ...extra });
+const POOL = [
+  folder("handbook", "~/notes", "guides", ["install.md", "usage.md"], ["README.md", "CHANGELOG.md"]),
+  folder("docs", "markdown-leaflet", "canon", ["LAYOUT.md", "SURFACES.md"], ["ARCHITECTURE.md"], { dirty: true }),
+  folder("docs", "infra", "runbooks", ["restore.md", "rotate-keys.md"], ["README.md"]),
+  folder("journal", "~", "2026", ["december.md", "november.md"], ["index.md"]),
+  folder("a-client-site-with-a-very-long-folder-name", "~/code", "content", ["about.md"], ["README.md"]),
+  folder("recipes", "~/Documents", "bread", ["sourdough.md"], ["index.md"]),
+];
+const VARIANTS = {
+  A: { name: "Window strip", notes: [
+    "Tabs span the whole window, above toolbar and sidebar: a tab visibly owns everything below it.",
+    "Familiar from browsers and editors; the most room for names and for overflow.",
+    "Costs about 36px of height whenever two or more folders are open, and content shifts down when it appears.",
+  ]},
+  B: { name: "Toolbar capsule", notes: [
+    "Tabs take the title's place in the toolbar, styled like the existing segmented controls. No height cost, no layout shift.",
+    "The document name leaves the toolbar while tabs show (the sidebar selection still says which file).",
+    "Narrowest home: names truncate early and the capsule scrolls sideways. Set 6 folders at 900px to judge it.",
+  ]},
+  C: { name: "Sidebar folder list", notes: [
+    "Folders stack at the top of the sidebar, next to the tree they control. Full names, scrolls past about five.",
+    "Takes height from the tree, and the switcher disappears when the sidebar is hidden or in focused reading.",
+    "Reads as a list more than as tabs.",
+  ]},
+};
+
+const q = new URLSearchParams(location.search);
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+let variant = VARIANTS[q.get("variant")] ? q.get("variant") : "A";
+let theme = q.get("theme") === "light" ? "light" : "dark";
+let width = clamp(+q.get("width") || 1180, 760, 1400);
+let tabs = POOL.slice(0, clamp(+q.get("folders") || 3, 1, 6));
+let active = 0;
+
+// Same name twice: show the parent to tell them apart.
+const hint = t => tabs.filter(o => o.name === t.name).length > 1 ? `<span class="hint">${t.parent}</span>` : "";
+const tabHtml = (t, i) => `<div class="tab ${i === active ? "active" : ""}" data-tab="${i}" title="${t.parent}/${t.name}">
+  ${svg("folder", 14, "fo")}<span class="name">${t.name}${hint(t)}</span>${t.dirty ? '<span class="dirty" title="Unsaved changes"></span>' : ""}
+  <span class="x" data-close="${i}" title="Close folder">${svg("close", 12)}</span></div>`;
+const addBtn = () => `<button class="ib" data-add title="Open Folder in New Tab…" ${tabs.length === POOL.length ? "disabled" : ""}>${svg("add", 15)}</button>`;
+
+function tree(t) {
+  const file = (path, name, cls = "") => `<div class="row ${cls} ${t.sel === path ? "sel" : ""}" data-file="${path}">${svg("file", 14, "fi")}${name}</div>`;
+  return `<div class="row" data-dir>${svg(t.open ? "down" : "right", 12)}${svg("folder", 16, "fo")}${t.dir}</div>
+    ${t.open ? t.inner.map(n => file(`${t.dir}/${n}`, n, "child")).join("") : ""}
+    ${t.files.map(n => file(n, n)).join("")}`;
+}
+
+function render() {
+  const t = tabs[active], many = tabs.length > 1;
+  const docName = t.sel.split("/").pop();
+  const strip = many && variant === "A" ? `<div class="stripA">${tabs.map(tabHtml).join("")}${addBtn()}</div>` : "";
+  const centre = many && variant === "B"
+    ? `<div class="wellB"><div class="capsule">${tabs.map(tabHtml).join("")}${addBtn()}</div></div>`
+    : `<div class="title">${docName}</div>`;
+  const list = many && variant === "C" ? `<div class="listC">${tabs.map(tabHtml).join("")}</div>` : "";
+
+  document.getElementById("stage").innerHTML = `<div class="window ${theme}" style="--win-width:${width}px">
+    <div class="titlebar"><span class="lights"><i></i><i></i><i></i></span>Markdown Leaflet</div>
+    ${strip}
+    <div class="upper">
+      <div class="toolbar">${centre}<div class="search">Search ${t.name}</div></div>
+      <div class="doc"><h2>${docName.replace(".md", "")}</h2>
+        <p>Open document from <strong>${t.parent}/${t.name}</strong>. Switching tabs brings back that folder's own document, tree expansion and scroll position.</p>
+        <p>Links, search, git status and Home all resolve against the active folder only.</p></div>
+      <div class="well"><div class="card">
+        <div class="head"><button class="ib on">${svg("sidebar")}</button><button class="ib dim">${svg("back")}</button><button class="ib dim">${svg("right")}</button>
+          <span class="spacer"></span>${many && variant === "C" ? addBtn() : ""}<button class="ib" data-add title="Open Folder…">${svg("folder")}</button>
+          <span class="spacer"></span><button class="ib on">${svg("file")}</button><button class="ib">${svg("recent")}</button></div>
+        ${list}
+        <div class="tree">${tree(t)}</div>
+      </div></div>
+    </div>
+    <div class="footer"><span>${t.inner.length + t.files.length} files · ${t.parent}/${t.name}</span><span>${many ? "Ctrl+Tab Next folder · ⌘W Close tab · " : ""}⌘E Edit</span></div>
+  </div>`;
+
+  document.getElementById("count").value = tabs.length;
+  document.getElementById("theme").value = theme;
+  document.getElementById("width").value = width;
+  document.getElementById("widthValue").textContent = width;
+  document.getElementById("open").disabled = tabs.length === POOL.length;
+  document.getElementById("label").textContent = `${variant} (${VARIANTS[variant].name})`;
+  document.getElementById("vname").textContent = `${variant} — ${VARIANTS[variant].name}`;
+  document.getElementById("vnotes").innerHTML = VARIANTS[variant].notes.map(n => `<li>${n}</li>`).join("");
+  history.replaceState(null, "", `?variant=${variant}&folders=${tabs.length}&theme=${theme}&width=${width}`);
+  document.querySelector(".tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+function openNext() {
+  const next = POOL.find(f => !tabs.includes(f));
+  if (!next) return;
+  tabs = [...tabs, next];
+  active = tabs.length - 1;
+  render();
+}
+function close(i) {
+  if (tabs.length === 1) return;
+  tabs = tabs.filter((_, n) => n !== i);
+  if (i < active || active === tabs.length) active--;
+  render();
+}
+function cycle(step) {
+  const keys = Object.keys(VARIANTS);
+  variant = keys[(keys.indexOf(variant) + step + keys.length) % keys.length];
+  render();
+}
+
+document.getElementById("stage").onclick = e => {
+  const hit = s => e.target.closest(s);
+  if (hit("[data-close]")) return close(+hit("[data-close]").dataset.close);
+  if (hit("[data-add]")) return openNext();
+  if (hit("[data-tab]")) active = +hit("[data-tab]").dataset.tab;
+  else if (hit("[data-dir]")) tabs[active].open = !tabs[active].open;
+  else if (hit("[data-file]")) tabs[active].sel = hit("[data-file]").dataset.file;
+  else return;
+  render();
+};
+document.getElementById("count").onchange = e => { tabs = POOL.slice(0, +e.target.value); active = Math.min(active, tabs.length - 1); render(); };
+document.getElementById("theme").onchange = e => { theme = e.target.value; render(); };
+document.getElementById("width").oninput = e => { width = +e.target.value; render(); };
+document.getElementById("open").onclick = openNext;
+document.getElementById("prev").onclick = () => cycle(-1);
+document.getElementById("next").onclick = () => cycle(1);
+document.addEventListener("keydown", e => {
+  if (e.target.closest("input, select, textarea")) return;
+  if (e.key === "ArrowLeft") cycle(-1);
+  if (e.key === "ArrowRight") cycle(1);
+});
+render();
+</script>
+</body>
+</html>
