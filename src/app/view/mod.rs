@@ -213,11 +213,18 @@ impl State {
                 key(Command::ToggleFullscreen)
             );
         }
-        let navigation = "↑↓ Select · ←→ Folders · PgUp/Dn Tabs";
-        let navigation = if self.viewport.width < 950.0 {
-            navigation.to_string()
+        let primary_key = if mac { "⌘" } else { "Ctrl+" };
+        let navigation = "↑↓ Select · ←→ Folders · PgUp/Dn Tabs".to_string();
+        // Only meaningful with the folder tab strip itself showing (STORY-018.05 AC#3/#5,
+        // doc-008): with one folder open, Ctrl+Tab does nothing, so hinting it would mislead.
+        let navigation = if self.tabs.len() > 1 {
+            format!("{navigation} · {primary_key}Tab Switch folder")
         } else {
-            let primary_key = if mac { "⌘" } else { "Ctrl+" };
+            navigation
+        };
+        let navigation = if self.viewport.width < 950.0 {
+            navigation
+        } else {
             format!("{navigation} · {primary_key}↑↓ Scroll line · {primary_key}PgUp/Dn Scroll page")
         };
         if self.viewport.width < 1600.0 {
@@ -375,5 +382,45 @@ impl State {
             root
         }
         .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::document::Document;
+
+    /// A folder tab, with a selected document so `footer_hints` doesn't take its early
+    /// no-document return -- just enough state to reach the `navigation` string it builds.
+    fn state_with_document() -> State {
+        let dir = crate::testutil::scratch_dir("footer-hints");
+        let path = dir.join("a.md");
+        std::fs::write(&path, "# a").unwrap();
+        let mut state = State::blank();
+        state.mode = Mode::Folder {
+            root: dir.to_path_buf(),
+            files: vec![path.clone()],
+            query: String::new(),
+            selected: Document::open(path).ok(),
+        };
+        state
+    }
+
+    /// AC#5: the footer hints the new commands only once the folder tab strip itself would show
+    /// (doc-008: 2+ folders open) -- with one folder, Ctrl+Tab does nothing (AC#3), so hinting
+    /// it would mislead.
+    #[test]
+    fn footer_hints_the_folder_tab_chord_only_with_two_or_more_tabs_open() {
+        let mut state = state_with_document();
+        assert!(
+            !state.footer_hints().contains("Switch folder"),
+            "one tab: no folder-tab hint"
+        );
+        state.tabs.add(std::path::PathBuf::from("/a"));
+        state.tabs.add(std::path::PathBuf::from("/b"));
+        assert!(
+            state.footer_hints().contains("Switch folder"),
+            "two tabs: the footer mentions the new chord"
+        );
     }
 }

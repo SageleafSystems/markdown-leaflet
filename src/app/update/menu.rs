@@ -28,6 +28,7 @@ impl State {
             MenuAction::Quit => self.quit(),
             MenuAction::OpenFile => self.update(Message::OpenFileClicked),
             MenuAction::OpenFolder => self.update(Message::OpenFolderClicked),
+            MenuAction::OpenFolderInNewTab => self.update(Message::OpenFolderInNewTabClicked),
             MenuAction::Recent(item) => self.update(Message::ActivateRecent(item)),
             MenuAction::CloseCurrent => {
                 if let Some(guard) = self.guard_dirty_action(PendingDiscard::CloseCurrent) {

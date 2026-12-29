@@ -161,6 +161,12 @@ impl State {
             Command::OpenFolder => {
                 Task::perform(pick_folder(self.config.clone()), Message::FolderOpened)
             }
+            Command::OpenFolderInNewTab => Task::perform(
+                pick_folder(self.config.clone()),
+                Message::FolderOpenedInNewTab,
+            ),
+            Command::NextFolderTab => self.switch_to_next_tab(),
+            Command::PreviousFolderTab => self.switch_to_previous_tab(),
             Command::CloseCurrent => self.update(Message::MenuAction(MenuAction::CloseCurrent)),
             Command::Print => self.update(Message::MenuAction(MenuAction::Print)),
             Command::Quit => self
