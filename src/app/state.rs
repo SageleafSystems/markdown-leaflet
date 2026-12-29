@@ -2323,10 +2323,16 @@ mod tests {
             let _ = state.begin_session_restore(tabs, 1);
             drain_session_restore(&mut state);
 
+            // `Workspace::open_folder` canonicalizes `root` and `selected` before they land in
+            // `TabSet`/`Document` (`recent::absolute`, matching the long-path/short-name form
+            // Windows' own `std::fs::canonicalize` returns) -- expected values go through the
+            // same function so the comparison isn't tied to the platform's own path spelling.
+            let canon_a = recent::absolute(&dir_a);
+            let canon_b = recent::absolute(&dir_b);
             assert!(state.session_restore.is_none(), "the restore finished");
             assert_eq!(
                 state.tabs.roots().to_vec(),
-                vec![dir_a.to_path_buf(), dir_b.to_path_buf()]
+                vec![canon_a.clone(), canon_b.clone()]
             );
             assert_eq!(
                 state.tabs.active_index(),
@@ -2334,7 +2340,7 @@ mod tests {
                 "AC#1: the saved session's active tab is restored"
             );
             assert!(
-                matches!(&state.mode, Mode::Folder { root, .. } if root == &dir_b.to_path_buf()),
+                matches!(&state.mode, Mode::Folder { root, .. } if root == &canon_b),
                 "AC#1: the active tab's own root is on screen"
             );
             let parked_a_selected = state.parked[0]
@@ -2343,7 +2349,7 @@ mod tests {
                 .map(|doc| doc.path.clone());
             assert_eq!(
                 parked_a_selected,
-                Some(dir_a.join("a.md")),
+                Some(recent::absolute(&dir_a.join("a.md"))),
                 "AC#1: tab a's selected file came back too, parked since it isn't active"
             );
         }
@@ -2389,9 +2395,10 @@ mod tests {
                 Some(0),
                 "AC#4: the launch path's own tab ends up focused, overriding the session's"
             );
+            let expected_selection = recent::absolute(&dir_a.join("a.md"));
             assert!(matches!(
                 &state.mode,
-                Mode::Folder { selected: Some(doc), .. } if doc.path == dir_a.join("a.md")
+                Mode::Folder { selected: Some(doc), .. } if doc.path == expected_selection
             ));
         }
 
@@ -2424,7 +2431,7 @@ mod tests {
             assert!(state.session_restore.is_none());
             assert_eq!(
                 state.tabs.roots().to_vec(),
-                vec![dir_b.to_path_buf()],
+                vec![recent::absolute(&dir_b)],
                 "the folder that failed to open never became a tab"
             );
             assert_eq!(state.tabs.active_index(), Some(0));
