@@ -135,8 +135,8 @@ pub(crate) enum Message {
     OpenFileClicked,
     OpenFolderClicked,
     /// Opens a folder picker whose result becomes a new tab (STORY-018.03 AC#2) rather than
-    /// replacing the active one, unlike `OpenFolderClicked`.
-    #[allow(dead_code)] // Not sent by any menu or strip button until STORY-018.05 wires one.
+    /// replacing the active one, unlike `OpenFolderClicked` — sent by the folder tab strip's
+    /// add button (STORY-018.04 AC#3).
     OpenFolderInNewTabClicked,
     OpenRecent(RecentItem),
     /// A user-initiated pick of a Recent entry (panel row, Enter, File menu, macOS native Recent
@@ -148,6 +148,17 @@ pub(crate) enum Message {
     FolderOpened(Option<(PathBuf, crate::domain::walk::Scan)>),
     /// `OpenFolderInNewTabClicked`'s result (STORY-018.03 AC#2).
     FolderOpenedInNewTab(Option<(PathBuf, crate::domain::walk::Scan)>),
+    /// A tab's own body was clicked in the folder tab strip (STORY-018.04): switches to it,
+    /// same as `State::switch_tab` — never prompts, whichever tab is dirty.
+    FocusTab(usize),
+    /// A tab's own close button was clicked in the folder tab strip (STORY-018.04): closes that
+    /// tab, active or not — unlike `MenuAction::CloseCurrent`, which only ever closes the active
+    /// one.
+    CloseTab(usize),
+    /// The folder tab strip's scroll-into-view operation finished measuring whether the active
+    /// tab is fully visible (STORY-018.04 AC#5) — `None` when it already is, parallel to
+    /// `NavCursorLocated`/`RecentCursorLocated`.
+    FolderTabCursorLocated(Option<f32>),
     /// A file or folder (or a zip, extracted first) was dragged onto the window.
     FileDropped(PathBuf),
     FolderPoll,

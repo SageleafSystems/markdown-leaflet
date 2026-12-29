@@ -8,8 +8,6 @@ use std::path::{Path, PathBuf};
 
 /// The open folder tabs, in window order, with the active one (if any). Empty with no folders
 /// open; `active` is `Some` exactly when `tabs` is non-empty.
-// Not wired to a caller yet; STORY-018.02/.03 hold `TabSet` on `State` and drive it.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TabSet {
     tabs: Vec<PathBuf>,
@@ -17,7 +15,6 @@ pub struct TabSet {
 }
 
 /// What `add` or `replace_active` did: made a new tab, or focused one that already existed.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focused {
     Added(usize),
@@ -26,14 +23,12 @@ pub enum Focused {
 
 /// A tab's label: its folder name, plus the parent folder's name when another open tab's folder
 /// shares it (doc-008's disambiguation hint).
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TabLabel {
     pub name: String,
     pub parent: Option<String>,
 }
 
-#[allow(dead_code)]
 impl TabSet {
     pub fn new() -> Self {
         Self::default()
@@ -47,6 +42,7 @@ impl TabSet {
         self.tabs.is_empty()
     }
 
+    #[allow(dead_code)] // Exercised by tests only so far; no production caller needs it yet.
     pub fn roots(&self) -> &[PathBuf] {
         &self.tabs
     }
@@ -55,6 +51,7 @@ impl TabSet {
         self.active
     }
 
+    #[allow(dead_code)] // Exercised by tests only so far; no production caller needs it yet.
     pub fn active_root(&self) -> Option<&Path> {
         self.active.map(|index| self.tabs[index].as_path())
     }
@@ -135,12 +132,14 @@ impl TabSet {
     }
 
     /// Moves to the next tab, wrapping to the first.
+    #[allow(dead_code)] // Awaits STORY-018.05's Ctrl+Tab/Ctrl+Shift+Tab keyboard commands.
     pub fn next(&mut self) -> Option<usize> {
         self.active = focus::next(self.active, self.tabs.len());
         self.active
     }
 
     /// Moves to the previous tab, wrapping to the last.
+    #[allow(dead_code)] // Awaits STORY-018.05's Ctrl+Tab/Ctrl+Shift+Tab keyboard commands.
     pub fn previous(&mut self) -> Option<usize> {
         self.active = focus::previous(self.active, self.tabs.len());
         self.active
@@ -168,7 +167,6 @@ impl TabSet {
     }
 }
 
-#[allow(dead_code)]
 fn folder_name(path: &Path) -> String {
     path.file_name()
         .unwrap_or(path.as_os_str())

@@ -389,6 +389,104 @@ fn lighten(base: Color, amount: f32) -> Color {
     mix(base, Color::WHITE, amount)
 }
 
+/// The folder tab strip's own background and bottom divider (STORY-018.04, doc-008 variant A):
+/// a window-wide bar above the toolbar, shown only while 2+ folders are open.
+pub fn folder_tab_strip(appearance: Appearance) -> container::Style {
+    let c = colors(appearance);
+    container::Style {
+        background: Some(Background::Color(c.background)),
+        border: Border {
+            color: c.border,
+            width: 1.0,
+            radius: 0.0.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// Radius of a folder tab's outer (top) corners, following the window strip's own look rather
+/// than [`CONTROL_END_RADIUS`]'s tighter control radius.
+const FOLDER_TAB_RADIUS: f32 = 8.0;
+
+/// A tab in the folder tab strip (STORY-018.04): the active tab reads as part of the toolbar
+/// sitting just below it -- a flat-topped card in the toolbar's own surface color, bordered on
+/// every side but the bottom so it visually fuses with the toolbar there. An inactive tab is
+/// transparent, with a faint hover fill, and dimmer text, the same contrast `sidebar_row` and
+/// `segmented_tab` use for their own unselected state.
+pub fn folder_tab(
+    appearance: Appearance,
+    active: bool,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    let c = colors(appearance);
+    move |_theme, status| {
+        let (background, border_color) = if active {
+            (c.surface, c.border)
+        } else if matches!(status, button::Status::Hovered) {
+            (c.surface_alt, Color::TRANSPARENT)
+        } else {
+            (Color::TRANSPARENT, Color::TRANSPARENT)
+        };
+        button::Style {
+            background: Some(Background::Color(background)),
+            text_color: if active { c.text } else { c.text_muted },
+            border: Border {
+                color: border_color,
+                width: 1.0,
+                radius: iced::border::Radius {
+                    top_left: FOLDER_TAB_RADIUS,
+                    top_right: FOLDER_TAB_RADIUS,
+                    bottom_left: 0.0,
+                    bottom_right: 0.0,
+                },
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
+/// A folder tab's own close button (STORY-018.04): a faint hover fill, same contrast every
+/// other borderless icon button in the app uses (`search_clear_button`, `icon_button`). The
+/// glyph itself is a plain SVG tint, chosen by the caller (dim on an inactive tab, full on the
+/// active one) rather than by this style -- an SVG icon's color is baked in at construction, not
+/// reactive to a button's hover status the way `text_color` is for text. That leaves out doc-008's
+/// "close button... on hover [of the tab]" nuance (the × stays equally dim on hover as at rest,
+/// just with a background now under it); tracking every tab's own hover state to light the glyph
+/// up too would need app state this task's scope doesn't call for.
+pub fn folder_tab_close(
+    appearance: Appearance,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    let c = colors(appearance);
+    move |_theme, status| {
+        let background = if matches!(status, button::Status::Hovered) {
+            c.border
+        } else {
+            Color::TRANSPARENT
+        };
+        button::Style {
+            background: Some(Background::Color(background)),
+            border: Border {
+                radius: ROW_RADIUS.into(),
+                ..Border::default()
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
+/// The small dot marking a folder tab's unsaved changes (STORY-018.04 AC#2), in the warning
+/// color -- the same role the editor's own "Editing · Unsaved" footer label and frontmatter
+/// warning icon use.
+pub fn dirty_dot(appearance: Appearance) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(colors(appearance).warning)),
+        border: Border {
+            radius: 3.0.into(),
+            ..Border::default()
+        },
+        ..container::Style::default()
+    }
+}
+
 /// Radius of the outer corners on buttons and tabs inside a control well.
 pub const CONTROL_END_RADIUS: f32 = 8.0;
 

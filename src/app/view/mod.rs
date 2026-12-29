@@ -12,7 +12,7 @@ use iced::Padding;
 #[cfg(not(target_os = "macos"))]
 use iced::widget::mouse_area;
 use iced::widget::{
-    Space, Stack, button, center, column, container, opaque, row, svg, text, tooltip,
+    Column, Space, Stack, button, center, column, container, opaque, row, svg, text, tooltip,
 };
 use iced::{Alignment, Element, Fill};
 
@@ -31,6 +31,7 @@ mod new_item;
 mod notifications;
 mod panels;
 mod recent;
+mod tab_strip;
 mod toolbar;
 
 pub(crate) use document::{
@@ -313,10 +314,20 @@ impl State {
         if let Some(toasts) = self.notification_stack() {
             upper = upper.push(toasts);
         }
+        // The strip is its own row above `upper` rather than inside `chrome`'s Stack, so the
+        // gutter cards and overlays stacked over `chrome` (floated from `docked_margin`/
+        // `overlay_margin`, sized by `layout::budget`/`layout::plan`) need no change at all for
+        // AC#6: `upper` as a whole simply gets pushed down by the strip's height when it shows,
+        // exactly where doc-008 puts it -- below the in-window menu row, above the toolbar.
+        let mut layout = Column::new();
         #[cfg(not(target_os = "macos"))]
-        let layout = column![self.menu_bar(), upper, footer];
-        #[cfg(target_os = "macos")]
-        let layout = column![upper, footer];
+        {
+            layout = layout.push(self.menu_bar());
+        }
+        if let Some(strip) = self.folder_tab_strip() {
+            layout = layout.push(strip);
+        }
+        let layout = layout.push(upper).push(footer);
         let main = container(layout).style(move |_| container::Style {
             background: Some(iced::Background::Color(
                 theme::colors(self.appearance).background,

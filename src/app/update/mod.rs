@@ -80,6 +80,9 @@ impl State {
             Message::FileOpened(..) => self.update_files(message),
             Message::FolderOpened(..) => self.update_files(message),
             Message::FolderOpenedInNewTab(..) => self.update_files(message),
+            Message::FocusTab(..) => self.update_files(message),
+            Message::CloseTab(..) => self.update_files(message),
+            Message::FolderTabCursorLocated(..) => self.update_files(message),
             Message::FileDropped(..) => self.update_files(message),
             Message::FolderPoll | Message::ToggleShowTextFiles | Message::ToggleShowImages => {
                 self.update_files(message)

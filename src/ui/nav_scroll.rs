@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A scrollable operation that keeps the highlighted navigation row in view.
+//! A scrollable operation that keeps the highlighted navigation row -- or, along the other axis,
+//! the active folder tab -- in view.
 
 use iced::advanced::widget::operation::Outcome;
 use iced::advanced::widget::{Id, Operation};
@@ -10,13 +11,28 @@ pub const NAV_SCROLL: &str = "nav-scroll";
 pub const NAV_CURSOR: &str = "nav-cursor";
 pub const RECENT_SCROLL: &str = "recent-scroll";
 pub const RECENT_CURSOR: &str = "recent-cursor";
+/// Id of the folder tab strip's horizontally-scrolling row (STORY-018.04 AC#5).
+pub const FOLDER_TAB_SCROLL: &str = "folder-tab-scroll";
+/// Id carried by the active tab.
+pub const FOLDER_TAB_CURSOR: &str = "folder-tab-cursor";
 
-/// Finds the offset that brings the highlighted row fully into view, if it is not already.
+/// Which side of the viewport [`RevealCursor`] measures: the nav list and Recent panel scroll
+/// vertically; the folder tab strip (STORY-018.04) scrolls horizontally instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Axis {
+    #[default]
+    Vertical,
+    Horizontal,
+}
+
+/// Finds the offset that brings the highlighted row (or tab) fully into view, if it is not
+/// already.
 #[derive(Default)]
 pub struct RevealCursor {
     scroll_id: &'static str,
     cursor_id: &'static str,
-    /// Viewport height, content origin, and current offset of the nav scrollable.
+    axis: Axis,
+    /// Viewport length along `axis`, the content's origin, and the scrollable's current offset.
     viewport: Option<(f32, f32, f32)>,
     target: Option<f32>,
 }
@@ -30,7 +46,17 @@ impl RevealCursor {
         Self {
             scroll_id,
             cursor_id,
+            axis: Axis::Vertical,
             ..Self::default()
+        }
+    }
+
+    /// Same as [`Self::for_ids`], but measures the horizontal axis -- the folder tab strip
+    /// (STORY-018.04) scrolls sideways, not up and down.
+    pub fn for_ids_horizontal(scroll_id: &'static str, cursor_id: &'static str) -> Self {
+        Self {
+            axis: Axis::Horizontal,
+            ..Self::for_ids(scroll_id, cursor_id)
         }
     }
 }
@@ -60,7 +86,10 @@ impl Operation<Option<f32>> for RevealCursor {
         _state: &mut dyn iced::advanced::widget::operation::Scrollable,
     ) {
         if id == Some(&Id::new(self.scroll_id)) {
-            self.viewport = Some((bounds.height, content_bounds.y, translation.y));
+            self.viewport = Some(match self.axis {
+                Axis::Vertical => (bounds.height, content_bounds.y, translation.y),
+                Axis::Horizontal => (bounds.width, content_bounds.x, translation.x),
+            });
         }
     }
 
@@ -68,9 +97,13 @@ impl Operation<Option<f32>> for RevealCursor {
         if id != Some(&Id::new(self.cursor_id)) {
             return;
         }
-        if let Some((height, origin, offset)) = self.viewport {
-            let top = bounds.y - origin;
-            self.target = offset_to_reveal(top, top + bounds.height, offset, height);
+        if let Some((length, origin, offset)) = self.viewport {
+            let (start, span) = match self.axis {
+                Axis::Vertical => (bounds.y, bounds.height),
+                Axis::Horizontal => (bounds.x, bounds.width),
+            };
+            let near = start - origin;
+            self.target = offset_to_reveal(near, near + span, offset, length);
         }
     }
 
