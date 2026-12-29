@@ -77,6 +77,10 @@ pub(crate) fn scratch_dir(prefix: &str) -> ScratchDir {
     let dir = std::env::temp_dir().join(format!("mdp-{prefix}-{}-{n}", std::process::id()));
     // `create_dir` (not `_all`) fails if the name already exists, rather than adopting it.
     std::fs::create_dir(&dir).expect("create a unique scratch folder");
+    // Canonicalized so a path built from this matches one the app canonicalized on its way in
+    // (`recent::absolute`): the system temp dir is itself a symlink on macOS (`/var` is
+    // `/private/var`), so without this every test comparing the two would be platform-dependent.
+    let dir = std::fs::canonicalize(&dir).expect("canonicalize the scratch folder");
     ScratchDir(dir)
 }
 

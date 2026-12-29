@@ -62,8 +62,16 @@ impl OpenRequest {
         Self::File(recent::absolute(path))
     }
 
+    /// Opens `root` as a folder, with `selected` picked inside it. Both are canonicalized, same
+    /// as `file` and `dropped`: a folder tab's root must be in the same form as a file path
+    /// matched against it (`TabSet::find`'s `starts_with`, STORY-018.03), or the match silently
+    /// fails wherever the OS reports a folder through a symlink (`/var` is `/private/var` on
+    /// macOS).
     pub fn folder(root: PathBuf, selected: Option<PathBuf>) -> Self {
-        Self::Folder { root, selected }
+        Self::Folder {
+            root: recent::absolute(&root),
+            selected: selected.map(|path| recent::absolute(&path)),
+        }
     }
 
     /// A path dropped onto the window. The path is made absolute so a retry does not depend on
