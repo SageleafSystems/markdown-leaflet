@@ -15,7 +15,7 @@ use crate::domain::workspace::{OpenRequest, Workspace, include_selected};
 use crate::gutter::LeftTab;
 use crate::gutter::motion::{Easing, Tween};
 use crate::platform::dialogs::{pick_file, pick_folder};
-use crate::ui::nav_scroll::RevealCursor;
+use crate::ui::nav_scroll::{FOLDER_TAB_CURSOR, FOLDER_TAB_SCROLL, RevealCursor};
 use iced::Task;
 use iced::widget::markdown;
 use std::path::PathBuf;
@@ -470,7 +470,22 @@ impl State {
             self.reload_poll(),
             self.load_images(),
             self.load_diagrams(),
+            Self::reveal_active_tab(),
         ])
+    }
+
+    /// Scrolls the folder tab strip so the active tab is fully visible (STORY-018.04 AC#5): the
+    /// same `RevealCursor` operation the file nav and Recent panel use to keep their own
+    /// highlighted row in view, measured along the strip's horizontal axis instead. A no-op
+    /// while the strip itself isn't shown (fewer than two tabs) -- there is nothing in the tree
+    /// carrying `FOLDER_TAB_SCROLL`/`FOLDER_TAB_CURSOR` for the operation to find. No `self`
+    /// parameter: it reads no part of `State`.
+    fn reveal_active_tab() -> Task<Message> {
+        iced::advanced::widget::operate(RevealCursor::for_ids_horizontal(
+            FOLDER_TAB_SCROLL,
+            FOLDER_TAB_CURSOR,
+        ))
+        .map(Message::FolderTabCursorLocated)
     }
 
     /// Starts a background rescan of the open folder unless one is already running.
@@ -573,7 +588,8 @@ impl State {
             }
             Message::FileOpened(None)
             | Message::FolderOpened(None)
-            | Message::FolderOpenedInNewTab(None) => Task::none(),
+            | Message::FolderOpenedInNewTab(None)
+            | Message::FolderTabCursorLocated(None) => Task::none(),
             Message::FolderOpened(Some((root, scan))) => {
                 if let Some((index, selected)) =
                     self.existing_tab_for(&OpenRequest::folder(root.clone(), None))
@@ -591,6 +607,15 @@ impl State {
             Message::FolderOpenedInNewTab(Some((root, scan))) => {
                 self.folder_opened_in_new_tab(root, scan)
             }
+            Message::FocusTab(index) => self.switch_tab(index),
+            Message::CloseTab(index) => self.close_tab(index),
+            Message::FolderTabCursorLocated(Some(offset)) => iced::widget::operation::scroll_to(
+                FOLDER_TAB_SCROLL,
+                iced::widget::operation::AbsoluteOffset {
+                    x: Some(offset),
+                    y: None,
+                },
+            ),
             Message::FolderPoll => self.folder_poll(),
             Message::ToggleShowTextFiles => {
                 let shown = !self.config.files.show_text;

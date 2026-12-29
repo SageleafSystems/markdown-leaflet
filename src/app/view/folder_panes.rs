@@ -103,13 +103,20 @@ impl State {
     }
 
     /// A nav label that ends in an ellipsis when it does not fit, and shows in full on hover.
-    fn elided_label(
+    /// Fills its row by default, for the nav tree's own single-label rows; `shrink` takes only
+    /// the room the text needs instead, for a row with something else alongside it to lay out
+    /// (the folder tab strip's name-and-hint pair, STORY-018.04).
+    pub(super) fn elided_label(
         &self,
         label: String,
         size: f32,
         color: Option<iced::Color>,
+        shrink: bool,
     ) -> Element<'static, Message> {
         let mut text = EllipsisText::new(label.clone()).size(chrome_size(size));
+        if shrink {
+            text = text.shrink();
+        }
         if let Some(color) = color {
             text = text.color(color);
         }
@@ -426,7 +433,7 @@ impl State {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        let mut label = column![self.elided_label(name, 13.0, None)]
+        let mut label = column![self.elided_label(name, 13.0, None, false)]
             .spacing(spacing::list::ROW_GAP)
             .width(Fill);
         if show_location {
@@ -436,6 +443,7 @@ impl State {
                     parent.display().to_string(),
                     11.0,
                     Some(colors.text_muted),
+                    false,
                 ));
             }
         }
@@ -508,7 +516,7 @@ impl State {
                         },
                         16.0
                     ),
-                    self.elided_label(name.clone(), 13.0, None),
+                    self.elided_label(name.clone(), 13.0, None, false),
                 ]
                 .spacing(spacing::GAP)
                 .align_y(Alignment::Center),

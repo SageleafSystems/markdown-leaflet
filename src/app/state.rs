@@ -786,6 +786,58 @@ impl State {
         })
     }
 
+    /// Opens several already-scanned folder tabs when `MARKDOWN_LEAFLET_SEED_TABS` names a count
+    /// from 1 to 6, so the folder tab strip can be screenshotted (STORY-018.04 AC#8) without
+    /// clicking through a folder picker that many times -- `boot` skips the normal startup open
+    /// when this seeds anything. Names and the one seeded-dirty tab mirror
+    /// `design/prototypes/folder-tabs/index.html`'s own `POOL`, including a same-named pair
+    /// (AC#4) and one long name (AC#5's truncation). Debug builds only; never ships.
+    #[cfg(debug_assertions)]
+    pub(crate) fn seed_tabs_from_env(&mut self) {
+        const NAMES: [(&str, &str); 6] = [
+            ("guides", "handbook"),
+            ("canon", "docs"),
+            ("runbooks", "docs"),
+            ("2026", "journal"),
+            ("content", "a-client-site-with-a-very-long-folder-name"),
+            ("bread", "recipes"),
+        ];
+        let Some(count) = std::env::var("MARKDOWN_LEAFLET_SEED_TABS")
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+        else {
+            return;
+        };
+        let base =
+            std::env::temp_dir().join(format!("markdown-leaflet-seed-{}", std::process::id()));
+        for &(parent, name) in NAMES.iter().take(count.clamp(1, NAMES.len())) {
+            let root = base.join(parent).join(name);
+            let file = root.join("README.md");
+            let _ = std::fs::create_dir_all(&root);
+            let _ = std::fs::write(&file, format!("# {name}\n"));
+            let selected = Document::open(file.clone()).ok();
+            let _ = self.open_as_new_tab(root.clone());
+            self.mode = Mode::Folder {
+                root,
+                files: vec![file],
+                query: String::new(),
+                selected,
+            };
+        }
+        // The second tab's document starts dirty, matching the prototype's own seeded-dirty
+        // entry, so the strip's unsaved-changes dot has something to show.
+        if let Some(Some(parked)) = self.parked.get_mut(1) {
+            let mut edit = EditSession::new("seeded");
+            edit.perform(
+                iced::widget::text_editor::Action::Edit(iced::widget::text_editor::Edit::Insert(
+                    '!',
+                )),
+                std::time::Instant::now(),
+            );
+            parked.edit = Some(edit);
+        }
+    }
+
     /// Whether `MARKDOWN_LEAFLET_DEMO_LOADING` is set, so the preview's loading indicator
     /// (issue #103) can be seen on demand instead of only during the instant a real file takes
     /// to load. Checked directly by the view, regardless of what is open. Debug builds only.
@@ -1811,6 +1863,42 @@ impl State {
         self.activate_tab()
     }
 
+    /// Closes the tab at `index`, whichever tab is active (STORY-018.04): a tab's own close
+    /// button can target any tab, not only the active one, unlike `MenuAction::CloseCurrent`'s
+    /// menu/keyboard shortcut. Switching tabs never prompts (doc-008) -- including switching to
+    /// `index` on the way to closing it -- so the usual active-tab dirty guard and close path
+    /// (`guard_dirty_action`/`close_active_tab`, reached here through `MenuAction::CloseCurrent`)
+    /// ends up asking about, and closing, the tab whose button was actually clicked either way:
+    /// once `index` is active, `self.current_document()`/`self.has_unsaved_edit()` already read
+    /// off it, same as any other guarded action.
+    pub(crate) fn close_tab(&mut self, index: usize) -> Task<Message> {
+        if index >= self.tabs.len() {
+            return Task::none();
+        }
+        let switch = if self.tabs.active_index() == Some(index) {
+            Task::none()
+        } else {
+            self.switch_tab(index)
+        };
+        Task::batch([
+            switch,
+            self.update(Message::MenuAction(MenuAction::CloseCurrent)),
+        ])
+    }
+
+    /// Whether `index`'s tab holds unsaved editing changes (STORY-018.04 AC#2's dirty marker):
+    /// the active tab's own dirtiness lives in `self.edit`, same as `has_unsaved_edit`; any other
+    /// tab's lives in its own parked snapshot, same as `first_dirty_parked_tab` reads it.
+    pub(crate) fn tab_is_dirty(&self, index: usize) -> bool {
+        if self.tabs.active_index() == Some(index) {
+            return self.has_unsaved_edit();
+        }
+        self.parked
+            .get(index)
+            .and_then(Option::as_ref)
+            .is_some_and(|tab| tab.edit.as_ref().is_some_and(EditSession::is_dirty))
+    }
+
     /// Leaves every tab behind and returns to the Welcome screen (STORY-018.03 AC#5: closing the
     /// last tab) -- the same reset `MenuAction::CloseCurrent` always did before tabs existed.
     pub(crate) fn reset_to_welcome(&mut self) -> Task<Message> {
@@ -2277,6 +2365,107 @@ mod tests {
                 "AC5: a dirty buffer is never overwritten by a reload"
             );
             assert!(state.has_unsaved_edit());
+        }
+
+        /// A dirty edit session, detached from any tab -- for parking directly onto a
+        /// non-active tab without switching into it first (STORY-018.04).
+        fn dirty_edit_session() -> crate::domain::edit::EditSession {
+            let mut edit = crate::domain::edit::EditSession::new("original");
+            edit.perform(Action::Edit(Edit::Insert('!')), std::time::Instant::now());
+            assert!(edit.is_dirty());
+            edit
+        }
+
+        #[test]
+        fn closing_a_clean_non_active_tab_through_close_tab_closes_it_directly() {
+            let (mut state, _dir_a) = first_tab("close-clean");
+            let dir_b = crate::testutil::scratch_dir("tab-switch-close-clean-b");
+            let index_b = second_tab(&mut state, dir_b.to_path_buf(), Vec::new());
+
+            let _ = state.close_tab(index_b);
+
+            assert_eq!(
+                state.tabs.len(),
+                1,
+                "STORY-018.04 AC2: its own close button closes a clean non-active tab directly"
+            );
+            assert_eq!(
+                state.tabs.active_index(),
+                Some(0),
+                "the tab that was already active is untouched"
+            );
+            assert!(state.menus.dialog.is_none());
+        }
+
+        #[test]
+        fn closing_a_dirty_non_active_tab_prompts_about_that_tabs_own_document() {
+            let (mut state, _dir_a) = first_tab("close-dirty");
+            let dir_b = crate::testutil::scratch_dir("tab-switch-close-dirty-b");
+            let index_b = second_tab(&mut state, dir_b.to_path_buf(), Vec::new());
+            state.parked[index_b].as_mut().unwrap().edit = Some(dirty_edit_session());
+            state.parked[index_b].as_mut().unwrap().editing = true;
+            assert!(
+                state.tab_is_dirty(index_b),
+                "setup: the parked tab is dirty"
+            );
+
+            let _ = state.close_tab(index_b);
+
+            assert_eq!(
+                state.tabs.len(),
+                2,
+                "STORY-018.04 AC2: not closed until the prompt resolves, same as a dirty active tab"
+            );
+            assert_eq!(
+                state.menus.dialog,
+                Some(Dialog::DiscardEditChanges),
+                "AC2: its own close button prompts about its own document"
+            );
+            assert_eq!(
+                state.tabs.active_index(),
+                Some(index_b),
+                "switched to the tab being closed first, so the prompt reads off its document"
+            );
+            assert_eq!(
+                state.nav.pending_discard,
+                Some(PendingDiscard::CloseCurrent)
+            );
+        }
+
+        #[test]
+        fn close_tab_on_an_out_of_range_index_is_a_no_op() {
+            let (mut state, _dir_a) = first_tab("close-oob");
+            let _ = state.close_tab(5);
+            assert_eq!(state.tabs.len(), 1);
+            assert_eq!(state.tabs.active_index(), Some(0));
+        }
+
+        #[test]
+        fn tab_is_dirty_reads_the_active_tabs_live_edit_session() {
+            let (mut state, _dir_a) = first_tab("dirty-check-active");
+            let dir_b = crate::testutil::scratch_dir("tab-switch-dirty-check-active-b");
+            let index_b = second_tab(&mut state, dir_b.to_path_buf(), Vec::new());
+            make_dirty(&mut state);
+
+            assert!(
+                state.tab_is_dirty(0),
+                "AC2: the active tab's dirty marker reads `self.edit` directly"
+            );
+            assert!(!state.tab_is_dirty(index_b));
+        }
+
+        #[test]
+        fn tab_is_dirty_reads_a_non_active_tabs_parked_edit_session() {
+            let (mut state, _dir_a) = first_tab("dirty-check-parked");
+            let dir_b = crate::testutil::scratch_dir("tab-switch-dirty-check-parked-b");
+            let index_b = second_tab(&mut state, dir_b.to_path_buf(), Vec::new());
+            state.parked[index_b].as_mut().unwrap().edit = Some(dirty_edit_session());
+
+            assert!(
+                state.tab_is_dirty(index_b),
+                "AC2: a non-active tab's dirty marker reads its own parked edit session"
+            );
+            assert!(!state.tab_is_dirty(0), "tab a has no edit session at all");
         }
     }
 

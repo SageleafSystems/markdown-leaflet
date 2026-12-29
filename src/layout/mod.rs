@@ -7,6 +7,7 @@ pub mod breakpoint;
 pub mod budget;
 pub mod plan;
 pub mod spacing;
+pub mod tab_strip;
 pub mod typography;
 
 pub use breakpoint::{ToolbarDensity, Viewport};

@@ -112,20 +112,26 @@ fn boot() -> (State, iced::Task<Message>) {
     {
         state.error = State::demo_error();
         state.demo_toast();
+        state.seed_tabs_from_env();
     }
     // Captured before deciding, so a saved session (STORY-018.06) can stash it as
     // `pending_launch` rather than opening it directly: `open_workspace_guarded`'s normal
     // rules (AC#4) only see every restored tab once `continue_session_restore`'s chain, not
-    // this function, has finished adding them.
-    let launch_request = State::startup_request();
-    let open = match crate::domain::session::load() {
-        Some((tabs, active)) => {
-            state.pending_launch = launch_request;
-            state.begin_session_restore(std::collections::VecDeque::from(tabs), active)
+    // this function, has finished adding them. Skipped entirely when debug seeding
+    // (`seed_tabs_from_env`) already populated tabs, so it never competes with them.
+    let open = if state.tabs.is_empty() {
+        let launch_request = State::startup_request();
+        match crate::domain::session::load() {
+            Some((tabs, active)) => {
+                state.pending_launch = launch_request;
+                state.begin_session_restore(std::collections::VecDeque::from(tabs), active)
+            }
+            None => launch_request.map_or_else(iced::Task::none, |request| {
+                state.request_open(request, ViewPolicy::ShowFiles)
+            }),
         }
-        None => launch_request.map_or_else(iced::Task::none, |request| {
-            state.request_open(request, ViewPolicy::ShowFiles)
-        }),
+    } else {
+        iced::Task::none()
     };
     let size = iced::window::oldest()
         .and_then(iced::window::size)
