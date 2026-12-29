@@ -376,7 +376,11 @@ impl State {
             PendingDiscard::CloseCurrent => {
                 self.update(Message::MenuAction(MenuAction::CloseCurrent))
             }
-            PendingDiscard::Quit => iced::exit(),
+            // Re-guarded rather than exiting outright (STORY-018.03 AC#6): the active tab is
+            // clean by now, but another tab parked elsewhere may still be dirty, and this walks
+            // to it (see `guard_dirty_action`'s own `Quit` branch below). `quit` saves the
+            // session right before it actually exits (STORY-018.06).
+            PendingDiscard::Quit => self.quit(),
         }
     }
 
@@ -385,7 +389,18 @@ impl State {
     /// #84's "close dirty document" rule). Returns `None` when there's nothing to guard
     /// against, so the caller proceeds with `action` as usual.
     pub(crate) fn guard_dirty_action(&mut self, action: PendingDiscard) -> Option<Task<Message>> {
-        if !self.edit.as_ref().is_some_and(EditSession::is_dirty) {
+        if matches!(action, PendingDiscard::Quit) && !self.has_unsaved_edit() {
+            // AC#6's other half: quitting must also ask about a tab that isn't the active one.
+            // Switching to it never prompts on its own, so the dirty check just above (which
+            // only ever looks at the active tab) now applies to that tab for real, and opens the
+            // dialog below for it -- `replay`'s `Quit` arm calls back in here once it resolves,
+            // walking to the next dirty tab (if any) the same way, until every tab is clean.
+            let index = self.first_dirty_parked_tab()?;
+            let switch = self.switch_tab(index);
+            let guard = self.guard_dirty_action(action).unwrap_or_else(Task::none);
+            return Some(Task::batch([switch, guard]));
+        }
+        if !self.has_unsaved_edit() {
             return None;
         }
         // Already asking: the first action stands, except that quitting wins.
@@ -401,6 +416,17 @@ impl State {
         self.nav.open_generation = self.nav.open_generation.wrapping_add(1);
         self.nav.opening = None;
         Some(self.open_dialog(Dialog::DiscardEditChanges))
+    }
+
+    /// The first tab, by `TabSet`/`self.parked` index, parked with its own dirty editing session
+    /// (STORY-018.03 AC#6) -- the active tab's own dirtiness lives in `self.edit`, not here, and
+    /// is never what this looks for.
+    fn first_dirty_parked_tab(&self) -> Option<usize> {
+        self.parked.iter().position(|parked| {
+            parked
+                .as_ref()
+                .is_some_and(|tab| tab.edit.as_ref().is_some_and(EditSession::is_dirty))
+        })
     }
 }
 

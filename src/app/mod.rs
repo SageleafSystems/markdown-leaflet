@@ -113,9 +113,20 @@ fn boot() -> (State, iced::Task<Message>) {
         state.error = State::demo_error();
         state.demo_toast();
     }
-    let open = State::startup_request().map_or_else(iced::Task::none, |request| {
-        state.request_open(request, ViewPolicy::ShowFiles)
-    });
+    // Captured before deciding, so a saved session (STORY-018.06) can stash it as
+    // `pending_launch` rather than opening it directly: `open_workspace_guarded`'s normal
+    // rules (AC#4) only see every restored tab once `continue_session_restore`'s chain, not
+    // this function, has finished adding them.
+    let launch_request = State::startup_request();
+    let open = match crate::domain::session::load() {
+        Some((tabs, active)) => {
+            state.pending_launch = launch_request;
+            state.begin_session_restore(std::collections::VecDeque::from(tabs), active)
+        }
+        None => launch_request.map_or_else(iced::Task::none, |request| {
+            state.request_open(request, ViewPolicy::ShowFiles)
+        }),
+    };
     let size = iced::window::oldest()
         .and_then(iced::window::size)
         .map(Message::WindowResized);

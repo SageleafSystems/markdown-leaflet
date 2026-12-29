@@ -74,13 +74,12 @@ impl State {
             Message::NativeMenuTick => self.update_menu(message),
             Message::OpenRecent(..) => self.update_files(message),
             Message::ActivateRecent(..) => self.update_files(message),
-            Message::ConfirmSwitchWorkspace | Message::CancelSwitchWorkspace => {
-                self.update_files(message)
-            }
             Message::OpenFileClicked => self.update_files(message),
             Message::OpenFolderClicked => self.update_files(message),
+            Message::OpenFolderInNewTabClicked => self.update_files(message),
             Message::FileOpened(..) => self.update_files(message),
             Message::FolderOpened(..) => self.update_files(message),
+            Message::FolderOpenedInNewTab(..) => self.update_files(message),
             Message::FileDropped(..) => self.update_files(message),
             Message::FolderPoll | Message::ToggleShowTextFiles | Message::ToggleShowImages => {
                 self.update_files(message)
