@@ -1,0 +1,38 @@
+# Gitea Actions on the Sageleaf runner (gitea_home). GitHub ignores this directory;
+# GitHub CI stays in .github/workflows/ci.yml.
+name: CI (sageleaf)
+
+on:
+  push:
+    branches: [main, "ci/**"]
+
+jobs:
+  check:
+    runs-on: sageleaf-rust-linux
+    env:
+      # The image's own toolchain; rust-toolchain.toml's `stable` would download another.
+      RUSTUP_TOOLCHAIN: "1.100.1"
+    steps:
+      # Image has no Node, so no actions/checkout. Job containers reach Gitea only
+      # through the runner's forwarded port (sageleaf-platform doc-4).
+      - name: Check out
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          git init -q .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          auth=$(printf 'token:%s' "$TOKEN" | base64 -w0)
+          git -c http.proxy=169.254.1.2:3000 -c http.extraheader="Authorization: Basic $auth" \
+            fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Install system libraries
+        run: apt-get update && apt-get install -y libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxinerama-dev libgl1-mesa-dev libdbus-1-dev pkg-config
+      - name: Install components
+        run: rustup component add clippy rustfmt
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Check lints
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked
