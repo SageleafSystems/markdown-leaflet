@@ -25,9 +25,7 @@ impl State {
         match action {
             MenuAction::About => self.open_dialog(Dialog::About),
             MenuAction::Shortcuts => self.open_dialog(Dialog::Shortcuts),
-            MenuAction::Quit => self
-                .guard_dirty_action(PendingDiscard::Quit)
-                .unwrap_or_else(iced::exit),
+            MenuAction::Quit => self.quit(),
             MenuAction::OpenFile => self.update(Message::OpenFileClicked),
             MenuAction::OpenFolder => self.update(Message::OpenFolderClicked),
             MenuAction::Recent(item) => self.update(Message::ActivateRecent(item)),
@@ -240,9 +238,7 @@ impl State {
                 Task::none()
             }
             Message::DismissDialog => self.close_dialog(),
-            Message::WindowCloseRequested => self
-                .guard_dirty_action(PendingDiscard::Quit)
-                .unwrap_or_else(iced::exit),
+            Message::WindowCloseRequested => self.quit(),
             #[cfg(target_os = "macos")]
             Message::NativeMenuTick => {
                 crate::platform::native_menu::install(&self.recents);

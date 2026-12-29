@@ -378,10 +378,9 @@ impl State {
             }
             // Re-guarded rather than exiting outright (STORY-018.03 AC#6): the active tab is
             // clean by now, but another tab parked elsewhere may still be dirty, and this walks
-            // to it (see `guard_dirty_action`'s own `Quit` branch below).
-            PendingDiscard::Quit => self
-                .guard_dirty_action(PendingDiscard::Quit)
-                .unwrap_or_else(iced::exit),
+            // to it (see `guard_dirty_action`'s own `Quit` branch below). `quit` saves the
+            // session right before it actually exits (STORY-018.06).
+            PendingDiscard::Quit => self.quit(),
         }
     }
 

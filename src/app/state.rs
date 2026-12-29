@@ -12,6 +12,7 @@ use crate::domain::minimap::{Block, Geometry};
 use crate::domain::recent;
 use crate::domain::recent::{RecentItem, RecentKind};
 use crate::domain::selection::{BlockId, Selection};
+use crate::domain::session::{self, RestoredTab};
 use crate::domain::tabs::{Focused, TabSet};
 use crate::domain::walk::is_image_path;
 use crate::domain::workspace::{OpenError, OpenRequest, SelectionIssue, Workspace};
@@ -26,7 +27,7 @@ use crate::ui::theme::{Appearance, AppearanceKind};
 use iced::widget::markdown;
 use iced::{Point, Task};
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 
 // `Mode` is one long-lived value in `State`, never stored in bulk, so the Folder
@@ -219,6 +220,25 @@ pub(crate) struct State {
     /// index's slot is always `None` (its state lives directly in the fields above instead) —
     /// see `park_active_tab`/`restore_tab` (STORY-018.02).
     pub(crate) parked: Vec<Option<ParkedTab>>,
+    /// A saved session's tabs not yet opened, and which one should end up active, while `boot`
+    /// chains them in one at a time through `finish_open`/`continue_session_restore`
+    /// (STORY-018.06) -- `None` once nothing from a restore remains, including when nothing was
+    /// ever being restored. One `Option`, not two independently-nullable fields (S10): a queue
+    /// with no target-active index, or the reverse, is not a state this app can be in.
+    pub(crate) session_restore: Option<SessionRestore>,
+    /// The launch path's own open request, captured in `boot` but held here until a session
+    /// restore (if any) finishes populating `tabs` (STORY-018.06 AC#4) -- opened or focused by
+    /// the normal `open_workspace_guarded` rules only once the restore's chain empties, since
+    /// that is what lets it see every restored tab already in `self.tabs`.
+    pub(crate) pending_launch: Option<OpenRequest>,
+}
+
+/// What `continue_session_restore` still needs to finish a session restore (STORY-018.06): the
+/// saved tabs not yet opened, in order, and the index the saved session had active, which lines
+/// up with `self.tabs`'s own index once every queued tab has been added in order.
+pub(crate) struct SessionRestore {
+    pub(crate) queue: VecDeque<RestoredTab>,
+    pub(crate) target_active: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -675,6 +695,8 @@ impl State {
             modifiers: iced::keyboard::Modifiers::default(),
             tabs: TabSet::new(),
             parked: Vec::new(),
+            session_restore: None,
+            pending_launch: None,
         };
 
         // Finder hands over files to open as an Apple Event, which may arrive before the first
@@ -690,6 +712,65 @@ impl State {
     pub(crate) fn startup_request() -> Option<OpenRequest> {
         let item = Self::recent_for_path(Self::launch().path?)?;
         Some(OpenRequest::from_recent(&item))
+    }
+
+    /// Starts restoring a saved session (STORY-018.06): opens `tabs`' first entry directly --
+    /// `self.tabs` is still empty at boot, so `show_workspace`'s "replace the active tab"
+    /// bookkeeping adds it instead of replacing anything -- and queues the rest to follow one
+    /// at a time through `continue_session_restore`, chained off `finish_open` because
+    /// `request_open` is single-flight (`nav.open_generation` only ever favors the latest call)
+    /// and cannot have several folders loading for it at once. A no-op if `tabs` is empty,
+    /// which `domain::session::load` never actually returns, but costs nothing to allow.
+    pub(crate) fn begin_session_restore(
+        &mut self,
+        mut tabs: VecDeque<RestoredTab>,
+        target_active: usize,
+    ) -> Task<Message> {
+        let Some(first) = tabs.pop_front() else {
+            return Task::none();
+        };
+        self.session_restore = Some(SessionRestore {
+            queue: tabs,
+            target_active,
+        });
+        self.request_open(
+            OpenRequest::folder(first.root, first.selected),
+            ViewPolicy::ShowFiles,
+        )
+    }
+
+    /// Opens the next tab of a session restore in progress, if any -- called unconditionally
+    /// from `finish_open`, so most calls (no restore underway) are a no-op (STORY-018.06). Once
+    /// the queue empties, switches to the tab the saved session had active (by now at the same
+    /// index in `self.tabs`, since every queued tab was added in saved order) and drains
+    /// `pending_launch` through the normal `open_workspace_guarded` rules (AC#4) -- which needs
+    /// every restored tab already present, true only once this chain has finished.
+    fn continue_session_restore(&mut self) -> Task<Message> {
+        let Some(restore) = self.session_restore.as_mut() else {
+            return Task::none();
+        };
+        let Some(next) = restore.queue.pop_front() else {
+            // Only reachable once `restore` (borrowed above) was last used to call
+            // `pop_front`, so NLL has already released it by the time this `take` runs.
+            let Some(restore) = self.session_restore.take() else {
+                return Task::none();
+            };
+            let switch = self.switch_tab(restore.target_active);
+            let launch = self
+                .pending_launch
+                .take()
+                .map_or_else(Task::none, |request| {
+                    self.open_workspace_guarded(request, ViewPolicy::ShowFiles)
+                });
+            return Task::batch([switch, launch]);
+        };
+        Task::batch([
+            self.open_as_new_tab(next.root.clone()),
+            self.request_open(
+                OpenRequest::folder(next.root, next.selected),
+                ViewPolicy::ShowFiles,
+            ),
+        ])
     }
 
     /// A sample error, shown at startup when `MARKDOWN_LEAFLET_DEMO_ERROR` is set, so the error
@@ -828,6 +909,8 @@ impl State {
             modifiers: iced::keyboard::Modifiers::default(),
             tabs: TabSet::new(),
             parked: Vec::new(),
+            session_restore: None,
+            pending_launch: None,
         }
     }
 
@@ -960,7 +1043,7 @@ impl State {
         result: Result<Workspace, OpenError>,
     ) -> Task<Message> {
         self.nav.opening = None;
-        match result {
+        let task = match result {
             Ok(workspace) => {
                 let opened = match &request {
                     OpenRequest::File(_) => workspace.selected.as_ref().map(|doc| doc.path.clone()),
@@ -992,7 +1075,11 @@ impl State {
                 self.error = Some(ErrorNotice::new(err.to_string(), Some(retry)));
                 Task::none()
             }
-        }
+        };
+        // Unconditional, Ok or Err (STORY-018.06): a restored folder that failed to open (its
+        // tab vanished between `session::load` and now) should not stall the rest of the
+        // restore chain. A no-op whenever no restore is in progress.
+        Task::batch([task, self.continue_session_restore()])
     }
 
     /// Finishes the open in progress right away, for tests, which cannot run a `Task`.
@@ -1740,6 +1827,45 @@ impl State {
         Task::none()
     }
 
+    /// Saves the open folder tabs as the session to restore on next launch (STORY-018.06):
+    /// every tab's root in window order, which one is active, and each tab's selected file --
+    /// never a document's contents (AC#6). `session::save` itself removes any previously saved
+    /// session instead when fewer than two tabs are open (AC#3).
+    pub(crate) fn save_session(&self) {
+        let active = self.tabs.active_index().unwrap_or(0);
+        let selected: Vec<Option<PathBuf>> = (0..self.tabs.len())
+            .map(|index| {
+                if Some(index) == self.tabs.active_index() {
+                    match &self.mode {
+                        Mode::Folder { selected, .. } => {
+                            selected.as_ref().map(|doc| doc.path.clone())
+                        }
+                        Mode::Welcome => None,
+                    }
+                } else {
+                    self.parked
+                        .get(index)
+                        .and_then(|parked| parked.as_ref())
+                        .and_then(|parked| parked.selected.as_ref())
+                        .map(|doc| doc.path.clone())
+                }
+            })
+            .collect();
+        session::save(self.tabs.roots(), active, &selected);
+    }
+
+    /// Quits the app (STORY-018.06): the same dirty-tab guard every exit path already used
+    /// (`guard_dirty_action`'s `Quit` branch re-guards until every tab has been asked about),
+    /// but saves the session right before actually exiting -- the one point every quit path
+    /// reaches, once there is nothing left to ask about.
+    pub(crate) fn quit(&mut self) -> Task<Message> {
+        self.guard_dirty_action(PendingDiscard::Quit)
+            .unwrap_or_else(|| {
+                self.save_session();
+                iced::exit()
+            })
+    }
+
     /// Invalidates the generation counters an in-flight open, document load, or content search
     /// for the tab being left is tagged with (doc-009's async-hazard list), so a reply that lands
     /// after this returns cannot land in the newly active tab instead. Shared by every path that
@@ -2151,6 +2277,164 @@ mod tests {
                 "AC5: a dirty buffer is never overwritten by a reload"
             );
             assert!(state.has_unsaved_edit());
+        }
+    }
+
+    /// `State::begin_session_restore`/`continue_session_restore`'s chain (STORY-018.06):
+    /// `domain::session` itself (and its own filtering -- AC#2/#5) is covered at the domain
+    /// layer in `domain::session::tests`; these drive the `State`-level wiring that opens each
+    /// restored tab in turn and, once the queue empties, the launch path (AC#1/#4).
+    mod session_restore {
+        use super::*;
+        use crate::domain::session::RestoredTab;
+
+        /// Runs every pending open to completion, synchronously (`complete_pending_open`),
+        /// including each one `continue_session_restore` queues up behind it as the previous
+        /// one finishes -- bounded so a bug that never clears `nav.opening` fails the test
+        /// instead of looping forever.
+        fn drain_session_restore(state: &mut State) {
+            for _ in 0..8 {
+                if state.nav.opening.is_none() {
+                    return;
+                }
+                state.complete_pending_open();
+            }
+            panic!("session restore did not finish within 8 opens");
+        }
+
+        #[test]
+        fn restoring_two_tabs_keeps_their_order_active_tab_and_selected_files() {
+            let dir_a = crate::testutil::scratch_dir("session-restore-a");
+            std::fs::write(dir_a.join("a.md"), "# a").unwrap();
+            let dir_b = crate::testutil::scratch_dir("session-restore-b");
+            std::fs::write(dir_b.join("b.md"), "# b").unwrap();
+            let mut state = State::blank();
+
+            let tabs = VecDeque::from(vec![
+                RestoredTab {
+                    root: dir_a.to_path_buf(),
+                    selected: Some(dir_a.join("a.md")),
+                },
+                RestoredTab {
+                    root: dir_b.to_path_buf(),
+                    selected: None,
+                },
+            ]);
+            let _ = state.begin_session_restore(tabs, 1);
+            drain_session_restore(&mut state);
+
+            // `Workspace::open_folder` canonicalizes `root` and `selected` before they land in
+            // `TabSet`/`Document` (`recent::absolute`, matching the long-path/short-name form
+            // Windows' own `std::fs::canonicalize` returns) -- expected values go through the
+            // same function so the comparison isn't tied to the platform's own path spelling.
+            let canon_a = recent::absolute(&dir_a);
+            let canon_b = recent::absolute(&dir_b);
+            assert!(state.session_restore.is_none(), "the restore finished");
+            assert_eq!(
+                state.tabs.roots().to_vec(),
+                vec![canon_a.clone(), canon_b.clone()]
+            );
+            assert_eq!(
+                state.tabs.active_index(),
+                Some(1),
+                "AC#1: the saved session's active tab is restored"
+            );
+            assert!(
+                matches!(&state.mode, Mode::Folder { root, .. } if root == &canon_b),
+                "AC#1: the active tab's own root is on screen"
+            );
+            let parked_a_selected = state.parked[0]
+                .as_ref()
+                .and_then(|parked| parked.selected.as_ref())
+                .map(|doc| doc.path.clone());
+            assert_eq!(
+                parked_a_selected,
+                Some(recent::absolute(&dir_a.join("a.md"))),
+                "AC#1: tab a's selected file came back too, parked since it isn't active"
+            );
+        }
+
+        /// AC#4: a path given at launch is opened or focused by the normal
+        /// `open_workspace_guarded` rules only once every restored tab is in place -- here it
+        /// names a file inside a tab the session also restores, so it must *focus* that tab
+        /// rather than add a second one for the same folder.
+        #[test]
+        fn a_launch_path_inside_a_restored_tab_focuses_it_once_the_restore_finishes() {
+            let dir_a = crate::testutil::scratch_dir("session-restore-launch-a");
+            std::fs::write(dir_a.join("a.md"), "# a").unwrap();
+            let dir_b = crate::testutil::scratch_dir("session-restore-launch-b");
+            std::fs::write(dir_b.join("b.md"), "# b").unwrap();
+            let mut state = State::blank();
+
+            // The saved session had tab b active; the launch path points at tab a instead.
+            state.pending_launch = Some(OpenRequest::file(&dir_a.join("a.md")));
+            let tabs = VecDeque::from(vec![
+                RestoredTab {
+                    root: dir_a.to_path_buf(),
+                    selected: None,
+                },
+                RestoredTab {
+                    root: dir_b.to_path_buf(),
+                    selected: None,
+                },
+            ]);
+            let _ = state.begin_session_restore(tabs, 1);
+            drain_session_restore(&mut state);
+
+            assert!(
+                state.pending_launch.is_none(),
+                "the launch path was drained"
+            );
+            assert_eq!(
+                state.tabs.len(),
+                2,
+                "the launch path focuses, not re-adds, tab a"
+            );
+            assert_eq!(
+                state.tabs.active_index(),
+                Some(0),
+                "AC#4: the launch path's own tab ends up focused, overriding the session's"
+            );
+            let expected_selection = recent::absolute(&dir_a.join("a.md"));
+            assert!(matches!(
+                &state.mode,
+                Mode::Folder { selected: Some(doc), .. } if doc.path == expected_selection
+            ));
+        }
+
+        /// A defensive case, not one of the saved-session AC's own scenarios (`domain::session`
+        /// already filters a folder that is gone by the time it saves -- AC#2/#5): a race where
+        /// a restored folder vanishes between `session::load` and the async open actually
+        /// running. `finish_open` calls `continue_session_restore` unconditionally, Ok or Err,
+        /// so the rest of the queue still opens instead of the restore silently stalling.
+        #[test]
+        fn a_restored_folder_that_fails_to_open_does_not_stall_the_rest_of_the_queue() {
+            let gone = crate::testutil::scratch_dir("session-restore-gone");
+            let missing_root = gone.join("not-here-anymore");
+            let dir_b = crate::testutil::scratch_dir("session-restore-gone-b");
+            std::fs::write(dir_b.join("b.md"), "# b").unwrap();
+            let mut state = State::blank();
+
+            let tabs = VecDeque::from(vec![
+                RestoredTab {
+                    root: missing_root,
+                    selected: None,
+                },
+                RestoredTab {
+                    root: dir_b.to_path_buf(),
+                    selected: None,
+                },
+            ]);
+            let _ = state.begin_session_restore(tabs, 1);
+            drain_session_restore(&mut state);
+
+            assert!(state.session_restore.is_none());
+            assert_eq!(
+                state.tabs.roots().to_vec(),
+                vec![recent::absolute(&dir_b)],
+                "the folder that failed to open never became a tab"
+            );
+            assert_eq!(state.tabs.active_index(), Some(0));
         }
     }
 }

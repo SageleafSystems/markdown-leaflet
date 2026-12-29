@@ -33,6 +33,7 @@ pub mod raster;
 pub mod recent;
 pub mod remote_images;
 pub mod selection;
+pub mod session;
 pub mod stats;
 pub mod tabs;
 pub mod tasks;
