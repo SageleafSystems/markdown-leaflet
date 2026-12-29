@@ -201,7 +201,10 @@ mod tests {
         let (tabs, active) = from_store(store).unwrap();
         assert_eq!(tabs.len(), 1, "the missing folder's tab is dropped");
         assert_eq!(tabs[0].root, *a);
-        assert_eq!(active, 0, "the still-active folder is found at its new index");
+        assert_eq!(
+            active, 0,
+            "the still-active folder is found at its new index"
+        );
     }
 
     #[test]
