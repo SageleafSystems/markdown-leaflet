@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::actions::MenuAction;
+use crate::app::tab_park::ParkedTab;
 use crate::app::{LoadedWorkspace, Message};
 use crate::config::{Config, ConfigError};
 use crate::domain::create::NewItem;
@@ -11,6 +12,7 @@ use crate::domain::minimap::{Block, Geometry};
 use crate::domain::recent;
 use crate::domain::recent::{RecentItem, RecentKind};
 use crate::domain::selection::{BlockId, Selection};
+use crate::domain::tabs::TabSet;
 use crate::domain::walk::is_image_path;
 use crate::domain::workspace::{OpenError, OpenRequest, SelectionIssue, Workspace};
 use crate::gutter::motion::{Eased, Tween};
@@ -216,6 +218,17 @@ pub(crate) struct State {
     /// move/copy action can flip the instant the drag-copy modifier is pressed or released,
     /// without waiting for a fresh key event.
     pub(crate) modifiers: iced::keyboard::Modifiers,
+    /// Open folder tabs: their roots, order, and which is active (STORY-018.01). Empty until
+    /// STORY-018.03 wires opening a folder to `add` a tab instead of just replacing `mode`, so
+    /// nothing outside tests drives this yet -- same as `TabSet`'s own methods.
+    #[allow(dead_code)]
+    pub(crate) tabs: TabSet,
+    /// Every non-active tab's parked state, indexed the same as `tabs.roots()`; the active
+    /// index's slot is always `None` (its state lives directly in the fields above instead) —
+    /// see `park_active_tab`/`restore_tab` (STORY-018.02). Unread outside tests until
+    /// STORY-018.03 wires `switch_tab` to the UI.
+    #[allow(dead_code)]
+    pub(crate) parked: Vec<Option<ParkedTab>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -673,6 +686,8 @@ impl State {
             editing: false,
             edit_border: Eased::default(),
             modifiers: iced::keyboard::Modifiers::default(),
+            tabs: TabSet::new(),
+            parked: Vec::new(),
         };
 
         // Finder hands over files to open as an Apple Event, which may arrive before the first
@@ -824,6 +839,8 @@ impl State {
             editing: false,
             edit_border: Eased::default(),
             modifiers: iced::keyboard::Modifiers::default(),
+            tabs: TabSet::new(),
+            parked: Vec::new(),
         }
     }
 
@@ -1390,6 +1407,281 @@ impl State {
         self.refresh_find();
         entering
     }
+
+    /// Takes the active tab's per-tab state out of `State`/`NavState` and resets those fields
+    /// to a blank slate, for `restore_tab` to fill right back in with another tab's (STORY-018.02).
+    /// Window-wide fields (the generation counters, the Recent cursor, in-flight flags, caches)
+    /// are left alone; `tab_park`'s module doc says why. Panics if no folder is open: callers
+    /// only park an active tab, and `TabSet::active_root` being `Some` is what makes one active.
+    /// Unread outside tests until STORY-018.03 drives `switch_tab` from the open/close flow.
+    #[allow(dead_code)]
+    pub(crate) fn park_active_tab(&mut self) -> ParkedTab {
+        let Mode::Folder {
+            root,
+            files,
+            query,
+            selected,
+        } = std::mem::replace(&mut self.mode, Mode::Welcome)
+        else {
+            unreachable!("park_active_tab called with no folder open")
+        };
+        let NavState {
+            cursor,
+            recent_cursor,
+            recent_hold,
+            reveal_in_files,
+            opening_view,
+            generation,
+            scan_in_flight,
+            last_scan,
+            open_generation,
+            opening,
+            load_generation,
+            loading: _,
+            reload_in_flight: _,
+            write_in_flight: _,
+            write_dirty: _,
+            expanded,
+            layout,
+            history,
+            history_target,
+            scroll_y,
+            draft,
+            draft_hover,
+            pending_delete,
+            pending_external,
+            pending_discard,
+            pending_switch_workspace,
+            edit_after_load,
+            external_always,
+            search_scope,
+            content_query,
+            content_matches,
+            content_search_generation,
+            press,
+            drag,
+            undo_toast,
+        } = std::mem::take(&mut self.nav);
+        // Every per-tab field starts fresh, same as `show_workspace` resets them for a newly
+        // opened workspace today; every window-wide one (named in `tab_park`'s module doc)
+        // carries straight over.
+        self.nav = NavState {
+            cursor: None,
+            recent_cursor,
+            recent_hold,
+            reveal_in_files,
+            opening_view,
+            generation,
+            scan_in_flight,
+            last_scan: std::time::Duration::ZERO,
+            open_generation,
+            opening,
+            load_generation,
+            loading: false,
+            reload_in_flight: false,
+            write_in_flight: false,
+            write_dirty: false,
+            expanded: BTreeSet::new(),
+            layout: crate::domain::folder::NavLayout::default(),
+            history: History::default(),
+            history_target: None,
+            scroll_y: 0.0,
+            draft: None,
+            draft_hover: false,
+            pending_delete: None,
+            pending_external: None,
+            pending_discard: None,
+            pending_switch_workspace: None,
+            edit_after_load: false,
+            external_always: false,
+            search_scope: crate::domain::folder::SearchScope::default(),
+            content_query: String::new(),
+            content_matches: Vec::new(),
+            content_search_generation,
+            press: None,
+            drag: None,
+            undo_toast: None,
+        };
+
+        self.error = None;
+        self.selection = None;
+        self.selecting = false;
+        self.autoscroll = 0.0;
+        self.leaves.clear();
+        self.focus_targets.clear();
+        self.focused = None;
+        self.save_status = None;
+        self.image_preview = None;
+        self.images = ImageStore::default();
+        self.diagrams = DiagramStore::default();
+        self.diagrams_shown_as_source.clear();
+        self.thumbnails = crate::ui::thumbnails::ThumbnailStore::default();
+        self.git_loading = false;
+        self.git_refresh_pending = false;
+        self.git_op_in_flight = None;
+        self.diff_loading = false;
+
+        ParkedTab {
+            root,
+            files,
+            query,
+            selected,
+            find: std::mem::take(&mut self.find),
+            left_tab: self.gutters.left_tab,
+            cursor,
+            last_scan,
+            expanded,
+            layout,
+            history,
+            history_target,
+            scroll_y,
+            draft,
+            draft_hover,
+            pending_delete,
+            pending_external,
+            pending_discard,
+            pending_switch_workspace,
+            edit_after_load,
+            external_always,
+            search_scope,
+            content_query,
+            content_matches,
+            press,
+            drag,
+            undo_toast,
+            git: self.git.take(),
+            git_commit_message: std::mem::take(&mut self.git_commit_message),
+            git_commit_error: self.git_commit_error.take(),
+            diff_lines: self.diff_lines.take(),
+            diff_path: self.diff_path.take(),
+            document_view: std::mem::take(&mut self.document_view),
+            edit: self.edit.take(),
+            editing: std::mem::take(&mut self.editing),
+            edit_border: self.edit_border,
+        }
+    }
+
+    /// Puts a parked tab's state back as the active tab's (STORY-018.02), mirroring
+    /// `park_active_tab`. Does not itself start the rescan/git-refresh/reload-if-changed that
+    /// activating a tab should (`update::files::activate_tab` does); callers chain that in.
+    /// Unread outside tests until STORY-018.03 drives `switch_tab` from the open/close flow.
+    #[allow(dead_code)]
+    pub(crate) fn restore_tab(&mut self, parked: ParkedTab) {
+        let ParkedTab {
+            root,
+            files,
+            query,
+            selected,
+            find,
+            left_tab,
+            cursor,
+            last_scan,
+            expanded,
+            layout,
+            history,
+            history_target,
+            scroll_y,
+            draft,
+            draft_hover,
+            pending_delete,
+            pending_external,
+            pending_discard,
+            pending_switch_workspace,
+            edit_after_load,
+            external_always,
+            search_scope,
+            content_query,
+            content_matches,
+            press,
+            drag,
+            undo_toast,
+            git,
+            git_commit_message,
+            git_commit_error,
+            diff_lines,
+            diff_path,
+            document_view,
+            edit,
+            editing,
+            edit_border,
+        } = parked;
+        self.mode = Mode::Folder {
+            root,
+            files,
+            query,
+            selected,
+        };
+        self.find = find;
+        self.gutters.left_tab = left_tab;
+        self.nav.cursor = cursor;
+        self.nav.last_scan = last_scan;
+        self.nav.expanded = expanded;
+        self.nav.layout = layout;
+        self.nav.history = history;
+        self.nav.history_target = history_target;
+        self.nav.scroll_y = scroll_y;
+        self.nav.draft = draft;
+        self.nav.draft_hover = draft_hover;
+        self.nav.pending_delete = pending_delete;
+        self.nav.pending_external = pending_external;
+        self.nav.pending_discard = pending_discard;
+        self.nav.pending_switch_workspace = pending_switch_workspace;
+        self.nav.edit_after_load = edit_after_load;
+        self.nav.external_always = external_always;
+        self.nav.search_scope = search_scope;
+        self.nav.content_query = content_query;
+        self.nav.content_matches = content_matches;
+        self.nav.press = press;
+        self.nav.drag = drag;
+        self.nav.undo_toast = undo_toast;
+        self.git = git;
+        self.git_commit_message = git_commit_message;
+        self.git_commit_error = git_commit_error;
+        self.diff_lines = diff_lines;
+        self.diff_path = diff_path;
+        self.document_view = document_view;
+        self.edit = edit;
+        self.editing = editing;
+        self.edit_border = edit_border;
+        self.error = None;
+        self.image_preview = None;
+        // Derives `leaves`/`focus_targets`/`focused`/`selection` from the document and view
+        // just restored, and syncs the Source-view buffer -- the same derivation any other
+        // document/view change already goes through, so nothing here duplicates `find`'s or
+        // `edit`'s restored value.
+        self.refresh_selection();
+    }
+
+    /// Switches the active tab to `index`, parking the current one and restoring `index`'s --
+    /// a no-op if `index` is already active or out of range (STORY-018.02). Every non-active
+    /// tab index must already hold a parked snapshot (`self.parked[index]` is `Some`): nothing
+    /// populates one yet, since STORY-018.03 is what will drive `tabs.add`/`close` and give a
+    /// freshly opened tab its first snapshot. Invalidates the generation counters an in-flight
+    /// open, document load, or content search for the tab being parked is tagged with (doc-009's
+    /// async-hazard list), so a reply that lands after this returns cannot land in the newly
+    /// active tab instead. Unread outside tests until STORY-018.03 calls it from the UI; the
+    /// `expect` on an always-populated parked slot is an internal invariant `park_active_tab`
+    /// and this function's own callers keep, not a thing a user action can trigger.
+    #[allow(dead_code, clippy::expect_used)]
+    pub(crate) fn switch_tab(&mut self, index: usize) -> Task<Message> {
+        if self.tabs.active_index() == Some(index) || index >= self.tabs.len() {
+            return Task::none();
+        }
+        self.parked.resize_with(self.tabs.len(), || None);
+        if let Some(current) = self.tabs.active_index() {
+            self.parked[current] = Some(self.park_active_tab());
+        }
+        let target = self.parked[index]
+            .take()
+            .expect("every non-active tab holds a parked snapshot");
+        self.restore_tab(target);
+        self.tabs.focus(index);
+        self.nav.open_generation = self.nav.open_generation.wrapping_add(1);
+        self.nav.load_generation = self.nav.load_generation.wrapping_add(1);
+        self.nav.content_search_generation = self.nav.content_search_generation.wrapping_add(1);
+        self.nav.invalidate_pending();
+        self.activate_tab()
+    }
 }
 
 #[cfg(test)]
@@ -1537,5 +1829,293 @@ mod tests {
             state.diagrams.slot("flowchart LR\nA --> B\n"),
             Some(crate::ui::diagrams::Slot::Loading)
         ));
+    }
+
+    /// `State::switch_tab`'s mechanics (STORY-018.02): nothing yet drives `TabSet::add`/`close`
+    /// from the open/close flow (STORY-018.03), so these tests seed `tabs`/`parked` directly,
+    /// the same invariant that wiring will have to establish -- one tab's state live on
+    /// `State`/`NavState`, every other tab's parked at its `TabSet` index.
+    mod tab_switching {
+        use super::*;
+        use crate::app::message::LoadedDocument;
+        use crate::domain::document::Document;
+        use crate::domain::tabs::Focused;
+        use iced::widget::text_editor::{Action, Edit, Motion};
+
+        /// A folder with `a.md` and `b.md`, `a.md` selected -- tab 0, already the one `TabSet`
+        /// and `State`'s own fields agree is live.
+        fn first_tab(name: &str) -> (State, crate::testutil::ScratchDir) {
+            let dir = crate::testutil::scratch_dir(&format!("tab-switch-{name}"));
+            std::fs::write(dir.join("a.md"), "# a").unwrap();
+            std::fs::write(dir.join("b.md"), "# b").unwrap();
+            let mut state = State::blank();
+            state.mode = Mode::Folder {
+                root: dir.to_path_buf(),
+                files: vec![dir.join("a.md"), dir.join("b.md")],
+                query: String::new(),
+                selected: Document::open(dir.join("a.md")).ok(),
+            };
+            state.nav.cursor = Some(dir.join("a.md"));
+            state.tabs.add(dir.to_path_buf());
+            (state, dir)
+        }
+
+        /// A brand-new tab's snapshot: what STORY-018.03's open flow would park immediately
+        /// after scanning `root`, before this task's `switch_tab` ever ran on it.
+        fn blank_parked_tab(root: PathBuf, files: Vec<PathBuf>) -> ParkedTab {
+            ParkedTab {
+                root,
+                files,
+                query: String::new(),
+                selected: None,
+                find: FindState::default(),
+                left_tab: LeftTab::Files,
+                cursor: None,
+                last_scan: std::time::Duration::ZERO,
+                expanded: BTreeSet::new(),
+                layout: crate::domain::folder::NavLayout::default(),
+                history: History::default(),
+                history_target: None,
+                scroll_y: 0.0,
+                draft: None,
+                draft_hover: false,
+                pending_delete: None,
+                pending_external: None,
+                pending_discard: None,
+                pending_switch_workspace: None,
+                edit_after_load: false,
+                external_always: false,
+                search_scope: crate::domain::folder::SearchScope::default(),
+                content_query: String::new(),
+                content_matches: Vec::new(),
+                press: None,
+                drag: None,
+                undo_toast: None,
+                git: None,
+                git_commit_message: String::new(),
+                git_commit_error: None,
+                diff_lines: None,
+                diff_path: None,
+                document_view: DocumentView::default(),
+                edit: None,
+                editing: false,
+                edit_border: Eased::default(),
+            }
+        }
+
+        /// Adds a second tab for `root` to `tabs`/`parked`, with a blank snapshot already
+        /// parked at its index -- every non-active `TabSet` index must hold one (nothing
+        /// populates it yet outside a test; STORY-018.03 will, from the open flow) -- then
+        /// refocuses tab 0 so it's still the one `state.mode`'s fields describe.
+        fn second_tab(state: &mut State, root: PathBuf, files: Vec<PathBuf>) -> usize {
+            let Focused::Added(index) = state.tabs.add(root.clone()) else {
+                panic!("a fresh root always opens a new tab");
+            };
+            state.parked.resize_with(state.tabs.len(), || None);
+            state.parked[index] = Some(blank_parked_tab(root, files));
+            state.tabs.focus(0);
+            index
+        }
+
+        fn make_dirty(state: &mut State) {
+            let _ = state.update(Message::StartEdit);
+            let _ = state.update(Message::EditorAction(Action::Move(Motion::DocumentEnd)));
+            let _ = state.update(Message::EditorAction(Action::Edit(Edit::Insert('!'))));
+        }
+
+        #[test]
+        fn switching_away_and_back_round_trips_the_per_tab_fields() {
+            let (mut state, dir_a) = first_tab("round-trip");
+            let dir_b = crate::testutil::scratch_dir("tab-switch-round-trip-b");
+            std::fs::write(dir_b.join("c.md"), "# c").unwrap();
+            let index_b = second_tab(&mut state, dir_b.to_path_buf(), vec![dir_b.join("c.md")]);
+
+            state.nav.expanded.insert(dir_a.to_path_buf());
+            state.nav.scroll_y = 42.0;
+            state.nav.history.visit(dir_a.join("a.md"));
+            state.gutters.left_tab = LeftTab::Recent;
+            state.document_view = DocumentView::Source;
+            let original_selected = match &state.mode {
+                Mode::Folder { selected, .. } => selected.as_ref().map(|doc| doc.path.clone()),
+                Mode::Welcome => None,
+            };
+
+            let _ = state.switch_tab(index_b);
+            assert_eq!(state.tabs.active_index(), Some(index_b));
+            assert!(
+                matches!(&state.mode, Mode::Folder { selected: None, .. }),
+                "tab b was never given a selection, so switching to it shows none"
+            );
+            assert_eq!(
+                state.nav.cursor, None,
+                "tab b starts with its own blank cursor"
+            );
+            assert_eq!(
+                state.gutters.left_tab,
+                LeftTab::Files,
+                "tab b's own default left tab"
+            );
+
+            let _ = state.switch_tab(0);
+            assert_eq!(state.tabs.active_index(), Some(0));
+            let restored_selected = match &state.mode {
+                Mode::Folder { selected, .. } => selected.as_ref().map(|doc| doc.path.clone()),
+                Mode::Welcome => None,
+            };
+            assert_eq!(
+                restored_selected, original_selected,
+                "AC1: selected document"
+            );
+            assert!(
+                state.nav.expanded.contains(&dir_a.to_path_buf()),
+                "AC1: expanded folders"
+            );
+            assert_eq!(
+                state.nav.cursor,
+                Some(dir_a.join("a.md")),
+                "AC1: tree cursor"
+            );
+            assert_eq!(state.nav.scroll_y, 42.0, "AC1: scroll position");
+            assert!(state.nav.history.current().is_some(), "AC1: history");
+            assert_eq!(state.gutters.left_tab, LeftTab::Recent, "AC1: left tab");
+            assert_eq!(
+                state.document_view,
+                DocumentView::Source,
+                "AC1: document view"
+            );
+        }
+
+        #[test]
+        fn a_dirty_edit_and_its_undo_history_survive_a_switch_with_no_prompt() {
+            let (mut state, _dir_a) = first_tab("dirty-survives");
+            let dir_b = crate::testutil::scratch_dir("tab-switch-dirty-survives-b");
+            let index_b = second_tab(&mut state, dir_b.to_path_buf(), Vec::new());
+            make_dirty(&mut state);
+            assert!(state.has_unsaved_edit());
+            assert!(state.edit.as_ref().unwrap().can_undo());
+            let dirty_text = state.edit.as_ref().unwrap().text();
+
+            let _ = state.switch_tab(index_b);
+            assert!(
+                state.menus.dialog.is_none(),
+                "AC2: switching tabs never opens the discard-changes dialog"
+            );
+
+            let _ = state.switch_tab(0);
+            assert!(state.menus.dialog.is_none());
+            assert!(state.has_unsaved_edit(), "AC2: the dirty edit survived");
+            assert_eq!(state.edit.as_ref().unwrap().text(), dirty_text);
+            assert!(
+                state.edit.as_ref().unwrap().can_undo(),
+                "AC2: its undo history survived"
+            );
+        }
+
+        #[test]
+        fn git_status_search_query_and_find_state_never_leak_between_tabs() {
+            let (mut state, dir_a) = first_tab("isolation");
+            let dir_b = crate::testutil::scratch_dir("tab-switch-isolation-b");
+            let index_b = second_tab(&mut state, dir_b.to_path_buf(), Vec::new());
+
+            state.git = Some(crate::domain::git::GitWorkspaceStatus {
+                repo_root: dir_a.to_path_buf(),
+                workspace_path: dir_a.to_path_buf(),
+                workspace_prefix: String::new(),
+                branch: crate::domain::git::GitHead::Branch("main".to_string()),
+                upstream: None,
+                ahead: None,
+                behind: None,
+                staged: 0,
+                unstaged: 0,
+                untracked: 0,
+                conflicted: 0,
+                changed_files: Vec::new(),
+            });
+            state.nav.content_query = "needle".to_string();
+            state.nav.content_matches = vec![dir_a.join("a.md")];
+            state.find.visible = true;
+            state.find.query = "needle".to_string();
+
+            let _ = state.switch_tab(index_b);
+            assert!(
+                state.git.is_none(),
+                "AC3: a fresh tab has no borrowed git status"
+            );
+            assert_eq!(state.nav.content_query, "", "AC3: no borrowed search query");
+            assert!(state.nav.content_matches.is_empty());
+            assert!(!state.find.visible, "AC3: no borrowed find state");
+            assert_eq!(state.find.query, "");
+
+            let _ = state.switch_tab(0);
+            assert!(state.git.is_some(), "AC3: tab a's own git status came back");
+            assert_eq!(state.nav.content_query, "needle");
+            assert_eq!(state.find.query, "needle");
+        }
+
+        #[test]
+        fn a_late_document_load_tagged_for_the_parked_tab_is_dropped() {
+            let (mut state, dir_a) = first_tab("stale-load");
+            let dir_b = crate::testutil::scratch_dir("tab-switch-stale-load-b");
+            std::fs::write(dir_b.join("c.md"), "# c").unwrap();
+            let index_b = second_tab(&mut state, dir_b.to_path_buf(), vec![dir_b.join("c.md")]);
+
+            // A file load for tab a's "b.md" starts, then the user switches to tab b before it
+            // finishes.
+            let _ = state.update(Message::FileSelected(dir_a.join("b.md")));
+            let stale_generation = state.nav.load_generation;
+            let _ = state.switch_tab(index_b);
+            assert_ne!(
+                state.nav.load_generation, stale_generation,
+                "AC4: switching invalidates the generation the in-flight load was tagged with"
+            );
+
+            let loaded = LoadedDocument::ready(Ok(Document::open(dir_a.join("b.md")).unwrap()));
+            let _ = state.update(Message::DocumentLoaded(stale_generation, loaded));
+            assert!(
+                matches!(&state.mode, Mode::Folder { selected: None, .. }),
+                "AC4: the stale reply for the parked tab never touched the active one"
+            );
+        }
+
+        #[test]
+        fn activating_a_tab_rescans_refreshes_git_and_reloads_a_changed_document() {
+            let (mut state, _dir_a) = first_tab("activate");
+            let dir_b = crate::testutil::scratch_dir("tab-switch-activate-b");
+            let index_b = second_tab(&mut state, dir_b.to_path_buf(), Vec::new());
+            // Backdate the in-memory document so `reload_poll` (inside `activate_tab`) sees the
+            // file on disk as newer once we switch back to it (AC5).
+            if let Mode::Folder {
+                selected: Some(doc),
+                ..
+            } = &mut state.mode
+            {
+                doc.note_written(std::time::SystemTime::UNIX_EPOCH);
+            }
+
+            let _ = state.switch_tab(index_b);
+            let _ = state.switch_tab(0);
+            assert!(state.nav.scan_in_flight, "AC5: the folder is rescanned");
+            assert!(state.git_loading, "AC5: git status is refreshed");
+            assert!(
+                state.nav.reload_in_flight,
+                "AC5: the changed open document is reloaded"
+            );
+        }
+
+        #[test]
+        fn activating_a_tab_never_reloads_over_an_unsaved_edit() {
+            let (mut state, _dir_a) = first_tab("activate-dirty");
+            let dir_b = crate::testutil::scratch_dir("tab-switch-activate-dirty-b");
+            let index_b = second_tab(&mut state, dir_b.to_path_buf(), Vec::new());
+            make_dirty(&mut state);
+
+            let _ = state.switch_tab(index_b);
+            let _ = state.switch_tab(0);
+            assert!(
+                !state.nav.reload_in_flight,
+                "AC5: a dirty buffer is never overwritten by a reload"
+            );
+            assert!(state.has_unsaved_edit());
+        }
     }
 }
