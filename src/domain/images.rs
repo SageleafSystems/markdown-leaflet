@@ -58,12 +58,26 @@ pub fn resolve(uri: &str, doc_dir: &Path, root: &Path) -> Option<PathBuf> {
         None if has_scheme(uri) => return None,
         None => uri,
     };
-    let local = local.split(['#', '?']).next().unwrap_or_default();
+    let local = strip_fragment_and_query(local);
     if local.is_empty() {
         return None;
     }
     let path = normalize(&doc_dir.join(percent_decode(local)?));
     (is_supported(&path) && is_inside(&path, root) && path.is_file()).then_some(path)
+}
+
+/// `local` up to its first `#fragment` or `?query`, if either is present. A leading `\\?\`
+/// (Windows' verbatim-path prefix, added by `canonicalize`, STORY-080) is skipped first: it
+/// contains a literal `?` that is not a query delimiter, and naively splitting on it truncates
+/// the whole path down to `\\`.
+fn strip_fragment_and_query(local: &str) -> &str {
+    let search_from = local
+        .strip_prefix(r"\\?\")
+        .map_or(0, |rest| local.len() - rest.len());
+    let end = local[search_from..]
+        .find(['#', '?'])
+        .map_or(local.len(), |i| search_from + i);
+    &local[..end]
 }
 
 /// Whether `path` has an extension the preview can draw.
@@ -309,6 +323,26 @@ mod tests {
             resolve(&file_uri, &doc_dir, root),
             Some(root.join("top.PNG"))
         );
+    }
+
+    /// STORY-081: a `file://` URI built from a Windows-canonicalized root (`\\?\C:\...`) must
+    /// not have its path truncated by the literal `?` in that prefix. `is_file()`/`is_inside`
+    /// need a real path, so this only proves `strip_fragment_and_query` directly -- the full
+    /// round trip through `resolve` is exercised by Windows CI, where `canonicalize` actually
+    /// produces the prefix.
+    #[test]
+    fn strip_fragment_and_query_keeps_the_windows_verbatim_prefix_intact() {
+        assert_eq!(
+            strip_fragment_and_query(r"\\?\C:\Users\a\top.PNG"),
+            r"\\?\C:\Users\a\top.PNG"
+        );
+        assert_eq!(
+            strip_fragment_and_query(r"\\?\C:\Users\a\top.PNG#frag"),
+            r"\\?\C:\Users\a\top.PNG"
+        );
+        assert_eq!(strip_fragment_and_query("img/a.png#frag"), "img/a.png");
+        assert_eq!(strip_fragment_and_query("img/a.png?v=2"), "img/a.png");
+        assert_eq!(strip_fragment_and_query(""), "");
     }
 
     #[test]
