@@ -1779,12 +1779,50 @@ impl State {
     /// and `open_as_new_tab` are the two places that keep that true for a tab this never parked
     /// before. The `expect` on an always-populated parked slot is an internal invariant those
     /// callers keep, not a thing a user action can trigger.
-    #[allow(clippy::expect_used)]
     pub(crate) fn switch_tab(&mut self, index: usize) -> Task<Message> {
         let previous_active = self.tabs.active_index();
         if previous_active == Some(index) || index >= self.tabs.len() {
             return Task::none();
         }
+        self.switch_to_parked(previous_active, index)
+    }
+
+    /// Moves to the next folder tab, wrapping around (Ctrl/⌘+Tab, doc-008's Keyboard section,
+    /// STORY-018.05 AC#1) -- a no-op with fewer than two tabs open (AC#3), the same guard
+    /// `folder_tab_strip` uses to decide whether to show the strip at all.
+    pub(crate) fn switch_to_next_tab(&mut self) -> Task<Message> {
+        if self.tabs.len() < 2 {
+            return Task::none();
+        }
+        let previous_active = self.tabs.active_index();
+        let Some(index) = self.tabs.next() else {
+            return Task::none();
+        };
+        self.switch_to_parked(previous_active, index)
+    }
+
+    /// Moves to the previous folder tab, wrapping around (Ctrl/⌘+Shift+Tab); see
+    /// `switch_to_next_tab`.
+    pub(crate) fn switch_to_previous_tab(&mut self) -> Task<Message> {
+        if self.tabs.len() < 2 {
+            return Task::none();
+        }
+        let previous_active = self.tabs.active_index();
+        let Some(index) = self.tabs.previous() else {
+            return Task::none();
+        };
+        self.switch_to_parked(previous_active, index)
+    }
+
+    /// Takes `index`'s parked snapshot and hands off to `switch_to` -- the shared tail of
+    /// `switch_tab` and the Ctrl+Tab/Ctrl+Shift+Tab cycling above (STORY-018.05). `previous_active`
+    /// must be captured by the caller before any `TabSet` mutation (see `switch_to`'s own doc).
+    /// Every non-active tab index must already hold a parked snapshot (`self.parked[index]` is
+    /// `Some`): `close` and `open_as_new_tab` are the two places that keep that true for a tab
+    /// this never parked before. The `expect` on an always-populated parked slot is an internal
+    /// invariant those callers keep, not a thing a user action can trigger.
+    #[allow(clippy::expect_used)]
+    fn switch_to_parked(&mut self, previous_active: Option<usize>, index: usize) -> Task<Message> {
         self.parked.resize_with(self.tabs.len(), || None);
         let target = self.parked[index]
             .take()
@@ -2466,6 +2504,87 @@ mod tests {
                 "AC2: a non-active tab's dirty marker reads its own parked edit session"
             );
             assert!(!state.tab_is_dirty(0), "tab a has no edit session at all");
+        }
+
+        #[test]
+        fn next_and_previous_tab_wrap_around_through_every_tab() {
+            let (mut state, _dir_a) = first_tab("cycle-wrap");
+            let dir_b = crate::testutil::scratch_dir("tab-switch-cycle-wrap-b");
+            let index_b = second_tab(&mut state, dir_b.to_path_buf(), Vec::new());
+            let dir_c = crate::testutil::scratch_dir("tab-switch-cycle-wrap-c");
+            let index_c = second_tab(&mut state, dir_c.to_path_buf(), Vec::new());
+            assert_eq!(state.tabs.active_index(), Some(0));
+
+            let _ = state.switch_to_next_tab();
+            assert_eq!(state.tabs.active_index(), Some(index_b), "AC1: 0 -> 1");
+            let _ = state.switch_to_next_tab();
+            assert_eq!(state.tabs.active_index(), Some(index_c), "AC1: 1 -> 2");
+            let _ = state.switch_to_next_tab();
+            assert_eq!(state.tabs.active_index(), Some(0), "AC1: 2 wraps to 0");
+
+            let _ = state.switch_to_previous_tab();
+            assert_eq!(
+                state.tabs.active_index(),
+                Some(index_c),
+                "AC1: 0 wraps to 2"
+            );
+            let _ = state.switch_to_previous_tab();
+            assert_eq!(state.tabs.active_index(), Some(index_b), "AC1: 2 -> 1");
+        }
+
+        /// Switching with `switch_to_next_tab`/`switch_to_previous_tab` must park and restore
+        /// exactly like `switch_tab`, not just move `TabSet`'s own active index -- otherwise the
+        /// document shown would lag a tab behind the strip's own highlighted tab.
+        #[test]
+        fn next_and_previous_tab_park_and_restore_the_same_as_switch_tab() {
+            let (mut state, _dir_a) = first_tab("cycle-park-restore");
+            let dir_b = crate::testutil::scratch_dir("tab-switch-cycle-park-restore-b");
+            std::fs::write(dir_b.join("c.md"), "# c").unwrap();
+            let index_b = second_tab(&mut state, dir_b.to_path_buf(), vec![dir_b.join("c.md")]);
+
+            let _ = state.switch_to_next_tab();
+            assert_eq!(state.tabs.active_index(), Some(index_b));
+            match &state.mode {
+                Mode::Folder { root, files, .. } => {
+                    assert_eq!(root, &dir_b.to_path_buf());
+                    assert_eq!(files, &vec![dir_b.join("c.md")]);
+                }
+                Mode::Welcome => panic!(
+                    "tab b's own parked snapshot was restored, not just the active index moved"
+                ),
+            }
+
+            let _ = state.switch_to_previous_tab();
+            assert_eq!(state.tabs.active_index(), Some(0));
+            assert!(
+                matches!(
+                    &state.mode,
+                    Mode::Folder {
+                        selected: Some(_),
+                        ..
+                    }
+                ),
+                "tab a's own selection came back"
+            );
+        }
+
+        #[test]
+        fn next_and_previous_tab_do_nothing_with_one_folder_open() {
+            let (mut state, _dir_a) = first_tab("cycle-single");
+            assert_eq!(state.tabs.len(), 1);
+
+            let _ = state.switch_to_next_tab();
+            assert_eq!(
+                state.tabs.active_index(),
+                Some(0),
+                "AC3: no-op with one tab"
+            );
+            let _ = state.switch_to_previous_tab();
+            assert_eq!(
+                state.tabs.active_index(),
+                Some(0),
+                "AC3: no-op with one tab"
+            );
         }
     }
 

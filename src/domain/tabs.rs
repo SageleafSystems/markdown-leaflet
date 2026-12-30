@@ -131,15 +131,13 @@ impl TabSet {
         self.active
     }
 
-    /// Moves to the next tab, wrapping to the first.
-    #[allow(dead_code)] // Awaits STORY-018.05's Ctrl+Tab/Ctrl+Shift+Tab keyboard commands.
+    /// Moves to the next tab, wrapping to the first (Ctrl/⌘+Tab, STORY-018.05).
     pub fn next(&mut self) -> Option<usize> {
         self.active = focus::next(self.active, self.tabs.len());
         self.active
     }
 
-    /// Moves to the previous tab, wrapping to the last.
-    #[allow(dead_code)] // Awaits STORY-018.05's Ctrl+Tab/Ctrl+Shift+Tab keyboard commands.
+    /// Moves to the previous tab, wrapping to the last (Ctrl/⌘+Shift+Tab, STORY-018.05).
     pub fn previous(&mut self) -> Option<usize> {
         self.active = focus::previous(self.active, self.tabs.len());
         self.active

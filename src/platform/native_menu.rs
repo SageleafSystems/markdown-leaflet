@@ -141,6 +141,11 @@ pub fn install(recents: &[RecentItem]) {
             "Open Folder…",
             Command::OpenFolder,
         ))?;
+        file.append(&item_for(
+            "open_folder_in_new_tab",
+            "Open Folder in New Tab…",
+            Command::OpenFolderInNewTab,
+        ))?;
         let recent = Submenu::new("Open Recent", true);
         file.append(&recent)?;
         file.append(&PredefinedMenuItem::separator())?;
@@ -295,6 +300,7 @@ pub fn next_action(recents: &[RecentItem]) -> Option<MenuAction> {
         "quit" => MenuAction::Quit,
         "open_file" => MenuAction::OpenFile,
         "open_folder" => MenuAction::OpenFolder,
+        "open_folder_in_new_tab" => MenuAction::OpenFolderInNewTab,
         "close_current" => MenuAction::CloseCurrent,
         "print" => MenuAction::Print,
         "clear_image_cache" => MenuAction::ClearImageCache,

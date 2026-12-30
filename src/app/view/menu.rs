@@ -81,6 +81,14 @@ impl State {
                         Message::MenuAction(MenuAction::OpenFolder),
                         Message::CloseRecentMenu,
                         appearance,
+                    ))
+                    .push(menu_row_with_hover(
+                        "Open Folder in New Tab…",
+                        keymap::label_for(Command::OpenFolderInNewTab, mac).as_deref(),
+                        false,
+                        Message::MenuAction(MenuAction::OpenFolderInNewTab),
+                        Message::CloseRecentMenu,
+                        appearance,
                     ));
                 if !self.recents.is_empty() {
                     items = items

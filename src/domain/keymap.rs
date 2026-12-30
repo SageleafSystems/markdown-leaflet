@@ -30,6 +30,16 @@ pub enum Command {
     ShowDetails,
     CycleRightTab,
     CycleLeftTab,
+    /// Opens a folder picker whose result becomes a new tab (STORY-018.05) -- the keyboard/menu
+    /// counterpart of the folder tab strip's own add button (`Message::OpenFolderInNewTabClicked`).
+    OpenFolderInNewTab,
+    /// Ctrl/⌘+Tab: switch to the next folder tab, wrapping around (doc-008's Keyboard section).
+    /// Distinct from `CycleRightTab`/`CycleLeftTab`, which cycle a gutter's own panel tabs
+    /// (Outline/Details, Files/Recent, STORY-058) -- a different concept from the folder tabs
+    /// this switches between.
+    NextFolderTab,
+    /// Ctrl/⌘+Shift+Tab: switch to the previous folder tab, wrapping around.
+    PreviousFolderTab,
     /// Move focus to the next / previous control inside the open dialog.
     DialogFocusNext,
     DialogFocusPrevious,
@@ -428,6 +438,27 @@ pub fn defaults() -> &'static [Binding] {
             Global,
             Group::Panels,
             "Cycle left tab",
+        ),
+        binding(
+            OpenFolderInNewTab,
+            Chord::primary(Char('n')).with_shift(),
+            Global,
+            Group::Files,
+            "Open folder in new tab",
+        ),
+        binding(
+            NextFolderTab,
+            Chord::primary(Tab),
+            Global,
+            Group::Files,
+            "Next folder tab",
+        ),
+        binding(
+            PreviousFolderTab,
+            Chord::primary(Tab).with_shift(),
+            Global,
+            Group::Files,
+            "Previous folder tab",
         ),
         binding(
             ShowShortcuts,
@@ -842,6 +873,20 @@ pub fn defaults() -> &'static [Binding] {
         binding(Noop, Chord::new(PageDown), Edit, Group::Edit, ""),
         binding(Noop, Chord::primary(PageUp), Edit, Group::Edit, ""),
         binding(Noop, Chord::primary(PageDown), Edit, Group::Edit, ""),
+        // Ctrl+Tab/Ctrl+Shift+Tab must not reach `Global`'s folder-tab cycling behind an open
+        // dialog or menu (STORY-018.05 AC#3) -- `Dialog` already claims plain Tab this way
+        // (`DialogFocusNext`/`DialogFocusPrevious` above); these chords get the same explicit
+        // treatment rather than relying on `Global` being absent from the scope stack there.
+        binding(Noop, Chord::primary(Tab), Dialog, Group::App, ""),
+        binding(
+            Noop,
+            Chord::primary(Tab).with_shift(),
+            Dialog,
+            Group::App,
+            "",
+        ),
+        binding(Noop, Chord::primary(Tab), Menu, Group::App, ""),
+        binding(Noop, Chord::primary(Tab).with_shift(), Menu, Group::App, ""),
     ];
     DEFAULTS
 }
@@ -1283,6 +1328,81 @@ mod tests {
                 resolve(&scopes, shift_tab),
                 Some(Command::Noop),
                 "{scope:?} must consume Shift+Tab instead of letting it reach View"
+            );
+        }
+    }
+
+    /// Ctrl/⌘+Tab and Ctrl/⌘+Shift+Tab resolve to the folder-tab commands from every normal
+    /// scope stack, including from Search, Find, and Edit (STORY-018.05 AC#1) -- unlike plain
+    /// Tab, none of those scopes bind the primary-modified chord, so it falls through to
+    /// `Global` undisturbed.
+    #[test]
+    fn ctrl_tab_resolves_to_folder_tab_cycling_from_every_normal_scope() {
+        let next = Chord::primary(KeyName::Tab);
+        let previous = Chord::primary(KeyName::Tab).with_shift();
+        for scope in [Scope::Search, Scope::Find, Scope::Edit, Scope::View] {
+            let scopes = [scope, Scope::View, Scope::Global];
+            assert_eq!(
+                resolve(&scopes, next),
+                Some(Command::NextFolderTab),
+                "{scope:?} must let Ctrl+Tab reach Global's folder-tab cycling"
+            );
+            assert_eq!(
+                resolve(&scopes, previous),
+                Some(Command::PreviousFolderTab),
+                "{scope:?} must let Ctrl+Shift+Tab reach Global's folder-tab cycling"
+            );
+        }
+    }
+
+    /// AC#3: Ctrl+Tab/Ctrl+Shift+Tab do nothing behind an open dialog or menu -- `Dialog` and
+    /// `Menu` claim the chord themselves rather than relying on `Global` being absent from the
+    /// scope stack there (the same defensive treatment `Dialog` already gives plain Tab).
+    #[test]
+    fn ctrl_tab_is_claimed_by_dialog_and_menu_instead_of_cycling_folder_tabs() {
+        let next = Chord::primary(KeyName::Tab);
+        let previous = Chord::primary(KeyName::Tab).with_shift();
+        for chord in [next, previous] {
+            assert_eq!(resolve(&[Scope::Dialog], chord), Some(Command::Noop));
+            assert_eq!(
+                resolve(&[Scope::Menu, Scope::Global], chord),
+                Some(Command::Noop),
+                "Menu must consume the chord instead of letting it reach Global"
+            );
+        }
+    }
+
+    /// AC#2: the new menu command's shortcut doesn't collide with any other binding.
+    #[test]
+    fn open_folder_in_new_tab_has_its_own_non_colliding_chord() {
+        let chord = chord_for(Command::OpenFolderInNewTab).expect("must have a binding");
+        let colliding = defaults().iter().find(|binding| {
+            binding.chord == chord
+                && binding.scope == Scope::Global
+                && binding.command != Command::OpenFolderInNewTab
+        });
+        assert_eq!(colliding.map(|binding| binding.command), None);
+    }
+
+    /// AC#5: the Shortcuts (Help) dialog walks `help_sections` verbatim, so a real label there
+    /// is all it takes for a command to show up in it -- this just confirms the label made it
+    /// into the table, under the group the other folder-tab-adjacent commands live in.
+    #[test]
+    fn help_sections_lists_the_new_folder_tab_commands() {
+        let sections = help_sections(false);
+        let files = &sections
+            .iter()
+            .find(|(group, _)| *group == "Files")
+            .expect("a Files section exists")
+            .1;
+        for label in [
+            "Open folder in new tab",
+            "Next folder tab",
+            "Previous folder tab",
+        ] {
+            assert!(
+                files.iter().any(|line| line.contains(label)),
+                "Files section must list {label:?}: {files:?}"
             );
         }
     }

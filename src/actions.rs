@@ -11,6 +11,9 @@ pub enum MenuAction {
     Quit,
     OpenFile,
     OpenFolder,
+    /// Opens a folder picker whose result becomes a new tab (STORY-018.05), the File menu's own
+    /// way to reach what the tab strip's add button does directly.
+    OpenFolderInNewTab,
     Recent(RecentItem),
     CloseCurrent,
     /// Export the current document to PDF and hand it to the OS (TASK-023).
@@ -52,6 +55,7 @@ impl std::fmt::Display for MenuAction {
             Self::Quit => "Quit",
             Self::OpenFile => "Open File…",
             Self::OpenFolder => "Open Folder…",
+            Self::OpenFolderInNewTab => "Open Folder in New Tab…",
             Self::Recent(item) => return f.write_str(&item.compact_label()),
             Self::CloseCurrent => "Close Current",
             Self::Print => "Print…",
