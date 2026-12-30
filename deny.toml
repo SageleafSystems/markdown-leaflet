@@ -6,6 +6,8 @@
 # those upstreams move; remove an entry as soon as its crate leaves Cargo.lock.
 ignore = [
     { id = "RUSTSEC-2026-0724", reason = "zbus 5 D-Bus denial of service (local; only theme detection uses zbus). Fixed in 6.9.0, but dark-light 3.0.0 and mundy 0.2.3 (via iced_winit) require zbus 5. Remove once both reach zbus 6.9" },
+    { id = "RUSTSEC-2026-0740", reason = "zbus 5 D-Bus denial of service, same reachability and fix as RUSTSEC-2026-0724 (dark-light/mundy pin zbus 5); remove together" },
+    { id = "RUSTSEC-2026-0741", reason = "zbus 5 denial of service via untrusted D-Bus data, same reachability and fix as RUSTSEC-2026-0724 (dark-light/mundy pin zbus 5); remove together" },
     { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained with no safe upgrade; replacing it with jiff/time is a larger migration, tracked separately" },
     { id = "RUSTSEC-2025-0141", reason = "bincode 1.x via syntect (iced_highlighter); no replacement available" },
     { id = "RUSTSEC-2024-0436", reason = "paste via wgpu; macro-only, no runtime code" },
