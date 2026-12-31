@@ -69,6 +69,9 @@ pub enum Command {
     RenameItem,
     /// Move the file or folder highlighted in the nav to the Trash.
     DeleteItem,
+    /// Ctrl/⌘+N: create a new Markdown file in the open folder, the toolbar's New button's own
+    /// action (STORY-082.06). No-op in Welcome mode, where there's no folder to create it in.
+    NewMarkdownFile,
     /// Close the topmost menu or dialog.
     Dismiss,
     /// Close the Find bar.
@@ -645,6 +648,15 @@ pub fn defaults() -> &'static [Binding] {
             Group::Files,
             "Move selected file or folder to Trash",
         ),
+        // Global, not View: available whenever a folder is open, independent of nav focus or
+        // selection, the same as the toolbar's own New button (STORY-082.06).
+        binding(
+            NewMarkdownFile,
+            Chord::primary(Char('n')),
+            Global,
+            Group::Files,
+            "New Markdown file",
+        ),
         binding(
             NavDown,
             Chord::new(ArrowDown),
@@ -837,6 +849,16 @@ pub fn defaults() -> &'static [Binding] {
             Group::Edit,
             "Save",
         ),
+        // Ctrl/⌘+S also saves straight from the "Save changes?" prompt (STORY-082.01), the
+        // same reflex that already works everywhere else — Dialog hides every other scope, so
+        // this is the only way the chord reaches a save while that dialog is up.
+        binding(
+            SaveEdit,
+            Chord::primary(Char('s')),
+            Dialog,
+            Group::Edit,
+            "Save",
+        ),
         binding(
             UndoEdit,
             Chord::primary(Char('z')),
@@ -847,6 +869,17 @@ pub fn defaults() -> &'static [Binding] {
         binding(
             RedoEdit,
             Chord::primary(Char('z')).with_shift(),
+            Edit,
+            Group::Edit,
+            "Redo",
+        ),
+        // Ctrl+Y is the platform-native redo on Windows/Linux (Office, Notepad, most Win32
+        // apps) — VS Code, Chrome and Sublime bind both chords for the same reason (STORY-082.03).
+        // Not registered on macOS, where Ctrl/⌘+Y has no established meaning for this app.
+        #[cfg(not(target_os = "macos"))]
+        binding(
+            RedoEdit,
+            Chord::primary(Char('y')),
             Edit,
             Group::Edit,
             "Redo",
@@ -1045,6 +1078,10 @@ fn usage_doc_rows() -> Vec<(&'static str, String)> {
             ),
         ),
         (
+            "New Markdown file",
+            chord(Command::NewMarkdownFile).display_combined(),
+        ),
+        (
             "Scroll preview a page",
             format!(
                 "{} / {}",
@@ -1087,7 +1124,7 @@ fn usage_doc_rows() -> Vec<(&'static str, String)> {
         (
             "Save / Undo / Redo",
             format!(
-                "{} / {} / {}",
+                "{} / {} / {} (Windows/Linux: Ctrl Y also redoes)",
                 chord(Command::SaveEdit).display_combined(),
                 chord(Command::UndoEdit).display_combined(),
                 chord(Command::RedoEdit).display_combined()
@@ -1268,6 +1305,25 @@ mod tests {
         assert_eq!(resolve(&[Scope::Dialog], ctrl_insert), None);
     }
 
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn ctrl_y_aliases_redo_on_windows_and_linux() {
+        let ctrl_y = Chord::primary(KeyName::Char('y'));
+        assert_eq!(resolve(&[Scope::Edit], ctrl_y), Some(Command::RedoEdit));
+        // Ctrl+Shift+Z is still the first (and thus displayed/tooltip) binding for Redo.
+        assert_eq!(
+            chord_for(Command::RedoEdit),
+            Some(Chord::primary(KeyName::Char('z')).with_shift())
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn ctrl_y_has_no_meaning_on_macos() {
+        let ctrl_y = Chord::primary(KeyName::Char('y'));
+        assert_eq!(resolve(&[Scope::Edit], ctrl_y), None);
+    }
+
     #[test]
     fn zoom_chords_resolve_globally() {
         let scopes = [Scope::View, Scope::Global];
@@ -1380,6 +1436,24 @@ mod tests {
             binding.chord == chord
                 && binding.scope == Scope::Global
                 && binding.command != Command::OpenFolderInNewTab
+        });
+        assert_eq!(colliding.map(|binding| binding.command), None);
+    }
+
+    #[test]
+    fn ctrl_n_resolves_to_new_markdown_file_and_has_no_colliding_chord() {
+        let scopes = [Scope::View, Scope::Global];
+        assert_eq!(
+            resolve(&scopes, Chord::primary(KeyName::Char('n'))),
+            Some(Command::NewMarkdownFile)
+        );
+        let chord = chord_for(Command::NewMarkdownFile).expect("must have a binding");
+        let colliding = defaults().iter().find(|binding| {
+            binding.chord == chord
+                && (binding.scope == Scope::Global
+                    || binding.scope == Scope::View
+                    || binding.scope == Scope::Edit)
+                && binding.command != Command::NewMarkdownFile
         });
         assert_eq!(colliding.map(|binding| binding.command), None);
     }

@@ -752,17 +752,36 @@ mod tests {
     fn arrows_move_between_dialog_buttons_and_leave_the_files_list_alone() {
         let (mut state, _, _) = dirty_beside_another("modal-arrows");
         let _ = state.update(Message::ExitEdit);
+        // STORY-082.02: the dialog now opens on Save, not Cancel.
         for (key, highlight) in [
-            (Named::ArrowLeft, Control::Discard),
-            (Named::ArrowUp, Control::Save),
-            (Named::ArrowRight, Control::Discard),
-            (Named::ArrowDown, Control::Cancel),
+            (Named::ArrowLeft, Control::Cancel),
+            (Named::ArrowUp, Control::Discard),
+            (Named::ArrowRight, Control::Cancel),
+            (Named::ArrowDown, Control::Save),
         ] {
             press(&mut state, key, Modifiers::empty());
             assert_eq!(state.dialog_control(), Some(highlight));
         }
         assert_eq!(state.nav.cursor, None);
         assert!(pending_exit(&state));
+    }
+
+    #[test]
+    fn a_bare_enter_on_dialog_open_saves_instead_of_cancelling() {
+        let (mut state, path, _) = dirty_beside_another("modal-bare-enter");
+        let _ = state.update(Message::ExitEdit);
+        assert!(pending_exit(&state));
+        assert_eq!(state.dialog_control(), Some(Control::Save));
+        press(&mut state, Named::Enter, Modifiers::empty());
+        assert!(state.nav.write_in_flight);
+        let _ = state.update(Message::EditSaved(
+            path,
+            "# a!".into(),
+            SavedDocument::ready(Ok(SystemTime::now())),
+        ));
+        assert!(!state.editing);
+        assert!(state.edit.is_none());
+        assert!(state.menus.dialog.is_none());
     }
 
     #[test]
@@ -804,7 +823,8 @@ mod tests {
             true,
         ));
         assert_eq!(state.edit.as_ref().unwrap().text(), before);
-        assert_eq!(state.dialog_control(), Some(crate::app::Control::Cancel));
+        // STORY-082.02: the ignored arrow leaves the highlight on the dialog's default, Save.
+        assert_eq!(state.dialog_control(), Some(crate::app::Control::Save));
     }
 
     #[test]
@@ -817,6 +837,37 @@ mod tests {
         press(&mut state, Named::Escape, Modifiers::empty());
         assert_eq!(state.nav.cursor, Some(path));
         assert!(state.editing);
+    }
+
+    #[test]
+    fn ctrl_s_saves_directly_from_the_discard_dialog() {
+        let (mut state, path, _) = dirty_beside_another("modal-ctrl-s");
+        let _ = state.update(Message::ExitEdit);
+        assert!(pending_exit(&state));
+        chord(&mut state, "s");
+        assert!(state.nav.write_in_flight);
+        let _ = state.update(Message::EditSaved(
+            path,
+            "# a!".into(),
+            SavedDocument::ready(Ok(SystemTime::now())),
+        ));
+        assert!(!state.editing);
+        assert!(state.edit.is_none());
+        assert!(state.menus.dialog.is_none());
+    }
+
+    #[test]
+    fn ctrl_s_does_nothing_in_a_dialog_with_nothing_to_save() {
+        let (mut state, _, other) = dirty_beside_another("modal-ctrl-s-unrelated");
+        // STORY-074/etc.'s delete flow doesn't route through `guard_dirty_action`, so
+        // `ConfirmDelete` can be open at the same time as a dirty, unrelated edit session.
+        let _ = state.update(Message::DeleteItem(other));
+        assert_eq!(state.menus.dialog, Some(Dialog::ConfirmDelete));
+        let before = state.edit.as_ref().unwrap().text();
+        chord(&mut state, "s");
+        assert!(!state.nav.write_in_flight);
+        assert_eq!(state.menus.dialog, Some(Dialog::ConfirmDelete));
+        assert_eq!(state.edit.as_ref().unwrap().text(), before);
     }
 
     #[test]

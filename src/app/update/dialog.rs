@@ -97,9 +97,10 @@ impl State {
     fn default_control(&self, dialog: Dialog) -> usize {
         let wanted = match dialog {
             Dialog::About | Dialog::Shortcuts | Dialog::GitChangedFiles => Control::Close,
-            Dialog::ConfirmDelete | Dialog::DiscardEditChanges | Dialog::ExternalLink => {
-                Control::Cancel
-            }
+            Dialog::ConfirmDelete | Dialog::ExternalLink => Control::Cancel,
+            // Save is the one outcome here that can never lose data (STORY-082.02), so a bare
+            // Enter lands on it, matching macOS/Windows/VS Code/Chrome's save-prompt convention.
+            Dialog::DiscardEditChanges => Control::Save,
             Dialog::ExcludePatterns | Dialog::GitCommit | Dialog::NewItem => Control::Field,
         };
         self.controls(dialog)

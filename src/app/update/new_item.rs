@@ -207,6 +207,37 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_n_starts_a_draft_the_same_as_the_toolbars_new_button() {
+        use iced::keyboard::{Key, Modifiers};
+
+        let (mut state, root) = open_scratch("ctrl-n");
+        let _ = state.update(Message::KeyPressed(
+            Key::Character("n".into()),
+            Modifiers::CTRL,
+            false,
+        ));
+        let draft = state.nav.draft.as_ref().unwrap();
+        assert_eq!(
+            (draft.text.as_str(), draft.parent.clone()),
+            ("Untitled", root.to_path_buf())
+        );
+    }
+
+    #[test]
+    fn ctrl_n_is_a_no_op_with_no_folder_open() {
+        use iced::keyboard::{Key, Modifiers};
+
+        let mut state = State::blank();
+        assert!(matches!(state.mode, Mode::Welcome));
+        let _ = state.update(Message::KeyPressed(
+            Key::Character("n".into()),
+            Modifiers::CTRL,
+            false,
+        ));
+        assert!(state.nav.draft.is_none());
+    }
+
+    #[test]
     fn starting_a_draft_in_a_folder_expands_it() {
         let (mut state, root) = open_scratch("expand");
         let sub = root.join("docs");

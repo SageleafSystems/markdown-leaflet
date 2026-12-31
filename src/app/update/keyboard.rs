@@ -320,6 +320,11 @@ impl State {
                 Some(path) => self.update(Message::DeleteItem(path)),
                 None => Task::none(),
             },
+            // Mirrors the toolbar's own new_item_button() guard: no folder, nothing to do.
+            Command::NewMarkdownFile => match self.root() {
+                Some(root) => self.update(Message::NewMarkdownFile(root.to_path_buf())),
+                None => Task::none(),
+            },
             Command::HistoryBack => self.update(Message::HistoryBack),
             Command::HistoryForward => self.update(Message::HistoryForward),
             Command::ScrollPageUp => iced::advanced::widget::operate(PageScroll::up()).discard(),
@@ -336,7 +341,14 @@ impl State {
             Command::Dismiss => self.dismiss_topmost(),
             Command::StartEdit => self.update(Message::StartEdit),
             Command::ExitEdit => self.update(Message::ExitEdit),
-            Command::SaveEdit => self.update(Message::SaveEdit),
+            // Bound to both Edit and Dialog scope (STORY-082.01); outside the one dialog that
+            // has something to save, there's nothing for the chord to do.
+            Command::SaveEdit => match self.active_dialog() {
+                None | Some(crate::app::Dialog::DiscardEditChanges) => {
+                    self.update(Message::SaveEdit)
+                }
+                Some(_) => Task::none(),
+            },
             Command::UndoEdit => self.update(Message::UndoEdit),
             Command::RedoEdit => self.update(Message::RedoEdit),
             Command::Noop => Task::none(),
@@ -1233,16 +1245,10 @@ mod tests {
         let _ = state.update(Message::FileSelected(dir.join("other.md")));
         assert_eq!(
             state.dialog_control(),
-            Some(crate::app::Control::Cancel),
-            "Cancel is the safe default before any Tab press"
+            Some(crate::app::Control::Save),
+            "Save is the default before any Tab press (STORY-082.02): it's the one outcome \
+             here that can never lose data"
         );
-        press(
-            &mut state,
-            Key::Named(Named::Tab),
-            Modifiers::empty(),
-            false,
-        );
-        assert_eq!(state.dialog_control(), Some(crate::app::Control::Save));
         press(
             &mut state,
             Key::Named(Named::Tab),
@@ -1250,12 +1256,21 @@ mod tests {
             false,
         );
         assert_eq!(state.dialog_control(), Some(crate::app::Control::Discard));
+        press(
+            &mut state,
+            Key::Named(Named::Tab),
+            Modifiers::empty(),
+            false,
+        );
+        assert_eq!(state.dialog_control(), Some(crate::app::Control::Cancel));
         press(&mut state, Key::Named(Named::Tab), Modifiers::SHIFT, false);
         assert_eq!(
             state.dialog_control(),
-            Some(crate::app::Control::Save),
+            Some(crate::app::Control::Discard),
             "Shift+Tab cycles the other way"
         );
+        press(&mut state, Key::Named(Named::Tab), Modifiers::SHIFT, false);
+        assert_eq!(state.dialog_control(), Some(crate::app::Control::Save));
         press(
             &mut state,
             Key::Named(Named::Enter),
