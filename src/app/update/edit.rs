@@ -752,17 +752,36 @@ mod tests {
     fn arrows_move_between_dialog_buttons_and_leave_the_files_list_alone() {
         let (mut state, _, _) = dirty_beside_another("modal-arrows");
         let _ = state.update(Message::ExitEdit);
+        // STORY-082.02: the dialog now opens on Save, not Cancel.
         for (key, highlight) in [
-            (Named::ArrowLeft, Control::Discard),
-            (Named::ArrowUp, Control::Save),
-            (Named::ArrowRight, Control::Discard),
-            (Named::ArrowDown, Control::Cancel),
+            (Named::ArrowLeft, Control::Cancel),
+            (Named::ArrowUp, Control::Discard),
+            (Named::ArrowRight, Control::Cancel),
+            (Named::ArrowDown, Control::Save),
         ] {
             press(&mut state, key, Modifiers::empty());
             assert_eq!(state.dialog_control(), Some(highlight));
         }
         assert_eq!(state.nav.cursor, None);
         assert!(pending_exit(&state));
+    }
+
+    #[test]
+    fn a_bare_enter_on_dialog_open_saves_instead_of_cancelling() {
+        let (mut state, path, _) = dirty_beside_another("modal-bare-enter");
+        let _ = state.update(Message::ExitEdit);
+        assert!(pending_exit(&state));
+        assert_eq!(state.dialog_control(), Some(Control::Save));
+        press(&mut state, Named::Enter, Modifiers::empty());
+        assert!(state.nav.write_in_flight);
+        let _ = state.update(Message::EditSaved(
+            path,
+            "# a!".into(),
+            SavedDocument::ready(Ok(SystemTime::now())),
+        ));
+        assert!(!state.editing);
+        assert!(state.edit.is_none());
+        assert!(state.menus.dialog.is_none());
     }
 
     #[test]
@@ -804,7 +823,8 @@ mod tests {
             true,
         ));
         assert_eq!(state.edit.as_ref().unwrap().text(), before);
-        assert_eq!(state.dialog_control(), Some(crate::app::Control::Cancel));
+        // STORY-082.02: the ignored arrow leaves the highlight on the dialog's default, Save.
+        assert_eq!(state.dialog_control(), Some(crate::app::Control::Save));
     }
 
     #[test]

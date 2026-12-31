@@ -234,9 +234,11 @@ impl State {
     }
 
     /// Asks what to do with unsaved editing changes before navigating away (issue #84): Save,
-    /// Discard, or Cancel, the same three choices the issue's spec asks for. Cancel is the
-    /// non-destructive default (`dialog_default_action`), so there is no Enter binding onto
-    /// Save or Discard.
+    /// Discard, or Cancel, the same three choices the issue's spec asks for. Save is the
+    /// default (`default_control`, STORY-082.02): a bare Enter saves and leaves, matching the
+    /// save-prompt convention in macOS, Windows, VS Code and Chrome, since it's the one choice
+    /// here that can never lose data. The hint below still matters — Tab/arrow reach Discard
+    /// and Cancel, which Enter alone never will.
     pub(crate) fn discard_edit_dialog(&self) -> Element<'_, Message> {
         let appearance = self.appearance;
         let name = self
