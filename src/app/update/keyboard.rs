@@ -320,6 +320,11 @@ impl State {
                 Some(path) => self.update(Message::DeleteItem(path)),
                 None => Task::none(),
             },
+            // Mirrors the toolbar's own new_item_button() guard: no folder, nothing to do.
+            Command::NewMarkdownFile => match self.root() {
+                Some(root) => self.update(Message::NewMarkdownFile(root.to_path_buf())),
+                None => Task::none(),
+            },
             Command::HistoryBack => self.update(Message::HistoryBack),
             Command::HistoryForward => self.update(Message::HistoryForward),
             Command::ScrollPageUp => iced::advanced::widget::operate(PageScroll::up()).discard(),

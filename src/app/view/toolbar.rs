@@ -571,7 +571,11 @@ impl State {
             AnchorArea::on_right_press(with_dropdown_mark(button, appearance), |bounds| {
                 Message::OpenNewDropdown(bounds)
             }),
-            tip("New .md or folder", None, appearance),
+            tip(
+                "New .md or folder",
+                Some(Command::NewMarkdownFile),
+                appearance,
+            ),
             tooltip::Position::Bottom,
             self.menus.context.is_some(),
         )

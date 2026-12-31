@@ -24,6 +24,7 @@
 | Move through visible files  | ↑ / ↓                       |
 | Rename selected file or folder | F2                      |
 | Move selected file or folder to Trash | Delete or Ctrl/⌘ Backspace |
+| New Markdown file            | Ctrl/⌘ N                   |
 | Scroll preview a page       | Ctrl/⌘ Page Up / Ctrl/⌘ Page Down |
 | Scroll preview a line       | Ctrl/⌘ ↑ / Ctrl/⌘ ↓          |
 | Select all preview text     | Ctrl/⌘ A                   |
