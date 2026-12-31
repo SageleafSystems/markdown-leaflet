@@ -32,7 +32,7 @@
 | Edit document               | E                           |
 | Hide or restore panels      | Enter                       |
 | Full screen                 | F11                         |
-| Save / Undo / Redo          | Ctrl/⌘ S / Ctrl/⌘ Z / Ctrl/⌘ Shift Z |
+| Save / Undo / Redo          | Ctrl/⌘ S / Ctrl/⌘ Z / Ctrl/⌘ Shift Z (Windows/Linux: Ctrl Y also redoes) |
 | Show keyboard shortcuts     | Ctrl/⌘ /                   |
 | Reload theme                | Ctrl/⌘ Shift R              |
 | Quit                        | Ctrl/⌘ Q                   |

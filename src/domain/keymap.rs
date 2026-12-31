@@ -861,6 +861,17 @@ pub fn defaults() -> &'static [Binding] {
             Group::Edit,
             "Redo",
         ),
+        // Ctrl+Y is the platform-native redo on Windows/Linux (Office, Notepad, most Win32
+        // apps) — VS Code, Chrome and Sublime bind both chords for the same reason (STORY-082.03).
+        // Not registered on macOS, where Ctrl/⌘+Y has no established meaning for this app.
+        #[cfg(not(target_os = "macos"))]
+        binding(
+            RedoEdit,
+            Chord::primary(Char('y')),
+            Edit,
+            Group::Edit,
+            "Redo",
+        ),
         // Tab/Shift+Tab must not fall through from Search, Find, or Edit to View's focus
         // cycling (issue #116) — see `Command::Noop`.
         binding(Noop, Chord::new(Tab), Search, Group::Files, ""),
@@ -1097,7 +1108,7 @@ fn usage_doc_rows() -> Vec<(&'static str, String)> {
         (
             "Save / Undo / Redo",
             format!(
-                "{} / {} / {}",
+                "{} / {} / {} (Windows/Linux: Ctrl Y also redoes)",
                 chord(Command::SaveEdit).display_combined(),
                 chord(Command::UndoEdit).display_combined(),
                 chord(Command::RedoEdit).display_combined()
@@ -1276,6 +1287,25 @@ mod tests {
         // `menu_open()` guard needed at the call site.
         assert_eq!(resolve(&[Scope::Menu, Scope::Global], ctrl_insert), None);
         assert_eq!(resolve(&[Scope::Dialog], ctrl_insert), None);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn ctrl_y_aliases_redo_on_windows_and_linux() {
+        let ctrl_y = Chord::primary(KeyName::Char('y'));
+        assert_eq!(resolve(&[Scope::Edit], ctrl_y), Some(Command::RedoEdit));
+        // Ctrl+Shift+Z is still the first (and thus displayed/tooltip) binding for Redo.
+        assert_eq!(
+            chord_for(Command::RedoEdit),
+            Some(Chord::primary(KeyName::Char('z')).with_shift())
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn ctrl_y_has_no_meaning_on_macos() {
+        let ctrl_y = Chord::primary(KeyName::Char('y'));
+        assert_eq!(resolve(&[Scope::Edit], ctrl_y), None);
     }
 
     #[test]
