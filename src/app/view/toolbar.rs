@@ -624,16 +624,24 @@ impl State {
     }
 
     /// The document-actions button (issue #124): Edit, Save, Undo, Redo and the copy-path rows in
-    /// one icon. A left-click toggles editing, the common case; a right-click opens the rest.
+    /// one icon. A left-click toggles editing, the common case, unless the buffer is dirty, in
+    /// which case it saves directly instead (STORY-082.05) — the icon and tooltip switch to
+    /// match. A right-click always opens the rest, Save included, unchanged.
     /// It travels with the right gutter's own toggle (both sit in the toolbar region a docked or
     /// overlaid right gutter floats over), always just left of it.
     pub(crate) fn document_actions_button(&self, ends: Ends) -> Element<'_, Message> {
         let appearance = self.appearance;
         let has_document = self.current_document().is_some();
         let on = self.editing;
+        let dirty = self.editing && self.has_unsaved_edit();
+        let icon_color = if dirty {
+            theme::colors(appearance).accent
+        } else {
+            theme::colors(appearance).text
+        };
         let button = button(svg_icon(
-            icons::EDIT,
-            theme::colors(appearance).text,
+            if dirty { icons::SAVE } else { icons::EDIT },
+            icon_color,
             ICON_SIZE,
         ))
         .padding(spacing::CONTROL_PAD_V)
@@ -641,14 +649,20 @@ impl State {
         .style(move |t, s| {
             theme::icon_button_ends(appearance, on, ends, theme::CONTROL_END_RADIUS)(t, s)
         })
-        .on_press_maybe(has_document.then_some(if on {
-            Message::ExitEdit
-        } else {
-            Message::StartEdit
-        }));
+        .on_press_maybe(has_document.then(|| document_actions_press(on, dirty)));
         let tip_content = tip(
-            if on { "Stop editing" } else { "Edit document" },
-            Some(Command::StartEdit),
+            if dirty {
+                "Save"
+            } else if on {
+                "Stop editing"
+            } else {
+                "Edit document"
+            },
+            Some(if dirty {
+                Command::SaveEdit
+            } else {
+                Command::StartEdit
+            }),
             appearance,
         );
         if !has_document {
@@ -1157,6 +1171,18 @@ fn toolbar_top_padding(well_trim: f32) -> f32 {
     CONTROL_TOP - well_trim
 }
 
+/// What a left-click on the document-actions button does (STORY-082.05): save directly while
+/// there's something to save, otherwise the Edit/Preview toggle it's always done.
+fn document_actions_press(editing: bool, dirty: bool) -> Message {
+    if dirty {
+        Message::SaveEdit
+    } else if editing {
+        Message::ExitEdit
+    } else {
+        Message::StartEdit
+    }
+}
+
 #[cfg(test)]
 mod alignment_tests {
     use super::*;
@@ -1177,5 +1203,36 @@ mod alignment_tests {
                 docked_margin(side).top + spacing::GAP + header.top + header_well_inset;
             assert_eq!(toolbar_control_top, header_control_top);
         }
+    }
+}
+
+#[cfg(test)]
+mod document_actions_tests {
+    use super::*;
+
+    #[test]
+    fn a_dirty_buffer_saves_on_press_whether_or_not_its_in_edit_mode() {
+        assert!(matches!(
+            document_actions_press(true, true),
+            Message::SaveEdit
+        ));
+        // Not reachable through the view today (dirty implies editing), but the decision
+        // itself should still prefer saving over toggling if it ever were.
+        assert!(matches!(
+            document_actions_press(false, true),
+            Message::SaveEdit
+        ));
+    }
+
+    #[test]
+    fn a_clean_buffer_keeps_toggling_edit_and_preview() {
+        assert!(matches!(
+            document_actions_press(false, false),
+            Message::StartEdit
+        ));
+        assert!(matches!(
+            document_actions_press(true, false),
+            Message::ExitEdit
+        ));
     }
 }
