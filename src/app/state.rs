@@ -1258,14 +1258,18 @@ impl State {
     }
 
     pub(crate) fn title(&self) -> String {
+        // A leading dot is the title bar/taskbar convention nearly every native text editor
+        // uses for unsaved changes (STORY-082.04) — the one place a glance always lands,
+        // unlike the footer status line it sits alongside here.
+        let dirty = if self.has_unsaved_edit() { "• " } else { "" };
         match &self.mode {
             Mode::Welcome => "Markdown Leaflet".to_string(),
             Mode::Folder {
                 selected: Some(doc),
                 ..
-            } => format!("{} — Markdown Leaflet", doc.display_title()),
+            } => format!("{dirty}{} — Markdown Leaflet", doc.display_title()),
             Mode::Folder { root, .. } => format!(
-                "{} — Markdown Leaflet",
+                "{dirty}{} — Markdown Leaflet",
                 root.file_name().unwrap_or_default().to_string_lossy()
             ),
         }
@@ -2049,6 +2053,42 @@ mod tests {
         let item = State::recent_for_path(file.clone()).expect("a file opens");
         assert_eq!((item.kind, item.path), (RecentKind::File, file));
         assert!(State::recent_for_path(dir.join("gone.md")).is_none());
+    }
+
+    #[test]
+    fn the_title_carries_a_dirty_marker_only_while_the_buffer_is_unsaved() {
+        use iced::widget::text_editor::{Action, Edit, Motion};
+
+        let dir = crate::testutil::scratch_dir("title-dirty");
+        let path = dir.join("a.md");
+        std::fs::write(&path, "hello").unwrap();
+        let doc = Document::open(path.clone()).unwrap();
+        let mut state = State::blank();
+        state.mode = Mode::Folder {
+            root: dir.to_path_buf(),
+            files: vec![path.clone()],
+            query: String::new(),
+            selected: Some(doc),
+        };
+        assert!(!state.title().starts_with('•'), "clean before editing");
+
+        let _ = state.update(Message::StartEdit);
+        let _ = state.update(Message::EditorAction(Action::Move(Motion::DocumentEnd)));
+        let _ = state.update(Message::EditorAction(Action::Edit(Edit::Insert('!'))));
+        assert!(state.has_unsaved_edit());
+        assert!(state.title().starts_with('•'), "title: {:?}", state.title());
+
+        let _ = state.update(Message::EditSaved(
+            path,
+            "hello!".into(),
+            crate::app::message::SavedDocument::ready(Ok(std::time::SystemTime::now())),
+        ));
+        assert!(!state.has_unsaved_edit());
+        assert!(
+            !state.title().starts_with('•'),
+            "clean again after a successful save: {:?}",
+            state.title()
+        );
     }
 
     #[test]
