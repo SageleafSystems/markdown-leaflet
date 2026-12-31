@@ -820,6 +820,37 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_s_saves_directly_from_the_discard_dialog() {
+        let (mut state, path, _) = dirty_beside_another("modal-ctrl-s");
+        let _ = state.update(Message::ExitEdit);
+        assert!(pending_exit(&state));
+        chord(&mut state, "s");
+        assert!(state.nav.write_in_flight);
+        let _ = state.update(Message::EditSaved(
+            path,
+            "# a!".into(),
+            SavedDocument::ready(Ok(SystemTime::now())),
+        ));
+        assert!(!state.editing);
+        assert!(state.edit.is_none());
+        assert!(state.menus.dialog.is_none());
+    }
+
+    #[test]
+    fn ctrl_s_does_nothing_in_a_dialog_with_nothing_to_save() {
+        let (mut state, _, other) = dirty_beside_another("modal-ctrl-s-unrelated");
+        // STORY-074/etc.'s delete flow doesn't route through `guard_dirty_action`, so
+        // `ConfirmDelete` can be open at the same time as a dirty, unrelated edit session.
+        let _ = state.update(Message::DeleteItem(other));
+        assert_eq!(state.menus.dialog, Some(Dialog::ConfirmDelete));
+        let before = state.edit.as_ref().unwrap().text();
+        chord(&mut state, "s");
+        assert!(!state.nav.write_in_flight);
+        assert_eq!(state.menus.dialog, Some(Dialog::ConfirmDelete));
+        assert_eq!(state.edit.as_ref().unwrap().text(), before);
+    }
+
+    #[test]
     fn a_caret_already_inside_the_viewport_needs_no_scroll() {
         let heights = [20.0, 20.0, 20.0, 20.0];
         assert_eq!(caret_scroll_target(&heights, 1, 0.0, 0.0, 100.0, 0.0), None);

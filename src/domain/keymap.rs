@@ -837,6 +837,16 @@ pub fn defaults() -> &'static [Binding] {
             Group::Edit,
             "Save",
         ),
+        // Ctrl/⌘+S also saves straight from the "Save changes?" prompt (STORY-082.01), the
+        // same reflex that already works everywhere else — Dialog hides every other scope, so
+        // this is the only way the chord reaches a save while that dialog is up.
+        binding(
+            SaveEdit,
+            Chord::primary(Char('s')),
+            Dialog,
+            Group::Edit,
+            "Save",
+        ),
         binding(
             UndoEdit,
             Chord::primary(Char('z')),

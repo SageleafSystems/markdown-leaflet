@@ -336,7 +336,14 @@ impl State {
             Command::Dismiss => self.dismiss_topmost(),
             Command::StartEdit => self.update(Message::StartEdit),
             Command::ExitEdit => self.update(Message::ExitEdit),
-            Command::SaveEdit => self.update(Message::SaveEdit),
+            // Bound to both Edit and Dialog scope (STORY-082.01); outside the one dialog that
+            // has something to save, there's nothing for the chord to do.
+            Command::SaveEdit => match self.active_dialog() {
+                None | Some(crate::app::Dialog::DiscardEditChanges) => {
+                    self.update(Message::SaveEdit)
+                }
+                Some(_) => Task::none(),
+            },
             Command::UndoEdit => self.update(Message::UndoEdit),
             Command::RedoEdit => self.update(Message::RedoEdit),
             Command::Noop => Task::none(),
